@@ -1,47 +1,21 @@
 import type { SurfacePolicy, WorkingMemory } from "@neobuni/contracts";
-import {
-  type RetrievedEvidence,
-  runTurnKernel,
-  summarizeSignalSet,
-} from "@neobuni/core";
-import {
-  getDigestAnchor as getDigestAnchorFx,
-  getProviderConfig as getProviderConfigFx,
-  listMessages as listMessagesFx,
-  runRepo,
-} from "@neobuni/db";
-import {
-  type JSONSchema,
-  mergeAgentTools,
-  type StreamChunk,
-} from "@tanstack/ai";
-
-const getDigestAnchor = (...args: Parameters<typeof getDigestAnchorFx>) =>
-  runRepo(getDigestAnchorFx(...args));
-const getProviderConfig = (...args: Parameters<typeof getProviderConfigFx>) =>
-  runRepo(getProviderConfigFx(...args));
-const listMessages = (...args: Parameters<typeof listMessagesFx>) =>
-  runRepo(listMessagesFx(...args));
+import { type RetrievedEvidence, runTurnKernel, summarizeSignalSet } from "@neobuni/core";
+import { type Database, getDigestAnchor, getProviderConfig, listMessages } from "@neobuni/db";
+import { type JSONSchema, mergeAgentTools, type StreamChunk } from "@tanstack/ai";
+import { Cause, Effect, Exit, Option, Queue, Schema, Stream } from "effect";
 
 import { runManualDigest } from "../digest/digest-pipeline";
 import { getDigestThreshold } from "../digest/memory-provider-config";
+import { EffectRunner } from "../effect/runner";
+import type { OpenAICompatibleConfig, ProviderService } from "../providers/ProviderService";
 import { createChatToolSet, createExecutionTools } from "../tools";
-import {
-  buildProviderRequestInput,
-  previewText,
-} from "./compile-provider-request";
+import { buildProviderRequestInput, previewText } from "./compile-provider-request";
 import { loadTurnContext } from "./load-turn-context";
-import {
-  persistAssistantTurnMessage,
-  persistUserTurnMessage,
-} from "./persist-turn-result";
-import { runAgentTurn } from "./run-agent-turn";
+import { persistAssistantTurnMessage, persistUserTurnMessage } from "./persist-turn-result";
+import { ProviderStreamTimeoutError, runAgentTurn } from "./run-agent-turn";
 import { runRetrieval } from "./run-retrieval";
 import { createRuntimeObserver } from "./runtime-observer";
-import {
-  filterToolNamesForSurfacePolicy,
-  getSurfacePolicy,
-} from "./surface-policy";
+import { filterToolNamesForSurfacePolicy, getSurfacePolicy } from "./surface-policy";
 import { applySurfacePromptPolicy } from "./surface-prompt";
 
 interface ChatTurnStreamInput {
@@ -59,81 +33,31 @@ interface ChatTurnStreamInput {
   threadId: string;
 }
 
-const DEFAULT_PROVIDER_STREAM_IDLE_TIMEOUT_MS = 90_000;
+const DEFAULT_IDLE_TIMEOUT_MS = 90_000;
+const timeoutSchema = Schema.NumberFromString.pipe(Schema.check(Schema.isGreaterThan(0)));
+const parsedTimeout = Schema.decodeUnknownOption(timeoutSchema)(process.env.NEOBUNI_PROVIDER_STREAM_IDLE_TIMEOUT_MS ?? "");
+const providerStreamIdleTimeoutMs = Option.isSome(parsedTimeout) ? Math.floor(parsedTimeout.value) : DEFAULT_IDLE_TIMEOUT_MS;
 
-const providerStreamIdleTimeoutMs = (() => {
-  const rawValue = Number(
-    process.env.NEOBUNI_PROVIDER_STREAM_IDLE_TIMEOUT_MS ??
-      DEFAULT_PROVIDER_STREAM_IDLE_TIMEOUT_MS
-  );
+const computeHash = (value: string) =>
+  Effect.promise(async () => {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+    return [...new Uint8Array(digest)].map((part) => part.toString(16).padStart(2, "0")).join("");
+  });
 
-  return Number.isFinite(rawValue) && rawValue > 0
-    ? Math.floor(rawValue)
-    : DEFAULT_PROVIDER_STREAM_IDLE_TIMEOUT_MS;
-})();
-
-const createError = (name: string, message: string) => {
-  const error = new Error(message);
-  error.name = name;
-  return error;
-};
-
-const computeHash = async (value: string) => {
-  const bytes = new TextEncoder().encode(value);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)]
-    .map((part) => part.toString(16).padStart(2, "0"))
-    .join("");
-};
-
-const queueAutoDigestCheck = (input: {
+const autoDigestCheck = Effect.fnUntraced(function* (input: {
   profileId: string;
   conversationId: string;
-  reasoningConfig: {
-    apiKey: string;
-    model: string;
-    baseUrl?: string | undefined;
-  } | null;
-  embeddingConfig: {
-    apiKey: string;
-    model: string;
-    baseUrl?: string | undefined;
-  } | null;
+  reasoningConfig: OpenAICompatibleConfig;
+  embeddingConfig: OpenAICompatibleConfig;
   threshold: number;
-}) => {
-  if (!(input.reasoningConfig && input.embeddingConfig)) {
-    return;
+}) {
+  const anchor = yield* getDigestAnchor(input.profileId, input.conversationId);
+  const allMessages = yield* listMessages(input.conversationId);
+  const undigested = anchor ? allMessages.filter((message) => message.createdAt > anchor.lastMessageTs) : allMessages;
+  if (undigested.length >= input.threshold) {
+    yield* runManualDigest(input.profileId, input.conversationId, input.reasoningConfig, input.embeddingConfig);
   }
-
-  const reasoningConfig = input.reasoningConfig;
-  const embeddingConfig = input.embeddingConfig;
-
-  queueMicrotask(async () => {
-    try {
-      const anchor = await getDigestAnchor(
-        input.profileId,
-        input.conversationId
-      );
-      const allMessages = await listMessages(input.conversationId);
-      const undigested = anchor
-        ? allMessages.filter(
-            (message) => message.createdAt > anchor.lastMessageTs
-          )
-        : allMessages;
-
-      if (undigested.length >= input.threshold) {
-        await runManualDigest(
-          input.profileId,
-          input.conversationId,
-          reasoningConfig,
-          embeddingConfig
-        );
-      }
-    } catch (error) {
-      console.warn("Auto-digest check failed:", error);
-    }
-  });
-};
+});
 
 const countWorkingMemoryItems = (workingMemory: WorkingMemory | undefined) =>
   (workingMemory?.relationshipState.length ?? 0) +
@@ -142,557 +66,406 @@ const countWorkingMemoryItems = (workingMemory: WorkingMemory | undefined) =>
   (workingMemory?.activeTasks.length ?? 0) +
   (workingMemory?.worldFacts.length ?? 0);
 
-const filterServerToolsBySurfacePolicy = <T extends { name: string }>(
-  tools: readonly T[],
-  policy: SurfacePolicy
-) => {
-  const filteredToolNames = filterToolNamesForSurfacePolicy(
+const filterServerToolsBySurfacePolicy = <T extends { name: string }>(tools: readonly T[], policy: SurfacePolicy) => {
+  const names = filterToolNamesForSurfacePolicy(
     tools.map((tool) => tool.name),
     policy
   );
-  const allowed = new Set(
-    policy.toolAllowlist === null
-      ? filteredToolNames
-      : filteredToolNames.filter((toolName) =>
-          policy.toolAllowlist?.includes(toolName)
-        )
-  );
-
+  const allowed = new Set(policy.toolAllowlist === null ? names : names.filter((name) => policy.toolAllowlist?.includes(name)));
   return tools.filter((tool) => allowed.has(tool.name));
 };
 
-type StreamQueueItem =
-  | { type: "chunk"; chunk: StreamChunk }
-  | { type: "done" }
-  | { type: "error"; error: unknown };
-
-const createStreamQueue = () => {
-  const buffered: StreamQueueItem[] = [];
-  let pendingResolve: ((item: StreamQueueItem) => void) | null = null;
-
-  const push = (item: StreamQueueItem) => {
-    if (pendingResolve) {
-      const resolve = pendingResolve;
-      pendingResolve = null;
-      resolve(item);
-      return;
-    }
-
-    buffered.push(item);
-  };
-
-  const next = () => {
-    const item = buffered.shift();
-    if (item) {
-      return Promise.resolve(item);
-    }
-
-    return new Promise<StreamQueueItem>((resolve) => {
-      pendingResolve = resolve;
+const createChatTurnStream = Effect.fn("createChatTurnStream")(
+  function* (input: ChatTurnStreamInput) {
+    const surfacePolicy = input.surfacePolicy ?? getSurfacePolicy("chat_private");
+    const initialProviderConfig = yield* getProviderConfig(input.profileId);
+    const observer = yield* createRuntimeObserver({
+      profileId: input.profileId,
+      conversationId: input.conversationId,
+      providerKey: initialProviderConfig.provider,
+      modelKey: initialProviderConfig.model,
     });
-  };
+    let turnFinalized = false;
 
-  return {
-    next,
-    push,
-  };
-};
-
-const createChatTurnStream = async ({
-  profileId,
-  conversationId,
-  threadId,
-  abortController,
-  clientTimezone,
-  latestUserText,
-  clientTools,
-  surfacePolicy,
-}: ChatTurnStreamInput) => {
-  const effectiveSurfacePolicy =
-    surfacePolicy ?? getSurfacePolicy("chat_private");
-  const initialProviderConfig = await getProviderConfig(profileId);
-  const observer = await createRuntimeObserver({
-    profileId,
-    conversationId,
-    providerKey: initialProviderConfig.provider,
-    modelKey: initialProviderConfig.model,
-  });
-  let turnFinalized = false;
-  let providerIdleTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const clearProviderIdleTimer = () => {
-    if (providerIdleTimer !== null) {
-      clearTimeout(providerIdleTimer);
-      providerIdleTimer = null;
-    }
-  };
-
-  const finalizeTurn = async (
-    input:
-      | { status: "completed" }
-      | { status: "aborted"; error?: unknown }
-      | { status: "failed"; errorCode: string; error?: unknown }
-  ) => {
-    if (turnFinalized) {
-      return false;
-    }
-
-    turnFinalized = true;
-    clearProviderIdleTimer();
-    abortController.signal.removeEventListener("abort", handleAbort);
-
-    if (input.status === "completed") {
-      await observer.completeTurn();
-      return true;
-    }
-
-    if (input.status === "aborted") {
-      await observer.abortTurn(input.error);
-      return true;
-    }
-
-    await observer.failTurn(input.errorCode, input.error);
-    return true;
-  };
-
-  const handleAbort = () => {
-    const reason =
-      abortController.signal.reason ??
-      createError("AbortError", "Chat request aborted");
-
-    void finalizeTurn({
-      status: "aborted",
-      error: reason,
-    });
-  };
-
-  const scheduleProviderIdleTimeout = () => {
-    clearProviderIdleTimer();
-
-    if (turnFinalized) {
-      return;
-    }
-
-    providerIdleTimer = setTimeout(() => {
-      const error = createError(
-        "ProviderStreamIdleTimeoutError",
-        `Provider stream was idle for ${providerStreamIdleTimeoutMs}ms`
-      );
-
-      void finalizeTurn({
-        status: "failed",
-        errorCode: "provider_stream_timeout",
-        error,
-      });
-
-      if (!abortController.signal.aborted) {
-        abortController.abort(error);
-      }
-    }, providerStreamIdleTimeoutMs);
-  };
-
-  abortController.signal.addEventListener("abort", handleAbort, {
-    once: true,
-  });
-
-  if (abortController.signal.aborted) {
-    handleAbort();
-  }
-
-  const requestSpan = await observer.startSpan("request_received", {
-    conversationId,
-    inputPreview: previewText(latestUserText),
-  });
-  await observer.completeSpan(requestSpan.id, {
-    accepted: true,
-  });
-
-  const userPersistSpan = await observer.startSpan("user_message_persist", {
-    contentLength: latestUserText.length,
-  });
-  const userMessage = await persistUserTurnMessage({
-    conversationId,
-    turnId: observer.turnId,
-    latestUserText,
-  });
-  await observer.setRequestMessageId(userMessage.id);
-  await observer.completeSpan(userPersistSpan.id, {
-    messageId: userMessage.id,
-    createdAt: userMessage.createdAt,
-  });
-
-  const contextSpan = await observer.startSpan("turn_context_load", {
-    conversationId,
-    profileId,
-  });
-  const loadedContext = await loadTurnContext({
-    profileId,
-    conversationId,
-    latestUserText,
-    clientTimezone,
-    currentTurnId: observer.turnId,
-    surfacePolicy: effectiveSurfacePolicy,
-  });
-  await observer.completeSpan(contextSpan.id, {
-    recentUserTextCount: loadedContext.turnContext.recentUserTexts.length,
-    unresolvedSliceCount: loadedContext.turnContext.unresolvedSlices.length,
-    recentSliceCount: loadedContext.turnContext.recentSlices.length,
-    scheduleContextCount:
-      loadedContext.turnContext.signalContext.schedules.length,
-    recentRuntimeTurnCount:
-      loadedContext.turnContext.signalContext.recentRuntimeTurns.length,
-    effectiveTimezone:
-      loadedContext.turnContext.signalContext.environment.effectiveTimezone,
-    hasPreviousRuntimeState: Boolean(
-      loadedContext.turnContext.previousRuntimeState
-    ),
-  });
-
-  const goalContextSpan = await observer.startSpan("goal_context_load", {
-    responseVisibility: effectiveSurfacePolicy.responseVisibility,
-  });
-  await observer.completeSpan(goalContextSpan.id, {
-    activeGoalCount: loadedContext.goalContext.activeGoals.length,
-    openCommitmentCount: loadedContext.goalContext.openCommitments.length,
-    includedInPrompt:
-      loadedContext.goalContext.activeGoals.length > 0 ||
-      loadedContext.goalContext.openCommitments.length > 0,
-  });
-
-  const signalSpan = await observer.startSpan("signal_normalization", {
-    latestUserTextLength: latestUserText.length,
-  });
-  const signalProfile = summarizeSignalSet(loadedContext.turnContext.signals);
-  await observer.completeSpan(signalSpan.id, {
-    textSignalCount: loadedContext.turnContext.signals.textSignals.length,
-    memorySignalCount: loadedContext.turnContext.signals.memorySignals.length,
-    scheduleSignalCount:
-      loadedContext.turnContext.signals.scheduleSignals.length,
-    behavioralSignalCount:
-      loadedContext.turnContext.signals.behavioralSignals.length,
-    environmentalSignalCount:
-      loadedContext.turnContext.signals.environmentalSignals.length,
-    totalSignalCount: signalProfile.totalSignalCount,
-    weakSignalCount: signalProfile.weakSignalCount,
-    mediumSignalCount: signalProfile.mediumSignalCount,
-    strongSignalCount: signalProfile.strongSignalCount,
-    observeSignalCount: signalProfile.observeSignalCount,
-    contextHintSignalCount: signalProfile.contextHintSignalCount,
-    decisionSignalCount: signalProfile.decisionSignalCount,
-    categoryCounts: signalProfile.categoryCounts,
-    topSignals: signalProfile.topSignals,
-  });
-
-  const retrieval = await runRetrieval({
-    profileId,
-    turnContext: loadedContext.turnContext,
-    allowMemoryRecall: effectiveSurfacePolicy.allowMemoryRecall,
-    embeddingConfig: loadedContext.embeddingConfig,
-    observer,
-  });
-
-  const kernelResult = runTurnKernel({
-    turnContext: loadedContext.turnContext,
-    soulConfig: loadedContext.soulConfig,
-    agentConfig: loadedContext.agentConfig,
-    retrievedEvidence: retrieval.retrievedEvidence as RetrievedEvidence,
-    goalContext: loadedContext.goalContext,
-  });
-
-  const evidenceFusionSpan = await observer.startSpan("evidence_fusion", {
-    stores: retrieval.retrievalPlan.stores,
-  });
-  observer.updateSummary({
-    memoryCount: kernelResult.fusedEvidence.length,
-  });
-  await observer.completeSpan(evidenceFusionSpan.id, {
-    temporalInputCount: kernelResult.temporalEvidence.length,
-    graphInputCount: retrieval.retrievedEvidence.graphEvidence?.length ?? 0,
-    knowledgeInputCount:
-      retrieval.retrievedEvidence.knowledgeEvidence?.length ?? 0,
-    fusedCount: kernelResult.fusedEvidence.length,
-    returnedItems: kernelResult.fusedEvidence.map((item) => ({
-      id: item.id,
-      store: item.store,
-      kind: item.kind,
-      score: item.score,
-      retrievalReason: item.retrievalReason,
-      sourceTier: item.metadata.sourceTier ?? null,
-    })),
-  });
-
-  const workingMemorySpan = await observer.startSpan("working_memory_build", {
-    fusedCount: kernelResult.fusedEvidence.length,
-  });
-  await observer.completeSpan(workingMemorySpan.id, {
-    focus: kernelResult.workingMemory.focus,
-    relationshipStateCount: kernelResult.workingMemory.relationshipState.length,
-    emotionalStateCount: kernelResult.workingMemory.emotionalState.length,
-    personalContextCount: kernelResult.workingMemory.personalContext.length,
-    activeTaskCount: kernelResult.workingMemory.activeTasks.length,
-    worldFactCount: kernelResult.workingMemory.worldFacts.length,
-    openLoopCount: kernelResult.workingMemory.openLoops.length,
-    constraintCount: kernelResult.workingMemory.constraints.length,
-    actionCandidateCount: kernelResult.workingMemory.actionCandidates.length,
-    constraints: kernelResult.workingMemory.constraints,
-    actionCandidates: kernelResult.workingMemory.actionCandidates,
-    signalDrivers: kernelResult.expressionSignalDrivers,
-  });
-
-  const soulDecisionSpan = await observer.startSpan("soul_decision", {
-    latestUserText: previewText(latestUserText),
-    recentUserTextCount: loadedContext.turnContext.recentUserTexts.length,
-    memoryCount: retrieval.retrievedEvidence.temporalMemories.length,
-  });
-  observer.updateSummary({
-    protectiveLevel: kernelResult.soulRuntime.protectiveDecision.level ?? null,
-    primaryStance: kernelResult.soulRuntime.stanceDecision.primary ?? null,
-    memoryCount: kernelResult.fusedEvidence.length,
-  });
-  await observer.completeSpan(soulDecisionSpan.id, {
-    appraisal: kernelResult.soulRuntime.appraisal,
-    protectiveDecision: kernelResult.soulRuntime.protectiveDecision,
-    effectiveDriveOrder: kernelResult.soulRuntime.effectiveDriveOrder,
-    stanceDecision: kernelResult.soulRuntime.stanceDecision,
-    signalDrivers: kernelResult.expressionSignalDrivers,
-  });
-
-  const responseSpecSpan = await observer.startSpan("response_spec_build", {
-    stance: kernelResult.responseSpec.stance,
-  });
-  await observer.completeSpan(responseSpecSpan.id, {
-    ...kernelResult.responseSpec,
-    expressionContext: kernelResult.textExpressionContext,
-    signalDrivers: kernelResult.expressionSignalDrivers,
-    compiledExpressionSet: kernelResult.expressionSet,
-    rendererState: kernelResult.rendererState,
-  });
-
-  const promptCompileSpan = await observer.startSpan("prompt_compile", {
-    memoryCount: retrieval.retrievedEvidence.temporalMemories.length,
-    hasSoulRuntime: true,
-  });
-  const surfacePromptPacket = applySurfacePromptPolicy({
-    promptPacket: kernelResult.promptPacket,
-    surfacePolicy: effectiveSurfacePolicy,
-  });
-  const promptHash = await computeHash(surfacePromptPacket.systemPrompt);
-  await observer.completeSpan(promptCompileSpan.id, {
-    promptHash,
-    systemPromptLength: surfacePromptPacket.systemPrompt.length,
-    promptSectionCount: surfacePromptPacket.sections.length,
-    promptSections: surfacePromptPacket.sections.map((section, index) => ({
-      index,
-      key: section.key,
-      title: section.title,
-      bodyLength: section.body.length,
-    })),
-    compiledExpressionChannels: surfacePromptPacket.compiledExpression
-      ? Object.keys(surfacePromptPacket.compiledExpression)
-      : [],
-    memoryCount: retrieval.retrievedEvidence.temporalMemories.length,
-    workingMemoryCount: countWorkingMemoryItems(kernelResult.workingMemory),
-    hasSoulRuntime: true,
-  });
-
-  if (effectiveSurfacePolicy.allowMemoryWrite) {
-    queueAutoDigestCheck({
-      profileId,
-      conversationId,
-      reasoningConfig: loadedContext.reasoningConfig,
-      embeddingConfig: loadedContext.embeddingConfig,
-      threshold: getDigestThreshold(loadedContext.memoryReasoning),
-    });
-  }
-
-  const toolContext = {
-    profileId,
-    conversationId,
-    turnId: observer.turnId,
-    clientTimezone,
-    profileTimezone: loadedContext.profile?.timezone ?? null,
-    defaultTimezone: loadedContext.defaultTimezone,
-    referenceNow: loadedContext.referenceNow,
-    embeddingConfig: loadedContext.embeddingConfig,
-    abortSignal: abortController.signal,
-  } as const;
-
-  const serverTools = filterServerToolsBySurfacePolicy(
-    effectiveSurfacePolicy.allowMemoryRecall ||
-      effectiveSurfacePolicy.allowMemoryWrite
-      ? createChatToolSet(toolContext)
-      : createExecutionTools(toolContext),
-    effectiveSurfacePolicy
-  );
-
-  const tools = [...mergeAgentTools(serverTools, clientTools)];
-
-  const providerRequestInput = buildProviderRequestInput({
-    providerKey: loadedContext.providerConfig.provider,
-    modelKey: loadedContext.providerConfig.model,
-    persistedMessages: loadedContext.persistedMessages,
-    promptPacket: surfacePromptPacket,
-    toolNames: tools.map((tool) => tool.name),
-  });
-
-  const queue = createStreamQueue();
-
-  void (async () => {
-    try {
-      scheduleProviderIdleTimeout();
-
-      const result = await runAgentTurn({
-        observer,
-        abortController,
-        providerConfig: loadedContext.providerConfig,
-        conversationId,
-        threadId,
-        promptPacket: surfacePromptPacket,
-        persistedMessages: loadedContext.persistedMessages,
-        tools,
-        providerRequestInput,
-        initialPersistedMessageCount: loadedContext.persistedMessages.length,
-        onChunk: async (chunk) => {
-          if (turnFinalized) {
-            return;
-          }
-
-          scheduleProviderIdleTimeout();
-          queue.push({
-            type: "chunk",
-            chunk,
-          });
-        },
-      });
-
-      clearProviderIdleTimer();
-
+    const finalizeTurn = Effect.fnUntraced(function* (
+      outcome: { status: "completed" } | { status: "aborted"; error?: unknown } | { status: "failed"; errorCode: string; error?: unknown }
+    ) {
       if (turnFinalized) {
-        queue.push({ type: "done" });
-        return;
+        return false;
       }
-
-      const providerOutcome = result.providerTurnResolution.providerOutcome;
-
-      if (result.providerTurnResolution.status === "aborted") {
-        await finalizeTurn({
-          status: "aborted",
-          error: result.providerTurnResolution.error,
-        });
-        queue.push({ type: "done" });
-        return;
+      turnFinalized = true;
+      if (outcome.status === "completed") {
+        yield* observer.completeTurn();
+      } else if (outcome.status === "aborted") {
+        yield* observer.abortTurn(outcome.error);
+      } else {
+        yield* observer.failTurn(outcome.errorCode, outcome.error);
       }
+      return true;
+    });
 
-      if (result.providerTurnResolution.status === "failed") {
-        await finalizeTurn({
-          status: "failed",
-          errorCode: result.providerTurnResolution.errorCode,
-          error: result.providerTurnResolution.error,
-        });
-        queue.push({ type: "done" });
-        return;
+    yield* observer.stage(
+      "request_received",
+      {
+        conversationId: input.conversationId,
+        inputPreview: previewText(input.latestUserText),
+      },
+      { accepted: true }
+    );
+
+    const userSpan = yield* observer.startSpan("user_message_persist", {
+      contentLength: input.latestUserText.length,
+    });
+    const userMessage = yield* persistUserTurnMessage({
+      conversationId: input.conversationId,
+      turnId: observer.turnId,
+      latestUserText: input.latestUserText,
+    });
+    yield* observer.setRequestMessageId(userMessage.id);
+    yield* observer.completeSpan(userSpan.id, {
+      messageId: userMessage.id,
+      createdAt: userMessage.createdAt,
+    });
+
+    const contextSpan = yield* observer.startSpan("turn_context_load", {
+      conversationId: input.conversationId,
+      profileId: input.profileId,
+    });
+    const loaded = yield* loadTurnContext({
+      profileId: input.profileId,
+      conversationId: input.conversationId,
+      latestUserText: input.latestUserText,
+      clientTimezone: input.clientTimezone,
+      currentTurnId: observer.turnId,
+      surfacePolicy,
+    });
+    const { turnContext, goalContext } = loaded;
+    yield* observer.completeSpan(contextSpan.id, {
+      recentUserTextCount: turnContext.recentUserTexts.length,
+      unresolvedSliceCount: turnContext.unresolvedSlices.length,
+      recentSliceCount: turnContext.recentSlices.length,
+      scheduleContextCount: turnContext.signalContext.schedules.length,
+      recentRuntimeTurnCount: turnContext.signalContext.recentRuntimeTurns.length,
+      effectiveTimezone: turnContext.signalContext.environment.effectiveTimezone,
+      hasPreviousRuntimeState: Boolean(turnContext.previousRuntimeState),
+    });
+    yield* observer.stage(
+      "goal_context_load",
+      { responseVisibility: surfacePolicy.responseVisibility },
+      {
+        activeGoalCount: goalContext.activeGoals.length,
+        openCommitmentCount: goalContext.openCommitments.length,
+        includedInPrompt: goalContext.activeGoals.length > 0 || goalContext.openCommitments.length > 0,
       }
+    );
 
-      try {
-        if (result.assistantText.trim().length > 0) {
-          const assistantPersistSpan = await observer.startSpan(
-            "assistant_message_persist",
-            {
-              contentLength: result.assistantText.length,
-              providerOutcome,
-            }
-          );
+    const signals = turnContext.signals;
+    const signalProfile = summarizeSignalSet(signals);
+    yield* observer.stage(
+      "signal_normalization",
+      { latestUserTextLength: input.latestUserText.length },
+      {
+        textSignalCount: signals.textSignals.length,
+        memorySignalCount: signals.memorySignals.length,
+        scheduleSignalCount: signals.scheduleSignals.length,
+        behavioralSignalCount: signals.behavioralSignals.length,
+        environmentalSignalCount: signals.environmentalSignals.length,
+        ...signalProfile,
+      }
+    );
 
-          const assistantMessage = await persistAssistantTurnMessage({
-            conversationId,
-            turnId: observer.turnId,
-            assistantText: result.assistantText,
-            rendererState: kernelResult.rendererState,
-            metadata: result.transcript
-              ? {
-                  transcript: result.transcript,
-                }
-              : {},
+    const retrieval = yield* runRetrieval({
+      profileId: input.profileId,
+      turnContext,
+      allowMemoryRecall: surfacePolicy.allowMemoryRecall,
+      embeddingConfig: loaded.embeddingConfig,
+      observer,
+    });
+    const kernel = runTurnKernel({
+      turnContext,
+      soulConfig: loaded.soulConfig,
+      agentConfig: loaded.agentConfig,
+      retrievedEvidence: retrieval.retrievedEvidence as RetrievedEvidence,
+      goalContext,
+    });
+    const temporalCount = retrieval.retrievedEvidence.temporalMemories.length;
+    yield* observer.stage(
+      "evidence_fusion",
+      { stores: retrieval.retrievalPlan.stores },
+      {
+        temporalInputCount: kernel.temporalEvidence.length,
+        graphInputCount: retrieval.retrievedEvidence.graphEvidence?.length ?? 0,
+        knowledgeInputCount: retrieval.retrievedEvidence.knowledgeEvidence?.length ?? 0,
+        fusedCount: kernel.fusedEvidence.length,
+        returnedItems: kernel.fusedEvidence.map((item) => ({
+          id: item.id,
+          store: item.store,
+          kind: item.kind,
+          score: item.score,
+          retrievalReason: item.retrievalReason,
+          sourceTier: item.metadata.sourceTier ?? null,
+        })),
+      }
+    );
+    observer.updateSummary({ memoryCount: kernel.fusedEvidence.length });
+    yield* observer.stage(
+      "working_memory_build",
+      { fusedCount: kernel.fusedEvidence.length },
+      {
+        focus: kernel.workingMemory.focus,
+        relationshipStateCount: kernel.workingMemory.relationshipState.length,
+        emotionalStateCount: kernel.workingMemory.emotionalState.length,
+        personalContextCount: kernel.workingMemory.personalContext.length,
+        activeTaskCount: kernel.workingMemory.activeTasks.length,
+        worldFactCount: kernel.workingMemory.worldFacts.length,
+        openLoopCount: kernel.workingMemory.openLoops.length,
+        constraintCount: kernel.workingMemory.constraints.length,
+        actionCandidateCount: kernel.workingMemory.actionCandidates.length,
+        constraints: kernel.workingMemory.constraints,
+        actionCandidates: kernel.workingMemory.actionCandidates,
+        signalDrivers: kernel.expressionSignalDrivers,
+      }
+    );
+    observer.updateSummary({
+      protectiveLevel: kernel.soulRuntime.protectiveDecision.level ?? null,
+      primaryStance: kernel.soulRuntime.stanceDecision.primary ?? null,
+      memoryCount: kernel.fusedEvidence.length,
+    });
+    yield* observer.stage(
+      "soul_decision",
+      {
+        latestUserText: previewText(input.latestUserText),
+        recentUserTextCount: turnContext.recentUserTexts.length,
+        memoryCount: temporalCount,
+      },
+      {
+        appraisal: kernel.soulRuntime.appraisal,
+        protectiveDecision: kernel.soulRuntime.protectiveDecision,
+        effectiveDriveOrder: kernel.soulRuntime.effectiveDriveOrder,
+        stanceDecision: kernel.soulRuntime.stanceDecision,
+        signalDrivers: kernel.expressionSignalDrivers,
+      }
+    );
+    yield* observer.stage(
+      "response_spec_build",
+      { stance: kernel.responseSpec.stance },
+      {
+        ...kernel.responseSpec,
+        expressionContext: kernel.textExpressionContext,
+        signalDrivers: kernel.expressionSignalDrivers,
+        compiledExpressionSet: kernel.expressionSet,
+        rendererState: kernel.rendererState,
+      }
+    );
+
+    const promptPacket = applySurfacePromptPolicy({
+      promptPacket: kernel.promptPacket,
+      surfacePolicy,
+    });
+    const promptHash = yield* computeHash(promptPacket.systemPrompt);
+    yield* observer.stage(
+      "prompt_compile",
+      { memoryCount: temporalCount, hasSoulRuntime: true },
+      {
+        promptHash,
+        systemPromptLength: promptPacket.systemPrompt.length,
+        promptSectionCount: promptPacket.sections.length,
+        promptSections: promptPacket.sections.map((section, index) => ({
+          index,
+          key: section.key,
+          title: section.title,
+          bodyLength: section.body.length,
+        })),
+        compiledExpressionChannels: promptPacket.compiledExpression ? Object.keys(promptPacket.compiledExpression) : [],
+        memoryCount: temporalCount,
+        workingMemoryCount: countWorkingMemoryItems(kernel.workingMemory),
+        hasSoulRuntime: true,
+      }
+    );
+
+    if (surfacePolicy.allowMemoryWrite && loaded.reasoningConfig && loaded.embeddingConfig) {
+      yield* Effect.forkDetach(
+        autoDigestCheck({
+          profileId: input.profileId,
+          conversationId: input.conversationId,
+          reasoningConfig: loaded.reasoningConfig,
+          embeddingConfig: loaded.embeddingConfig,
+          threshold: getDigestThreshold(loaded.memoryReasoning),
+        }).pipe(Effect.catchCause((cause) => Effect.logWarning("Auto-digest check failed:", Cause.squash(cause))))
+      );
+    }
+
+    const runtime = yield* EffectRunner;
+    const toolContext = {
+      profileId: input.profileId,
+      conversationId: input.conversationId,
+      turnId: observer.turnId,
+      clientTimezone: input.clientTimezone,
+      profileTimezone: loaded.profile?.timezone ?? null,
+      defaultTimezone: loaded.defaultTimezone,
+      referenceNow: loaded.referenceNow,
+      embeddingConfig: loaded.embeddingConfig,
+      abortSignal: input.abortController.signal,
+      runtime,
+    } as const;
+    const serverTools = filterServerToolsBySurfacePolicy(
+      surfacePolicy.allowMemoryRecall || surfacePolicy.allowMemoryWrite ? createChatToolSet(toolContext) : createExecutionTools(toolContext),
+      surfacePolicy
+    );
+    const tools = [...mergeAgentTools(serverTools, input.clientTools)];
+    const providerRequestInput = buildProviderRequestInput({
+      providerKey: loaded.providerConfig.provider,
+      modelKey: loaded.providerConfig.model,
+      persistedMessages: loaded.persistedMessages,
+      promptPacket,
+      toolNames: tools.map((tool) => tool.name),
+    });
+
+    const runProviderTurn = (queue: Queue.Queue<StreamChunk, unknown | Cause.Done>) =>
+      Effect.gen(function* () {
+        if (input.abortController.signal.aborted) {
+          yield* finalizeTurn({
+            status: "aborted",
+            error: input.abortController.signal.reason,
           });
-          await observer.setResponseMessageId(assistantMessage.id);
-          await observer.completeSpan(assistantPersistSpan.id, {
-            messageId: assistantMessage.id,
-            createdAt: assistantMessage.createdAt,
-            contentLength: result.assistantText.length,
-            providerOutcome,
-          });
-        } else {
-          await observer.skipStage(
-            "assistant_message_persist",
-            {
-              contentLength: result.assistantText.length,
-              providerOutcome,
-            },
-            {
-              reason:
-                result.assistantText.length > 0
-                  ? "blank_assistant_text"
-                  : "empty_assistant_text",
-              providerOutcome,
-            }
-          );
+          return;
         }
-
-        await finalizeTurn({
-          status: "completed",
+        const result = yield* runAgentTurn({
+          observer,
+          abortController: input.abortController,
+          providerConfig: loaded.providerConfig,
+          conversationId: input.conversationId,
+          threadId: input.threadId,
+          promptPacket,
+          persistedMessages: loaded.persistedMessages,
+          tools,
+          providerRequestInput,
+          initialPersistedMessageCount: loaded.persistedMessages.length,
+          idleTimeoutMs: providerStreamIdleTimeoutMs,
+          onChunk: (chunk) =>
+            Effect.sync(() => {
+              if (!turnFinalized) {
+                Queue.offerUnsafe(queue, chunk);
+              }
+            }),
+        }).pipe(
+          Effect.catchCause((cause) => {
+            const error = Cause.squash(cause);
+            if (error instanceof ProviderStreamTimeoutError) {
+              return finalizeTurn({
+                status: "failed",
+                errorCode: "provider_stream_timeout",
+                error,
+              }).pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    if (!input.abortController.signal.aborted) {
+                      input.abortController.abort(error);
+                    }
+                  })
+                ),
+                Effect.as(null)
+              );
+            }
+            if (input.abortController.signal.aborted) {
+              return finalizeTurn({ status: "aborted", error }).pipe(Effect.as(null));
+            }
+            return finalizeTurn({
+              status: "failed",
+              errorCode: "provider_stream_failed",
+              error,
+            }).pipe(Effect.andThen(Effect.failCause(cause)));
+          })
+        );
+        if (result === null || turnFinalized) {
+          return;
+        }
+        const resolution = result.providerTurnResolution;
+        if (resolution.status === "aborted") {
+          yield* finalizeTurn({ status: "aborted", error: resolution.error });
+          return;
+        }
+        if (resolution.status === "failed") {
+          yield* finalizeTurn({
+            status: "failed",
+            errorCode: resolution.errorCode,
+            error: resolution.error,
+          });
+          return;
+        }
+        const providerOutcome = resolution.providerOutcome;
+        const assistantText = result.assistantText;
+        const persist = Effect.gen(function* () {
+          if (assistantText.trim().length > 0) {
+            const span = yield* observer.startSpan("assistant_message_persist", {
+              contentLength: assistantText.length,
+              providerOutcome,
+            });
+            const message = yield* persistAssistantTurnMessage({
+              conversationId: input.conversationId,
+              turnId: observer.turnId,
+              assistantText,
+              rendererState: kernel.rendererState,
+              metadata: result.transcript ? { transcript: result.transcript } : {},
+            });
+            yield* observer.setResponseMessageId(message.id);
+            yield* observer.completeSpan(span.id, {
+              messageId: message.id,
+              createdAt: message.createdAt,
+              contentLength: assistantText.length,
+              providerOutcome,
+            });
+          } else {
+            yield* observer.skipStage(
+              "assistant_message_persist",
+              { contentLength: assistantText.length, providerOutcome },
+              {
+                reason: assistantText.length > 0 ? "blank_assistant_text" : "empty_assistant_text",
+                providerOutcome,
+              }
+            );
+          }
+          yield* finalizeTurn({ status: "completed" });
         });
-        queue.push({ type: "done" });
-      } catch (error) {
-        await finalizeTurn({
-          status: "failed",
-          errorCode: "assistant_persist_failed",
-          error,
-        });
-        queue.push({
-          type: "error",
-          error,
-        });
-      }
-    } catch (error) {
-      clearProviderIdleTimer();
-
-      if (abortController.signal.aborted) {
-        await finalizeTurn({
-          status: "aborted",
-          error,
-        });
-        queue.push({ type: "done" });
-        return;
-      }
-
-      await finalizeTurn({
-        status: "failed",
-        errorCode: "provider_stream_failed",
-        error,
+        yield* persist.pipe(
+          Effect.catchCause((cause) => {
+            const error = Cause.squash(cause);
+            return finalizeTurn({
+              status: "failed",
+              errorCode: "assistant_persist_failed",
+              error,
+            }).pipe(Effect.andThen(Effect.failCause(cause)));
+          })
+        );
       });
-      queue.push({
-        type: "error",
-        error,
+
+    if (input.abortController.signal.aborted) {
+      yield* finalizeTurn({
+        status: "aborted",
+        error: input.abortController.signal.reason,
       });
     }
-  })();
 
-  return (async function* () {
-    while (true) {
-      const item = await queue.next();
-
-      if (item.type === "chunk") {
-        yield item.chunk;
-        continue;
-      }
-
-      if (item.type === "error") {
-        throw item.error;
-      }
-
-      return;
-    }
-  })();
-};
+    const stream = Stream.callback<StreamChunk, unknown, Database | ProviderService | EffectRunner>((queue) =>
+      runProviderTurn(queue).pipe(
+        Effect.onExit((exit) =>
+          Effect.gen(function* () {
+            if (!turnFinalized) {
+              yield* finalizeTurn({
+                status: "aborted",
+                error: input.abortController.signal.reason ?? new Error("aborted"),
+              });
+            }
+            if (Exit.isSuccess(exit)) {
+              Queue.endUnsafe(queue);
+            }
+          })
+        )
+      )
+    );
+    return yield* Stream.toAsyncIterableEffect(stream);
+  },
+  Effect.annotateLogs({ runtime: "createChatTurnStream" })
+);
 
 export { createChatTurnStream };

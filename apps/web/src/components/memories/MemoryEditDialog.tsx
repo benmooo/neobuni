@@ -1,42 +1,20 @@
 import { Badge } from "@neobuni/ui/components/badge";
 import { Button } from "@neobuni/ui/components/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@neobuni/ui/components/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@neobuni/ui/components/dialog";
 import { Input } from "@neobuni/ui/components/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@neobuni/ui/components/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@neobuni/ui/components/select";
 import { Slider } from "@neobuni/ui/components/slider";
 import { Switch } from "@neobuni/ui/components/switch";
 import { Textarea } from "@neobuni/ui/components/textarea";
 import { X } from "@phosphor-icons/react";
 import { useForm } from "@tanstack/react-form";
 import { useState } from "react";
-import { z } from "zod";
 
-import {
-  FormFieldBlock,
-  FormToggleField,
-} from "@/components/form/FormFieldBlock";
-import {
-  blurThenChangeValidation,
-  readValidationMessage,
-} from "@/lib/form-errors";
+import { FormFieldBlock, FormToggleField } from "@/components/form/FormFieldBlock";
+import { readValidationMessage, schemaValidation } from "@/lib/form-errors";
+import { literals, mutableArray, Schema, trimmedString } from "@/lib/schema";
 
-import {
-  type MemoryType,
-  useCreateMemory,
-  useUpdateMemory,
-} from "../../hooks/use-memories";
+import { type MemoryType, useCreateMemory, useUpdateMemory } from "../../hooks/use-memories";
 
 interface MemoryData {
   content: string;
@@ -61,18 +39,19 @@ const TYPE_OPTIONS: Array<{ value: MemoryType; label: string }> = [
   { value: "task", label: "待办" },
 ];
 
-const memoryFormSchema = z.object({
-  content: z.string().trim().min(1, "记忆内容不能为空。").max(8000),
-  type: z.enum(["event", "thought", "preference", "fact", "task"]),
-  keywords: z.array(z.string().trim().min(1)).max(10, "最多添加 10 个关键词。"),
-  importance: z.number().min(0).max(1),
-  unresolved: z.boolean(),
+const memoryFormSchema = Schema.Struct({
+  content: trimmedString({
+    min: 1,
+    max: 8000,
+    message: "记忆内容不能为空。",
+  }),
+  type: literals(["event", "thought", "preference", "fact", "task"]),
+  keywords: mutableArray(trimmedString({ min: 1 })).check(Schema.isMaxLength(10, { message: "最多添加 10 个关键词。" })),
+  importance: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  unresolved: Schema.Boolean,
 });
 
-const getSliderValue = (
-  values: number | number[] | readonly number[] | undefined,
-  fallback: number
-) => {
+const getSliderValue = (values: number | number[] | readonly number[] | undefined, fallback: number) => {
   if (Array.isArray(values)) {
     return values[0] ?? fallback;
   }
@@ -99,7 +78,7 @@ function MemoryEditDialog({ open, onClose, initial }: Props) {
       importance: initial?.importance ?? 0.5,
       unresolved: initial?.unresolved ?? false,
     },
-    ...blurThenChangeValidation(memoryFormSchema),
+    ...schemaValidation(memoryFormSchema),
     onSubmit: async ({ value }) => {
       setSubmitError(null);
 
@@ -145,14 +124,7 @@ function MemoryEditDialog({ open, onClose, initial }: Props) {
         >
           <form.Field name="content">
             {(field) => (
-              <FormFieldBlock
-                error={
-                  field.state.meta.isTouched
-                    ? readValidationMessage(field.state.meta.errors)
-                    : null
-                }
-                label="记忆内容"
-              >
+              <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="记忆内容">
                 <Textarea
                   autoFocus
                   maxLength={8000}
@@ -170,12 +142,7 @@ function MemoryEditDialog({ open, onClose, initial }: Props) {
             <form.Field name="type">
               {(field) => (
                 <FormFieldBlock label="类型">
-                  <Select
-                    onValueChange={(value) =>
-                      value && field.handleChange(value as MemoryType)
-                    }
-                    value={field.state.value}
-                  >
+                  <Select onValueChange={(value) => value && field.handleChange(value as MemoryType)} value={field.state.value}>
                     <SelectTrigger className="w-32">
                       <SelectValue />
                     </SelectTrigger>
@@ -194,10 +161,7 @@ function MemoryEditDialog({ open, onClose, initial }: Props) {
             <form.Field name="unresolved">
               {(field) => (
                 <FormToggleField label="未解决">
-                  <Switch
-                    checked={field.state.value}
-                    onCheckedChange={field.handleChange}
-                  />
+                  <Switch checked={field.state.value} onCheckedChange={field.handleChange} />
                 </FormToggleField>
               )}
             </form.Field>
@@ -205,15 +169,7 @@ function MemoryEditDialog({ open, onClose, initial }: Props) {
 
           <form.Field name="keywords">
             {(field) => (
-              <FormFieldBlock
-                error={
-                  field.state.meta.isTouched
-                    ? readValidationMessage(field.state.meta.errors)
-                    : null
-                }
-                hint="最多 10 个。"
-                label="关键词"
-              >
+              <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} hint="最多 10 个。" label="关键词">
                 <div className="flex gap-2">
                   <Input
                     onChange={(event) => setKeywordInput(event.target.value)}
@@ -226,12 +182,7 @@ function MemoryEditDialog({ open, onClose, initial }: Props) {
                     placeholder="添加关键词..."
                     value={keywordInput}
                   />
-                  <Button
-                    onClick={addKeyword}
-                    size="sm"
-                    type="button"
-                    variant="outline"
-                  >
+                  <Button onClick={addKeyword} size="sm" type="button" variant="outline">
                     添加
                   </Button>
                 </div>
@@ -239,22 +190,9 @@ function MemoryEditDialog({ open, onClose, initial }: Props) {
                 {field.state.value.length > 0 ? (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {field.state.value.map((keyword) => (
-                      <Badge
-                        className="gap-1 text-[10px]"
-                        key={keyword}
-                        variant="secondary"
-                      >
+                      <Badge className="gap-1 text-[10px]" key={keyword} variant="secondary">
                         {keyword}
-                        <button
-                          onClick={() =>
-                            field.handleChange(
-                              field.state.value.filter(
-                                (value) => value !== keyword
-                              )
-                            )
-                          }
-                          type="button"
-                        >
+                        <button onClick={() => field.handleChange(field.state.value.filter((value) => value !== keyword))} type="button">
                           <X size={10} />
                         </button>
                       </Badge>
@@ -267,31 +205,16 @@ function MemoryEditDialog({ open, onClose, initial }: Props) {
 
           <form.Field name="importance">
             {(field) => (
-              <FormFieldBlock
-                hint={`${(field.state.value * 100).toFixed(0)}%`}
-                label="重要性"
-              >
-                <Slider
-                  max={1}
-                  min={0}
-                  onValueChange={(values) =>
-                    field.handleChange(getSliderValue(values, 0.5))
-                  }
-                  step={0.05}
-                  value={[field.state.value]}
-                />
+              <FormFieldBlock hint={`${(field.state.value * 100).toFixed(0)}%`} label="重要性">
+                <Slider max={1} min={0} onValueChange={(values) => field.handleChange(getSliderValue(values, 0.5))} step={0.05} value={[field.state.value]} />
               </FormFieldBlock>
             )}
           </form.Field>
 
-          {submitError ? (
-            <p className="text-destructive text-sm">{submitError}</p>
-          ) : null}
+          {submitError ? <p className="text-destructive text-sm">{submitError}</p> : null}
 
           <DialogFooter>
-            <form.Subscribe
-              selector={(state) => [state.canSubmit, state.isSubmitting]}
-            >
+            <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
               {([canSubmit, isSubmitting]) => (
                 <Button disabled={!canSubmit} size="sm" type="submit">
                   {isSubmitting ? "保存中…" : "保存"}

@@ -1,35 +1,29 @@
-import { z } from "zod";
+import { array, type Infer, literals, nullable, Schema, standardSchema, trimmedString } from "../schema";
 
 import { compiledExpressionSetSchema } from "./expression";
 
-const promptSectionKeySchema = z.enum([
-  "identity",
-  "soul_runtime",
-  "text_expression",
-  "tool_semantics",
-  "goal_context",
-  "working_memory",
-  "background_memories",
-]);
+const promptSectionKeySchema = standardSchema(
+  literals(["identity", "soul_runtime", "text_expression", "tool_semantics", "goal_context", "working_memory", "background_memories"])
+);
 
-const promptSectionSchema = z.object({
-  key: promptSectionKeySchema,
-  title: z.string().trim().min(1),
-  body: z.string().trim().min(1),
-});
+const promptSectionSchema = standardSchema(
+  Schema.Struct({
+    key: promptSectionKeySchema,
+    title: trimmedString({ min: 1 }),
+    body: trimmedString({ min: 1 }),
+  })
+);
 
-const providerPromptPacketSchema = z.object({
-  systemPrompt: z.string().trim().min(1),
-  sections: z.array(promptSectionSchema).min(1),
-  compiledExpression: compiledExpressionSetSchema.nullable(),
-});
+const providerPromptPacketSchema = standardSchema(
+  Schema.Struct({
+    systemPrompt: trimmedString({ min: 1 }),
+    sections: array(promptSectionSchema, { min: 1 }),
+    compiledExpression: nullable(compiledExpressionSetSchema),
+  })
+);
 
-export {
-  promptSectionKeySchema,
-  promptSectionSchema,
-  providerPromptPacketSchema,
-};
+export { promptSectionKeySchema, promptSectionSchema, providerPromptPacketSchema };
 
-export type PromptSection = z.infer<typeof promptSectionSchema>;
-export type PromptSectionKey = z.infer<typeof promptSectionKeySchema>;
-export type ProviderPromptPacket = z.infer<typeof providerPromptPacketSchema>;
+export type PromptSection = Infer<typeof promptSectionSchema>;
+export type PromptSectionKey = Infer<typeof promptSectionKeySchema>;
+export type ProviderPromptPacket = Infer<typeof providerPromptPacketSchema>;

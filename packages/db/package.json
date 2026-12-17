@@ -22,10 +22,10 @@
     "@neobuni/contracts": "workspace:*",
     "@neobuni/core": "workspace:*",
     "drizzle-orm": "catalog:",
-    "effect": "4.0.5",
-    "zod": "catalog:"
+    "effect": "4.0.5"
   },
   "devDependencies": {
+    "@effect/vitest": "4.0.5",
     "@neobuni/config": "workspace:*",
     "drizzle-kit": "1.0.0-rc.4",
     "typescript": "catalog:",

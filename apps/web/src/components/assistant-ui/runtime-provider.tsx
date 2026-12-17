@@ -1,15 +1,9 @@
 import type { AppendMessage } from "@assistant-ui/react";
-import {
-  AssistantRuntimeProvider,
-  useExternalStoreRuntime,
-} from "@assistant-ui/react";
+import { AssistantRuntimeProvider, useExternalStoreRuntime } from "@assistant-ui/react";
 import type { UIMessage } from "@tanstack/ai-react";
 import { type ReactNode, useMemo } from "react";
 
-import {
-  convertUiMessageToThreadMessageLike,
-  groupConsecutiveToolOnlyUiMessages,
-} from "@/lib/assistant-ui/convert-ui-message-to-thread-message-like";
+import { convertUiMessageToThreadMessageLike, groupConsecutiveToolOnlyUiMessages } from "@/lib/assistant-ui/convert-ui-message-to-thread-message-like";
 
 interface Props {
   children: ReactNode;
@@ -26,17 +20,8 @@ const getAppendMessageText = (message: AppendMessage) =>
     .join("\n")
     .trim();
 
-function AssistantUiRuntimeProvider({
-  children,
-  isLoading,
-  messages,
-  onSend,
-  onStop,
-}: Props) {
-  const displayMessages = useMemo(
-    () => groupConsecutiveToolOnlyUiMessages(messages),
-    [messages]
-  );
+function AssistantUiRuntimeProvider({ children, isLoading, messages, onSend, onStop }: Props) {
+  const displayMessages = useMemo(() => groupConsecutiveToolOnlyUiMessages(messages), [messages]);
 
   const runtime = useExternalStoreRuntime({
     isRunning: isLoading,
@@ -56,11 +41,7 @@ function AssistantUiRuntimeProvider({
     },
   });
 
-  return (
-    <AssistantRuntimeProvider runtime={runtime}>
-      {children}
-    </AssistantRuntimeProvider>
-  );
+  return <AssistantRuntimeProvider runtime={runtime}>{children}</AssistantRuntimeProvider>;
 }
 
 export { AssistantUiRuntimeProvider };

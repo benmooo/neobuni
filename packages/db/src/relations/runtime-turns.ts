@@ -3,16 +3,7 @@ import * as schema from "../schema";
 
 const runtimeTurnsRelations = defineRelationsPart(
   schema,
-  ({
-    conversationsTable,
-    many,
-    messagesTable,
-    one,
-    profilesTable,
-    runtimeSpansTable,
-    taskRunsTable,
-    runtimeTurnsTable,
-  }) => ({
+  ({ conversationsTable, many, messagesTable, one, profilesTable, runtimeSpansTable, taskRunsTable, runtimeTurnsTable }) => ({
     runtimeTurnsTable: {
       profile: one.profilesTable({
         from: runtimeTurnsTable.profileId,

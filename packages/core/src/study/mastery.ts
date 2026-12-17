@@ -33,9 +33,7 @@ const reviewIntervalDays = (score: number, attempts: number): number => {
   return attempts >= 3 ? 30 : 14;
 };
 
-const updateStudyMastery = (
-  input: UpdateStudyMasteryInput
-): UpdateStudyMasteryResult => {
+const updateStudyMastery = (input: UpdateStudyMasteryInput): UpdateStudyMasteryResult => {
   const score = clamp01(input.score);
   const attempts = (input.current?.attempts ?? 0) + 1;
   const previousScore = input.current?.score ?? 0;
@@ -55,10 +53,7 @@ const updateStudyMastery = (
   };
 };
 
-const isStudyReviewDue = (input: {
-  localDate: string;
-  nextReviewAt: string | null;
-}): boolean =>
+const isStudyReviewDue = (input: { localDate: string; nextReviewAt: string | null }): boolean =>
   input.nextReviewAt !== null && input.nextReviewAt <= input.localDate;
 
 export type { UpdateStudyMasteryInput, UpdateStudyMasteryResult };

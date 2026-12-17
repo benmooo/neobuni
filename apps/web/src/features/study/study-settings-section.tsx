@@ -1,39 +1,16 @@
-import type {
-  StudyGoalConfig,
-  StudyNudgeSettings,
-  StudyScoutRunResult,
-  StudyScoutSettings,
-} from "@neobuni/contracts";
+import type { StudyGoalConfig, StudyNudgeSettings, StudyScoutRunResult, StudyScoutSettings } from "@neobuni/contracts";
 import { Alert, AlertDescription } from "@neobuni/ui/components/alert";
 import { Badge } from "@neobuni/ui/components/badge";
 import { Button } from "@neobuni/ui/components/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@neobuni/ui/components/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@neobuni/ui/components/card";
 import { Input } from "@neobuni/ui/components/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@neobuni/ui/components/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@neobuni/ui/components/select";
 import { Spinner } from "@neobuni/ui/components/spinner";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { useTelegramChannelTargets } from "@/hooks/use-goals";
-import {
-  useActivateStudyPlan,
-  useGenerateStudyPlan,
-  useRunStudyScout,
-  useSendStudyReminderTest,
-  useStudyGoals,
-  useUpdateStudyConfig,
-} from "@/hooks/use-study";
+import { useActivateStudyPlan, useGenerateStudyPlan, useRunStudyScout, useSendStudyReminderTest, useStudyGoals, useUpdateStudyConfig } from "@/hooks/use-study";
 import { api } from "@/lib/api";
 
 import { resolveChannelAlias } from "./channel-draft";
@@ -79,16 +56,9 @@ const parseAllowlist = (value: string): string[] =>
     .map((item) => item.trim().toLowerCase())
     .filter((item) => item.length > 0);
 
-const messageOf = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-function StudySettingsForm({
-  config,
-  goalId,
-}: {
-  config: StudyGoalConfig;
-  goalId: string;
-}) {
+function StudySettingsForm({ config, goalId }: { config: StudyGoalConfig; goalId: string }) {
   const update = useUpdateStudyConfig(goalId);
   const generate = useGenerateStudyPlan(goalId);
   const activate = useActivateStudyPlan(goalId);
@@ -98,13 +68,10 @@ function StudySettingsForm({
   const [windowEnd, setWindowEnd] = useState(config.studyWindow.end);
   const [restDays, setRestDays] = useState<number[]>(config.restDays);
   const [quietEnabled, setQuietEnabled] = useState(config.quietHours !== null);
-  const [quietStart, setQuietStart] = useState(
-    config.quietHours?.start ?? "23:30"
-  );
+  const [quietStart, setQuietStart] = useState(config.quietHours?.start ?? "23:30");
   const [quietEnd, setQuietEnd] = useState(config.quietHours?.end ?? "07:30");
   const [channels, setChannels] = useState(config.channels);
-  const [platform, setPlatform] =
-    useState<(typeof PLATFORMS)[number]>("telegram");
+  const [platform, setPlatform] = useState<(typeof PLATFORMS)[number]>("telegram");
   const [alias, setAlias] = useState("");
   const [selectedTarget, setSelectedTarget] = useState("");
   const [nudges, setNudges] = useState<StudyNudgeSettings>({
@@ -123,12 +90,8 @@ function StudySettingsForm({
     siteAllowlist: DEFAULT_ALLOWLIST,
     ...config.scout,
   });
-  const [allowlistText, setAllowlistText] = useState(
-    (config.scout?.siteAllowlist ?? DEFAULT_ALLOWLIST).join(", ")
-  );
-  const [scoutResult, setScoutResult] = useState<StudyScoutRunResult | null>(
-    null
-  );
+  const [allowlistText, setAllowlistText] = useState((config.scout?.siteAllowlist ?? DEFAULT_ALLOWLIST).join(", "));
+  const [scoutResult, setScoutResult] = useState<StudyScoutRunResult | null>(null);
   const runScout = useRunStudyScout(goalId);
   const webSearchProvider = useQuery({
     queryKey: ["config", "provider", "web_search"],
@@ -144,20 +107,13 @@ function StudySettingsForm({
     queryFn: () => api.config.messaging.telegram.get(),
     staleTime: 60_000,
   });
-  const botUsername =
-    typeof telegramConfig.data?.metadata?.botUsername === "string"
-      ? telegramConfig.data.metadata.botUsername
-      : "";
+  const botUsername = typeof telegramConfig.data?.metadata?.botUsername === "string" ? telegramConfig.data.metadata.botUsername : "";
   const [saved, setSaved] = useState(false);
   const [replanned, setReplanned] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const toggleDay = (day: number) => {
-    setRestDays((current) =>
-      current.includes(day)
-        ? current.filter((value) => value !== day)
-        : [...current, day].sort()
-    );
+    setRestDays((current) => (current.includes(day) ? current.filter((value) => value !== day) : [...current, day].sort()));
   };
 
   const toggleNudge = (key: keyof StudyNudgeSettings) => {
@@ -191,20 +147,12 @@ function StudySettingsForm({
       setError("请先选择或填写提醒目标。");
       return;
     }
-    if (
-      channels.some(
-        (channel) =>
-          channel.platform === platform && channel.targetAlias === targetAlias
-      )
-    ) {
+    if (channels.some((channel) => channel.platform === platform && channel.targetAlias === targetAlias)) {
       setError("这个渠道已经添加过了。");
       return;
     }
     setError(null);
-    setChannels((current) => [
-      ...current,
-      { platform, targetAlias, targetId: null },
-    ]);
+    setChannels((current) => [...current, { platform, targetAlias, targetId: null }]);
     setAlias("");
     setSelectedTarget("");
   };
@@ -284,42 +232,25 @@ function StudySettingsForm({
           <div className="grid grid-cols-2 gap-2">
             <label className="space-y-1 text-sm">
               <span className="text-muted-foreground text-xs">考试日期</span>
-              <Input
-                disabled={update.isPending}
-                onChange={(event) => setTargetDate(event.target.value)}
-                type="date"
-                value={targetDate}
-              />
+              <Input disabled={update.isPending} onChange={(event) => setTargetDate(event.target.value)} type="date" value={targetDate} />
             </label>
             <label className="space-y-1 text-sm">
               <span className="text-muted-foreground text-xs">每天分钟</span>
               <Input
                 disabled={update.isPending}
                 min={15}
-                onChange={(event) =>
-                  setDailyMinutes(Number(event.target.value))
-                }
+                onChange={(event) => setDailyMinutes(Number(event.target.value))}
                 type="number"
                 value={dailyMinutes}
               />
             </label>
             <label className="space-y-1 text-sm">
               <span className="text-muted-foreground text-xs">学习开始</span>
-              <Input
-                disabled={update.isPending}
-                onChange={(event) => setWindowStart(event.target.value)}
-                type="time"
-                value={windowStart}
-              />
+              <Input disabled={update.isPending} onChange={(event) => setWindowStart(event.target.value)} type="time" value={windowStart} />
             </label>
             <label className="space-y-1 text-sm">
               <span className="text-muted-foreground text-xs">学习结束</span>
-              <Input
-                disabled={update.isPending}
-                onChange={(event) => setWindowEnd(event.target.value)}
-                type="time"
-                value={windowEnd}
-              />
+              <Input disabled={update.isPending} onChange={(event) => setWindowEnd(event.target.value)} type="time" value={windowEnd} />
             </label>
           </div>
 
@@ -348,58 +279,31 @@ function StudySettingsForm({
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex items-center gap-2">
-            <Button
-              onClick={() => setQuietEnabled((current) => !current)}
-              size="sm"
-              type="button"
-              variant={quietEnabled ? "default" : "outline"}
-            >
+            <Button onClick={() => setQuietEnabled((current) => !current)} size="sm" type="button" variant={quietEnabled ? "default" : "outline"}>
               {quietEnabled ? "静默时段已开" : "静默时段已关"}
             </Button>
             {quietEnabled ? (
               <>
-                <Input
-                  aria-label="静默开始"
-                  onChange={(event) => setQuietStart(event.target.value)}
-                  type="time"
-                  value={quietStart}
-                />
-                <Input
-                  aria-label="静默结束"
-                  onChange={(event) => setQuietEnd(event.target.value)}
-                  type="time"
-                  value={quietEnd}
-                />
+                <Input aria-label="静默开始" onChange={(event) => setQuietStart(event.target.value)} type="time" value={quietStart} />
+                <Input aria-label="静默结束" onChange={(event) => setQuietEnd(event.target.value)} type="time" value={quietEnd} />
               </>
             ) : null}
           </div>
 
           <div className="space-y-2">
             {channels.length === 0 ? (
-              <p className="text-muted-foreground text-sm">
-                还没有提醒渠道。添加一个已配置好的通道后，Buni
-                会在学习时间前推送今天这一步。
-              </p>
+              <p className="text-muted-foreground text-sm">还没有提醒渠道。添加一个已配置好的通道后，Buni 会在学习时间前推送今天这一步。</p>
             ) : (
               channels.map((channel) => (
-                <div
-                  className="flex items-center justify-between gap-2"
-                  key={`${channel.platform}:${channel.targetAlias ?? channel.targetId}`}
-                >
+                <div className="flex items-center justify-between gap-2" key={`${channel.platform}:${channel.targetAlias ?? channel.targetId}`}>
                   <Badge variant="secondary">
-                    {PLATFORM_LABELS[channel.platform]} ·{" "}
-                    {channel.targetAlias ?? channel.targetId}
+                    {PLATFORM_LABELS[channel.platform]} · {channel.targetAlias ?? channel.targetId}
                   </Badge>
                   <Button
                     onClick={() =>
                       setChannels((current) =>
                         current.filter(
-                          (item) =>
-                            !(
-                              item.platform === channel.platform &&
-                              item.targetAlias === channel.targetAlias &&
-                              item.targetId === channel.targetId
-                            )
+                          (item) => !(item.platform === channel.platform && item.targetAlias === channel.targetAlias && item.targetId === channel.targetId)
                         )
                       )
                     }
@@ -415,12 +319,7 @@ function StudySettingsForm({
           </div>
 
           <div className="flex flex-col gap-2 sm:flex-row">
-            <Select
-              onValueChange={(value) =>
-                setPlatform(value as (typeof PLATFORMS)[number])
-              }
-              value={platform}
-            >
+            <Select onValueChange={(value) => setPlatform(value as (typeof PLATFORMS)[number])} value={platform}>
               <SelectTrigger aria-label="提醒平台">
                 <SelectValue />
               </SelectTrigger>
@@ -433,10 +332,7 @@ function StudySettingsForm({
               </SelectContent>
             </Select>
             {platform === "telegram" && telegramTargets.data?.length ? (
-              <Select
-                onValueChange={(value) => setSelectedTarget(value ?? "")}
-                value={selectedTarget}
-              >
+              <Select onValueChange={(value) => setSelectedTarget(value ?? "")} value={selectedTarget}>
                 <SelectTrigger aria-label="Telegram 目标">
                   <SelectValue placeholder="选择已配置的 Telegram 目标" />
                 </SelectTrigger>
@@ -449,24 +345,14 @@ function StudySettingsForm({
                 </SelectContent>
               </Select>
             ) : (
-              <Input
-                aria-label="目标别名"
-                onChange={(event) => setAlias(event.target.value)}
-                placeholder="已配置的目标别名"
-                value={alias}
-              />
+              <Input aria-label="目标别名" onChange={(event) => setAlias(event.target.value)} placeholder="已配置的目标别名" value={alias} />
             )}
             <Button onClick={addChannel} type="button" variant="secondary">
               添加渠道
             </Button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              disabled={testReminder.isPending}
-              onClick={() => void sendTest()}
-              type="button"
-              variant="outline"
-            >
+            <Button disabled={testReminder.isPending} onClick={() => void sendTest()} type="button" variant="outline">
               {testReminder.isPending ? (
                 <>
                   <Spinner className="size-3.5" />
@@ -478,13 +364,7 @@ function StudySettingsForm({
             </Button>
             {botUsername ? (
               <Button
-                onClick={() =>
-                  window.open(
-                    `https://t.me/${botUsername}?start=bunistudy_${goalId}`,
-                    "_blank",
-                    "noopener,noreferrer"
-                  )
-                }
+                onClick={() => window.open(`https://t.me/${botUsername}?start=bunistudy_${goalId}`, "_blank", "noopener,noreferrer")}
                 type="button"
                 variant="ghost"
               >
@@ -492,12 +372,9 @@ function StudySettingsForm({
               </Button>
             ) : null}
           </div>
-          {testResult ? (
-            <p className="text-muted-foreground text-xs">{testResult}</p>
-          ) : null}
+          {testResult ? <p className="text-muted-foreground text-xs">{testResult}</p> : null}
           <p className="text-muted-foreground text-xs">
-            提醒只会在学习时段前后发送：时段前 30 分钟、开课前 1 小时、收尾前 15
-            分钟，每天最多 3 条；静默时段不发送。
+            提醒只会在学习时段前后发送：时段前 30 分钟、开课前 1 小时、收尾前 15 分钟，每天最多 3 条；静默时段不发送。
           </p>
         </CardContent>
       </Card>
@@ -509,21 +386,12 @@ function StudySettingsForm({
         <CardContent className="space-y-3">
           <div className="flex flex-wrap gap-1">
             {NUDGE_TOGGLES.map((item) => (
-              <Button
-                key={item.key}
-                onClick={() => toggleNudge(item.key)}
-                size="sm"
-                type="button"
-                variant={nudges[item.key] ? "default" : "outline"}
-              >
+              <Button key={item.key} onClick={() => toggleNudge(item.key)} size="sm" type="button" variant={nudges[item.key] ? "default" : "outline"}>
                 {item.label}
               </Button>
             ))}
           </div>
-          <p className="text-muted-foreground text-xs">
-            每条提醒最多 3 行，带「开始学习 / 30 分钟后 / 改到明晚 /
-            今晚跳过」按钮。
-          </p>
+          <p className="text-muted-foreground text-xs">每条提醒最多 3 行，带「开始学习 / 30 分钟后 / 改到明晚 / 今晚跳过」按钮。</p>
         </CardContent>
       </Card>
 
@@ -533,22 +401,14 @@ function StudySettingsForm({
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              disabled={!hasSearchKey}
-              onClick={toggleScout}
-              size="sm"
-              type="button"
-              variant={scout.enabled && hasSearchKey ? "default" : "outline"}
-            >
+            <Button disabled={!hasSearchKey} onClick={toggleScout} size="sm" type="button" variant={scout.enabled && hasSearchKey ? "default" : "outline"}>
               {scout.enabled && hasSearchKey ? "精选已开" : "精选已关"}
             </Button>
             <span className="text-muted-foreground text-xs">每天</span>
             {PER_DAY_OPTIONS.map((value) => (
               <Button
                 key={value}
-                onClick={() =>
-                  setScout((current) => ({ ...current, perDay: value }))
-                }
+                onClick={() => setScout((current) => ({ ...current, perDay: value }))}
                 size="sm"
                 type="button"
                 variant={scout.perDay === value ? "default" : "outline"}
@@ -559,9 +419,7 @@ function StudySettingsForm({
           </div>
 
           <label className="block space-y-1 text-sm">
-            <span className="text-muted-foreground text-xs">
-              优先站点（可留空，用逗号分隔）
-            </span>
+            <span className="text-muted-foreground text-xs">优先站点（可留空，用逗号分隔）</span>
             <Input
               disabled={update.isPending}
               onChange={(event) => setAllowlistText(event.target.value)}
@@ -572,19 +430,12 @@ function StudySettingsForm({
 
           {hasSearchKey ? null : (
             <p className="text-muted-foreground text-xs">
-              当前 profile 未配置搜索密钥，无法联网检索。到「模型与记忆 ›
-              联网搜索」填一个 DeepSeek 平台 API Key 即可使用（与推理 provider
-              分开计费）。
+              当前 profile 未配置搜索密钥，无法联网检索。到「模型与记忆 › 联网搜索」填一个 DeepSeek 平台 API Key 即可使用（与推理 provider 分开计费）。
             </p>
           )}
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              disabled={runScout.isPending || !hasSearchKey}
-              onClick={() => void findMaterial()}
-              type="button"
-              variant="outline"
-            >
+            <Button disabled={runScout.isPending || !hasSearchKey} onClick={() => void findMaterial()} type="button" variant="outline">
               {runScout.isPending ? (
                 <>
                   <Spinner className="size-3.5" />
@@ -594,32 +445,22 @@ function StudySettingsForm({
                 "立刻找一次"
               )}
             </Button>
-            <p className="text-muted-foreground text-xs">
-              只做预览，不会推送到渠道。
-            </p>
+            <p className="text-muted-foreground text-xs">只做预览，不会推送到渠道。</p>
           </div>
 
           {scoutResult ? (
             <div className="space-y-2 border-t pt-2">
               <p className="text-muted-foreground text-xs">
-                {scoutResult.queryCount} 条查询 · {scoutResult.candidateCount}{" "}
-                个候选 · {scoutResult.picks.length} 条精选
+                {scoutResult.queryCount} 条查询 · {scoutResult.candidateCount} 个候选 · {scoutResult.picks.length} 条精选
               </p>
               {scoutResult.picks.length === 0 ? (
                 <p className="text-muted-foreground text-sm">
-                  {scoutResult.available
-                    ? "这次没有达到质量线的材料，稍后再试试。"
-                    : (scoutResult.reason ?? "当前无法联网检索。")}
+                  {scoutResult.available ? "这次没有达到质量线的材料，稍后再试试。" : (scoutResult.reason ?? "当前无法联网检索。")}
                 </p>
               ) : (
                 scoutResult.picks.map((pick) => (
                   <div className="space-y-0.5" key={pick.url}>
-                    <a
-                      className="line-clamp-2 text-sm hover:text-primary"
-                      href={pick.url}
-                      rel="noopener noreferrer"
-                      target="_blank"
-                    >
+                    <a className="line-clamp-2 text-sm hover:text-primary" href={pick.url} rel="noopener noreferrer" target="_blank">
                       {pick.title}
                     </a>
                     <p className="text-muted-foreground text-xs">
@@ -628,18 +469,11 @@ function StudySettingsForm({
                   </div>
                 ))
               )}
-              {scoutResult.errors.length > 0 ? (
-                <p className="text-destructive text-xs">
-                  {scoutResult.errors.join("；")}
-                </p>
-              ) : null}
+              {scoutResult.errors.length > 0 ? <p className="text-destructive text-xs">{scoutResult.errors.join("；")}</p> : null}
             </div>
           ) : null}
 
-          <p className="text-muted-foreground text-xs">
-            学习时段开始前 30
-            分钟推送，按最近学过的内容和薄弱点检索，每日上限与上面提醒共享。
-          </p>
+          <p className="text-muted-foreground text-xs">学习时段开始前 30 分钟推送，按最近学过的内容和薄弱点检索，每日上限与上面提醒共享。</p>
         </CardContent>
       </Card>
 
@@ -651,9 +485,7 @@ function StudySettingsForm({
       ) : null}
       {saved ? (
         <Alert>
-          <AlertDescription>
-            已保存。新的提醒配置会从下一次 tick 开始生效。
-          </AlertDescription>
+          <AlertDescription>已保存。新的提醒配置会从下一次 tick 开始生效。</AlertDescription>
         </Alert>
       ) : null}
       {replanned ? (
@@ -666,18 +498,10 @@ function StudySettingsForm({
         <Button disabled={update.isPending} onClick={() => void save()}>
           {update.isPending ? "保存中…" : "保存学习设置"}
         </Button>
-        <Button
-          disabled={generate.isPending || activate.isPending}
-          onClick={() => void replan()}
-          variant="secondary"
-        >
-          {generate.isPending || activate.isPending
-            ? "重新排期中…"
-            : "重新生成并排期"}
+        <Button disabled={generate.isPending || activate.isPending} onClick={() => void replan()} variant="secondary">
+          {generate.isPending || activate.isPending ? "重新排期中…" : "重新生成并排期"}
         </Button>
-        <p className="text-muted-foreground text-xs">
-          修改节奏后点"重新生成并排期"，会保留已完成课程的掌握度。
-        </p>
+        <p className="text-muted-foreground text-xs">修改节奏后点"重新生成并排期"，会保留已完成课程的掌握度。</p>
       </div>
     </div>
   );
@@ -694,21 +518,12 @@ function StudySettingsSection() {
   if (!studyGoal) {
     return (
       <Card>
-        <CardContent className="py-4 text-muted-foreground text-sm">
-          还没有学习目标。先在 Now
-          页面创建「系统架构设计师」学习目标，再回来配置提醒。
-        </CardContent>
+        <CardContent className="py-4 text-muted-foreground text-sm">还没有学习目标。先在 Now 页面创建「系统架构设计师」学习目标，再回来配置提醒。</CardContent>
       </Card>
     );
   }
 
-  return (
-    <StudySettingsForm
-      config={studyGoal.config}
-      goalId={studyGoal.goal.id}
-      key={studyGoal.goal.id}
-    />
-  );
+  return <StudySettingsForm config={studyGoal.config} goalId={studyGoal.goal.id} key={studyGoal.goal.id} />;
 }
 
 export { StudySettingsSection };

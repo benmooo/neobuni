@@ -1,13 +1,8 @@
-import {
-  type StudySyllabusTemplate,
-  studySyllabusTemplateSchema,
-} from "@neobuni/contracts";
+import { parseSchema, type StudySyllabusTemplate, studySyllabusTemplateSchema } from "@neobuni/contracts";
 
 import systemArchitect2026Json from "./system-architect-2026.json";
 
-const systemArchitect2026Template = studySyllabusTemplateSchema.parse(
-  systemArchitect2026Json
-);
+const systemArchitect2026Template = parseSchema(studySyllabusTemplateSchema, systemArchitect2026Json);
 
 const studyTemplates: Record<string, StudySyllabusTemplate> = {
   "system-architect-2026": systemArchitect2026Template,
@@ -21,21 +16,9 @@ const getStudyTemplate = (templateId: string): StudySyllabusTemplate => {
   return template;
 };
 
-const studyTemplateSyllabusRefs = (template: StudySyllabusTemplate): string[] =>
-  template.modules.flatMap((module) => module.topics.map((topic) => topic.id));
+const studyTemplateSyllabusRefs = (template: StudySyllabusTemplate): string[] => template.modules.flatMap((module) => module.topics.map((topic) => topic.id));
 
 const studyTemplateTotalMinutes = (template: StudySyllabusTemplate): number =>
-  template.modules.reduce(
-    (sum, module) =>
-      sum +
-      module.topics.reduce((topicSum, topic) => topicSum + topic.minutes, 0),
-    0
-  );
+  template.modules.reduce((sum, module) => sum + module.topics.reduce((topicSum, topic) => topicSum + topic.minutes, 0), 0);
 
-export {
-  getStudyTemplate,
-  studyTemplateSyllabusRefs,
-  studyTemplates,
-  studyTemplateTotalMinutes,
-  systemArchitect2026Template,
-};
+export { getStudyTemplate, studyTemplateSyllabusRefs, studyTemplates, studyTemplateTotalMinutes, systemArchitect2026Template };

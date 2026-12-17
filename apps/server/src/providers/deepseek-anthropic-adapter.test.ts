@@ -1,54 +1,33 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
 
 import { stripUnsupportedDeepSeekToolFields } from "./deepseek-anthropic-adapter";
 
 describe("stripUnsupportedDeepSeekToolFields", () => {
-  test("removes custom tool type for DeepSeek Anthropic compatibility", () => {
-    const result = stripUnsupportedDeepSeekToolFields({
-      tools: [
-        {
-          name: "recall_memory",
-          type: "custom",
-          description: "Recall memory",
-          input_schema: {
-            type: "object",
-            properties: {},
+  it("removes custom tool type for DeepSeek Anthropic compatibility", () => {
+    expect(
+      stripUnsupportedDeepSeekToolFields({
+        tools: [
+          {
+            name: "recall_memory",
+            type: "custom",
+            description: "Recall memory",
+            input_schema: { type: "object", properties: {} },
           },
-        },
-      ],
-    });
-
-    expect(result).toEqual({
+        ],
+      })
+    ).toEqual({
       tools: [
         {
           name: "recall_memory",
           description: "Recall memory",
-          input_schema: {
-            type: "object",
-            properties: {},
-          },
+          input_schema: { type: "object", properties: {} },
         },
       ],
     });
   });
 
-  test("preserves non-custom tools", () => {
-    const result = stripUnsupportedDeepSeekToolFields({
-      tools: [
-        {
-          name: "web_search",
-          type: "web_search_20250305",
-        },
-      ],
-    });
-
-    expect(result).toEqual({
-      tools: [
-        {
-          name: "web_search",
-          type: "web_search_20250305",
-        },
-      ],
-    });
+  it("preserves non-custom tools", () => {
+    const tools = [{ name: "web_search", type: "web_search_20250305" }];
+    expect(stripUnsupportedDeepSeekToolFields({ tools })).toEqual({ tools });
   });
 });

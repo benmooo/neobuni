@@ -1,6 +1,6 @@
-import { z } from "zod";
+import { boundedString, isoDateTimeString, standardSchema } from "../../schema";
 
-const idSchema = z.string().min(1);
-const isoDateTimeSchema = z.string().datetime();
+const idSchema = standardSchema(boundedString({ min: 1 }));
+const isoDateTimeSchema = standardSchema(isoDateTimeString);
 
 export { idSchema, isoDateTimeSchema };

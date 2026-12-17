@@ -5,12 +5,7 @@ import { dayLabel } from "./chart-tokens";
 
 const WEEKDAY_LABELS = ["一", "", "三", "", "五", "", "日"] as const;
 
-const LEVEL_CLASS = [
-  "bg-muted",
-  "bg-primary/25",
-  "bg-primary/50",
-  "bg-primary/80",
-] as const;
+const LEVEL_CLASS = ["bg-muted", "bg-primary/25", "bg-primary/50", "bg-primary/80"] as const;
 
 const levelOf = (minutes: number): 0 | 1 | 2 | 3 => {
   if (minutes <= 0) {
@@ -25,13 +20,9 @@ const levelOf = (minutes: number): 0 | 1 | 2 | 3 => {
   return 3;
 };
 
-/** Monday-first weekday index for a `YYYY-MM-DD` local date. */
-const weekdayIndex = (date: string): number =>
-  (new Date(`${date}T00:00:00`).getDay() + 6) % 7;
+const weekdayIndex = (date: string): number => (new Date(`${date}T00:00:00`).getDay() + 6) % 7;
 
-const toWeeks = (
-  days: StudyActivityDay[]
-): Array<Array<StudyActivityDay | null>> => {
+const toWeeks = (days: StudyActivityDay[]): Array<Array<StudyActivityDay | null>> => {
   const weeks: Array<Array<StudyActivityDay | null>> = [];
   let current: Array<StudyActivityDay | null> = [];
 
@@ -47,10 +38,7 @@ const toWeeks = (
   }
 
   if (current.length > 0) {
-    weeks.push([
-      ...current,
-      ...Array.from({ length: 7 - current.length }, () => null),
-    ]);
+    weeks.push([...current, ...Array.from({ length: 7 - current.length }, () => null)]);
   }
 
   return weeks;
@@ -70,10 +58,7 @@ export function StudyHeatmap({ days }: { days: StudyActivityDay[] }) {
       <div className="flex gap-1.5">
         <div className="flex shrink-0 flex-col gap-[3px] pt-px">
           {WEEKDAY_LABELS.map((label, index) => (
-            <span
-              className="flex h-3.5 items-center text-[0.5625rem] text-muted-foreground leading-none"
-              key={`${label}-${index}`}
-            >
+            <span className="flex h-3.5 items-center text-[0.5625rem] text-muted-foreground leading-none" key={`${label}-${index}`}>
               {label}
             </span>
           ))}
@@ -89,10 +74,7 @@ export function StudyHeatmap({ days }: { days: StudyActivityDay[] }) {
                     title={`${day.date} · ${day.completedMinutes} 分钟 · ${day.completedSessions} 节`}
                   />
                 ) : (
-                  <span
-                    className="size-3.5"
-                    key={`empty-${weekIndex}-${dayIndex}`}
-                  />
+                  <span className="size-3.5" key={`empty-${weekIndex}-${dayIndex}`} />
                 )
               )}
             </div>
@@ -111,11 +93,7 @@ export function StudyHeatmap({ days }: { days: StudyActivityDay[] }) {
           {activeDays} 天 · {Math.round(totalMinutes / 60)} 小时
         </span>
       </div>
-      {days.length > 0 && days[0] ? (
-        <p className="text-[0.625rem] text-muted-foreground">
-          {dayLabel(days[0].date)} 起 · 按计划日统计
-        </p>
-      ) : null}
+      {days.length > 0 && days[0] ? <p className="text-[0.625rem] text-muted-foreground">{dayLabel(days[0].date)} 起 · 按计划日统计</p> : null}
     </div>
   );
 }

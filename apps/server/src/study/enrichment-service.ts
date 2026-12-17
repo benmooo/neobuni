@@ -1,18 +1,12 @@
-import type {
-  StudyLessonEnrichment,
-  StudyLessonMaterial,
-  StudyPlanNode,
-} from "@neobuni/contracts";
+import type { StudyLessonEnrichment, StudyLessonMaterial, StudyPlanNode } from "@neobuni/contracts";
+import { array, boundedString, defaulted, literals, nullable, Schema, trimmedString } from "@neobuni/contracts";
 import { textbookSourceTitle } from "@neobuni/core";
-import { z } from "zod";
+import { Effect, Option } from "effect";
 
-import { createChatCompletion } from "../providers/openai-compatible-client";
+import { decodeModelJson } from "../digest/llm-json";
+import { type OpenAICompatibleConfig, ProviderService } from "../providers/ProviderService";
 import { resolveStudyReasoningConfig } from "./reasoning-config";
-import {
-  type RetrievedExcerpt,
-  retrieveTextbookExcerpts,
-  toMaterialExcerpts,
-} from "./textbook-retrieval";
+import { type RetrievedExcerpt, retrieveTextbookExcerpts, toMaterialExcerpts } from "./textbook-retrieval";
 
 interface EnrichStudyLessonInput {
   desiredOutcome: string;
@@ -21,23 +15,30 @@ interface EnrichStudyLessonInput {
   profileId: string;
 }
 
-const enrichmentResponseSchema = z.object({
-  checkSpecs: z
-    .array(
-      z.object({
-        answerKey: z.string().max(4000).nullable().default(null),
-        kind: z.enum(["recall", "case"]),
-        prompt: z.string().trim().min(1).max(4000),
-        rubric: z.string().max(8000).nullable().default(null),
-      })
-    )
-    .length(3),
-  howText: z.string().trim().min(1).max(4000),
-  objective: z.string().trim().min(1).max(2000),
-  resources: z.array(z.string().trim().min(1).max(500)).max(8).default([]),
-  whatText: z.string().trim().min(1).max(8000),
+const enrichmentResponseSchema = Schema.Struct({
+  checkSpecs: array(
+    Schema.Struct({
+      answerKey: defaulted(nullable(boundedString({ max: 4000 })), null),
+      kind: literals(["recall", "case"]),
+      prompt: trimmedString({ min: 1, max: 4000 }),
+      rubric: defaulted(nullable(boundedString({ max: 8000 })), null),
+    }),
+    { min: 3, max: 3 }
+  ),
+  howText: trimmedString({ min: 1, max: 4000 }),
+  objective: trimmedString({ min: 1, max: 2000 }),
+  resources: defaulted(array(trimmedString({ min: 1, max: 500 }), { max: 8 }), []),
+  whatText: trimmedString({ min: 1, max: 8000 }),
 });
-
+const materialResponseSchema = Schema.Struct({
+  sections: array(
+    Schema.Struct({
+      body: trimmedString({ min: 1, max: 6000 }),
+      heading: trimmedString({ min: 1, max: 120 }),
+    }),
+    { min: 1, max: 6 }
+  ),
+});
 const ENRICHMENT_SYSTEM_PROMPT = `You are an expert coach for the Chinese 系统架构设计师 exam.
 
 Rewrite ONE 30-45 minute lesson so it is concrete, exam-oriented, and immediately actionable.
@@ -56,27 +57,10 @@ Stay strictly inside those limits. Long answers get truncated and the whole less
 Return JSON only, with no markdown fences or extra prose:
 {"objective":"...","whatText":"...","howText":"...","checkSpecs":[{"kind":"recall","prompt":"...","rubric":"...","answerKey":"..."},{"kind":"case","prompt":"...","rubric":"...","answerKey":null},{"kind":"case","prompt":"...","rubric":"...","answerKey":null}],"resources":["..."]}`;
 
-const materialResponseSchema = z.object({
-  sections: z
-    .array(
-      z.object({
-        body: z.string().trim().min(1).max(6000),
-        heading: z.string().trim().min(1).max(120),
-      })
-    )
-    .min(1)
-    .max(6),
-});
-
 const buildMaterialPrompt = (excerpts: { locator: string; text: string }[]) =>
   `你是一位软考「系统架构设计师」教材编写者。下面是从官方教材摘录的原文片段，每段开头是位置标记。
 
-${excerpts
-  .map(
-    (excerpt, index) =>
-      `[片段${index + 1}] ${excerpt.locator}\n${excerpt.text.slice(0, 500)}`
-  )
-  .join("\n\n")}
+${excerpts.map((excerpt, index) => `[片段${index + 1}] ${excerpt.locator}\n${excerpt.text.slice(0, 500)}`).join("\n\n")}
 
 请以这些原文为依据，写这节课的教材内容。要求：
 - 只使用上面原文中的事实；原文没有的内容不要编造，尤其是数字、标准编号、版本号。
@@ -88,204 +72,134 @@ ${excerpts
 只输出 JSON：
 {"sections":[{"heading":"概念讲解","body":"..."}]}`;
 
-const generateMaterial = async (input: {
-  config: Parameters<typeof createChatCompletion>[0];
-  excerpts: RetrievedExcerpt[];
-  lessonTitle: string;
-  objective: string;
-}): Promise<{
-  material: StudyLessonMaterial | null;
-  status: Exclude<MaterialStatus, "not_requested">;
-}> => {
-  if (input.excerpts.length === 0) {
-    return { material: null, status: "no_sources" };
-  }
+const errorMessage = (error: unknown): string =>
+  error instanceof Error
+    ? error.message
+    : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+      ? error.message
+      : String(error);
 
-  const messages = [
-    { role: "system" as const, content: buildMaterialPrompt(input.excerpts) },
-    {
-      role: "user" as const,
-      content: JSON.stringify({
-        lesson: { title: input.lessonTitle, objective: input.objective },
-      }),
-    },
-  ];
-
-  // One retry: reasoning models occasionally spend the whole budget on
-  // `reasoning_content` or wrap the JSON in prose.
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const text = await createChatCompletion(input.config, messages, {
-        maxTokens: 4000,
-        temperature: attempt === 0 ? 0.2 : 0,
-      });
-      const parsed = materialResponseSchema.safeParse(parseJson(text));
-
-      if (parsed.success) {
-        return {
-          material: {
-            excerpts: toMaterialExcerpts(input.excerpts),
-            generatedAt: new Date().toISOString(),
-            sections: parsed.data.sections,
-            source: textbookSourceTitle(),
-          },
-          status: "ok",
-        };
-      }
-    } catch {
-      // fall through to the retry
-    }
-  }
-
-  // Material is additive: a failure here must not lose the summary + checks.
-  return { material: null, status: "failed" };
-};
-
-/**
- * Models sometimes wrap JSON in markdown fences or add a sentence before it, so
- * a strict `JSON.parse` turns a usable answer into a failure.
- */
-const parseJson = (text: string): unknown => {
-  const trimmed = text
-    .trim()
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/, "");
-
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    // fall through to brace extraction
-  }
-
-  const start = trimmed.indexOf("{");
-  const end = trimmed.lastIndexOf("}");
-
-  if (start === -1 || end <= start) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(trimmed.slice(start, end + 1));
-  } catch {
-    return null;
-  }
-};
-
-/**
- * Why the material pass produced nothing. The summary and checks still succeed,
- * so the caller needs this to explain an empty 教材内容 tab instead of looking
- * like a no-op.
- */
 type MaterialStatus = "ok" | "no_sources" | "failed" | "not_requested";
-
-/**
- * Three outcomes instead of `null`: "no provider configured" and "provider call
- * failed" need different messages, otherwise a quota/auth/endpoint failure looks
- * like a missing configuration.
- */
 type EnrichStudyLessonResult =
-  | {
-      status: "ok";
-      enrichment: StudyLessonEnrichment;
-      materialStatus: MaterialStatus;
-    }
+  | { status: "ok"; enrichment: StudyLessonEnrichment; materialStatus: MaterialStatus }
   | { status: "missing_provider" }
   | { status: "provider_error"; message: string };
 
-const enrichStudyLesson = async (
-  input: EnrichStudyLessonInput
-): Promise<EnrichStudyLessonResult> => {
-  const config = await resolveStudyReasoningConfig(input.profileId);
-  if (!config) {
-    return { status: "missing_provider" };
+const generateMaterial = Effect.fnUntraced(function* (input: {
+  config: OpenAICompatibleConfig;
+  excerpts: RetrievedExcerpt[];
+  lessonTitle: string;
+  objective: string;
+}) {
+  if (input.excerpts.length === 0) {
+    return { material: null, status: "no_sources" as const };
   }
+  const provider = yield* ProviderService;
+  const messages = [
+    { role: "system" as const, content: buildMaterialPrompt(input.excerpts) },
+    { role: "user" as const, content: JSON.stringify({ lesson: { title: input.lessonTitle, objective: input.objective } }) },
+  ];
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const text = yield* provider
+      .createChatCompletion(input.config, messages, { maxTokens: 4000, temperature: attempt === 0 ? 0.2 : 0 })
+      .pipe(Effect.catch(() => Effect.succeed(null)));
+    const parsed = text === null ? Option.none() : decodeModelJson(materialResponseSchema, text);
+    if (Option.isSome(parsed)) {
+      const material: StudyLessonMaterial = {
+        excerpts: toMaterialExcerpts(input.excerpts),
+        generatedAt: new Date().toISOString(),
+        sections: parsed.value.sections.map(({ body, heading }) => ({ body, heading })),
+        source: textbookSourceTitle(),
+      };
+      return { material, status: "ok" as const };
+    }
+  }
+  return { material: null, status: "failed" as const };
+});
 
-  const textbookQuery = [
-    input.node.title,
-    input.node.objective,
-    input.node.whatText,
-  ]
+const enrichStudyLesson = Effect.fn("study.enrichment")(function* (input: EnrichStudyLessonInput) {
+  const config = yield* resolveStudyReasoningConfig(input.profileId);
+  if (!config) {
+    return { status: "missing_provider" as const };
+  }
+  const provider = yield* ProviderService;
+  const textbookQuery = [input.node.title, input.node.objective, input.node.whatText]
     .filter((part): part is string => Boolean(part))
     .join(" ")
     .slice(0, 300);
-
-  try {
-    const [text, excerpts] = await Promise.all([
-      createChatCompletion(
-        config,
-        [
-          { role: "system", content: ENRICHMENT_SYSTEM_PROMPT },
-          {
-            role: "user",
-            content: JSON.stringify({
-              goal: {
-                title: input.goalTitle,
-                desiredOutcome: input.desiredOutcome,
-              },
-              lesson: {
-                title: input.node.title,
-                objective: input.node.objective,
-                currentWhat: input.node.whatText,
-                currentHow: input.node.howText,
-                paper: input.node.paper,
-                syllabusRefs: input.node.syllabusRefs,
-                estimatedMinutes: input.node.estimatedMinutes,
-                currentChecks: input.node.checkSpecs.map((check) => ({
-                  kind: check.kind,
-                  prompt: check.prompt,
-                })),
-              },
-            }),
-          },
-        ],
-        // Reasoning models on OpenCode spend part of this budget on
-        // `reasoning_content` before emitting `content`, so keep headroom.
-        { maxTokens: 3000, temperature: 0.2 }
-      ),
+  const [completion, excerpts] = yield* Effect.all(
+    [
+      provider
+        .createChatCompletion(
+          config,
+          [
+            { role: "system", content: ENRICHMENT_SYSTEM_PROMPT },
+            {
+              role: "user",
+              content: JSON.stringify({
+                goal: { title: input.goalTitle, desiredOutcome: input.desiredOutcome },
+                lesson: {
+                  title: input.node.title,
+                  objective: input.node.objective,
+                  currentWhat: input.node.whatText,
+                  currentHow: input.node.howText,
+                  paper: input.node.paper,
+                  syllabusRefs: input.node.syllabusRefs,
+                  estimatedMinutes: input.node.estimatedMinutes,
+                  currentChecks: input.node.checkSpecs.map(({ kind, prompt }) => ({ kind, prompt })),
+                },
+              }),
+            },
+          ],
+          { maxTokens: 3000, temperature: 0.2 }
+        )
+        .pipe(
+          Effect.map((text) => ({ ok: true as const, text })),
+          Effect.catch((error) => Effect.succeed({ ok: false as const, message: errorMessage(error) }))
+        ),
       retrieveTextbookExcerpts({
         profileId: input.profileId,
         query: textbookQuery,
         topicIds: input.node.syllabusRefs,
-      }).catch(() => [] as RetrievedExcerpt[]),
-    ]);
-
-    const parsed = enrichmentResponseSchema.parse(parseJson(text));
-    const checkSpecs = parsed.checkSpecs.map((check, index) => ({
-      answerKey: check.answerKey,
-      id: `${input.node.id}.enriched.${index + 1}`,
-      kind: check.kind,
-      prompt: check.prompt,
-      rubric: check.rubric,
-    }));
-
-    const { material, status: materialStatus } = await generateMaterial({
-      config,
-      excerpts,
-      lessonTitle: input.node.title,
-      objective: parsed.objective,
-    });
-
-    return {
-      status: "ok",
-      enrichment: {
-        checkSpecs,
-        enrichedAt: new Date().toISOString(),
-        howText: parsed.howText,
-        material,
-        objective: parsed.objective,
-        resources: parsed.resources,
-        source: "llm",
-        whatText: parsed.whatText,
-      },
-      materialStatus,
-    };
-  } catch (error) {
-    return {
-      status: "provider_error",
-      message: error instanceof Error ? error.message : String(error),
-    };
+      }).pipe(Effect.catch(() => Effect.succeed([] as RetrievedExcerpt[]))),
+    ],
+    { concurrency: "unbounded" }
+  );
+  if (!completion.ok) {
+    return { status: "provider_error" as const, message: completion.message };
   }
-};
+  const parsed = decodeModelJson(enrichmentResponseSchema, completion.text);
+  if (Option.isNone(parsed)) {
+    return { status: "provider_error" as const, message: "Invalid enrichment response" };
+  }
+  const { checkSpecs, howText, objective, resources, whatText } = parsed.value;
+  const { material, status: materialStatus } = yield* generateMaterial({
+    config,
+    excerpts,
+    lessonTitle: input.node.title,
+    objective,
+  });
+  return {
+    status: "ok" as const,
+    enrichment: {
+      checkSpecs: checkSpecs.map((check, index) => ({
+        answerKey: check.answerKey,
+        id: `${input.node.id}.enriched.${index + 1}`,
+        kind: check.kind,
+        prompt: check.prompt,
+        rubric: check.rubric,
+      })),
+      enrichedAt: new Date().toISOString(),
+      howText,
+      material,
+      objective,
+      resources: [...resources],
+      source: "llm" as const,
+      whatText,
+    },
+    materialStatus,
+  };
+});
 
 export type { EnrichStudyLessonInput, EnrichStudyLessonResult };
 export { enrichStudyLesson };

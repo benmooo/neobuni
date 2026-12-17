@@ -1,29 +1,16 @@
-import { z } from "zod";
-
-import { isoDateTimeSchema } from "../platform/common/base";
-
-const durableRunStatusSchema = z.enum([
-  "queued",
-  "claimed",
-  "running",
-  "succeeded",
-  "failed",
-  "retry_scheduled",
-  "cancelled",
-]);
-const durableRunLeaseSchema = z.object({
-  leaseOwner: z.string().trim().min(1).nullable(),
-  leaseExpiresAt: isoDateTimeSchema.nullable(),
+import * as k from "./schema-kit";
+export const durableRunStatusSchema = k.csv("queued,claimed,running,succeeded,failed,retry_scheduled,cancelled");
+export const durableRunLeaseSchema = k.struct({
+  leaseOwner: k.nul(k.t()),
+  leaseExpiresAt: k.nul(k.iso),
 });
-const durableRunStateSchema = z.object({
+export const durableRunStateSchema = k.struct({
   status: durableRunStatusSchema,
-  attempt: z.number().int().nonnegative(),
-  maxAttempts: z.number().int().positive(),
-  leaseExpiresAt: isoDateTimeSchema.nullable(),
-  nextRetryAt: isoDateTimeSchema.nullable(),
+  attempt: k.int(0),
+  maxAttempts: k.posInt,
+  leaseExpiresAt: k.nul(k.iso),
+  nextRetryAt: k.nul(k.iso),
 });
-
-export { durableRunLeaseSchema, durableRunStateSchema, durableRunStatusSchema };
-export type DurableRunLease = z.infer<typeof durableRunLeaseSchema>;
-export type DurableRunState = z.infer<typeof durableRunStateSchema>;
-export type DurableRunStatus = z.infer<typeof durableRunStatusSchema>;
+export type DurableRunLease = k.Infer<typeof durableRunLeaseSchema>;
+export type DurableRunState = k.Infer<typeof durableRunStateSchema>;
+export type DurableRunStatus = k.Infer<typeof durableRunStatusSchema>;

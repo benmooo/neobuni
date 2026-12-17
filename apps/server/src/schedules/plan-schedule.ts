@@ -1,14 +1,6 @@
-import type {
-  ScheduleCreateInput,
-  ScheduleUpdateInput,
-} from "@neobuni/contracts";
+import type { ScheduleCreateInput, ScheduleUpdateInput } from "@neobuni/contracts";
 
-import {
-  getNextCronLocalDisplay,
-  getNextCronTriggerAt,
-  matchesCronSchedule,
-  validateCronSchedule,
-} from "./recurrence";
+import { getNextCronLocalDisplay, getNextCronTriggerAt, matchesCronSchedule, validateCronSchedule } from "./recurrence";
 
 interface PersistedSchedule {
   content: string;
@@ -42,14 +34,9 @@ class SchedulePlanError extends Error {
   }
 }
 
-const buildSchedulePlanError = (input: SchedulePlanErrorInput) =>
-  new SchedulePlanError(input);
+const buildSchedulePlanError = (input: SchedulePlanErrorInput) => new SchedulePlanError(input);
 
-const validateExplicitCronTriggerAt = (input: {
-  cronExpr: string;
-  timezone: string;
-  triggerAt: string;
-}) => {
+const validateExplicitCronTriggerAt = (input: { cronExpr: string; timezone: string; triggerAt: string }) => {
   if (
     !matchesCronSchedule({
       cronExpr: input.cronExpr,
@@ -64,12 +51,7 @@ const validateExplicitCronTriggerAt = (input: {
   }
 };
 
-const resolveCronTriggerAt = (input: {
-  cronExpr: string;
-  timezone: string;
-  triggerAt: string | null | undefined;
-  referenceNow: string;
-}) => {
+const resolveCronTriggerAt = (input: { cronExpr: string; timezone: string; triggerAt: string | null | undefined; referenceNow: string }) => {
   const validation = validateCronSchedule({
     cronExpr: input.cronExpr,
     timezone: input.timezone,
@@ -115,10 +97,7 @@ const resolveCronTriggerAt = (input: {
   };
 };
 
-const planScheduleCreateInput = (input: {
-  schedule: ScheduleCreateInput;
-  referenceNow: string;
-}) => {
+const planScheduleCreateInput = (input: { schedule: ScheduleCreateInput; referenceNow: string }) => {
   if (input.schedule.cronExpr === null) {
     return input.schedule;
   }
@@ -140,15 +119,8 @@ const planScheduleCreateInput = (input: {
   } satisfies ScheduleCreateInput;
 };
 
-const planScheduleUpdateInput = (input: {
-  current: PersistedSchedule;
-  update: ScheduleUpdateInput;
-  referenceNow: string;
-}) => {
-  const cronExpr =
-    input.update.cronExpr === undefined
-      ? input.current.cronExpr
-      : input.update.cronExpr;
+const planScheduleUpdateInput = (input: { current: PersistedSchedule; update: ScheduleUpdateInput; referenceNow: string }) => {
+  const cronExpr = input.update.cronExpr === undefined ? input.current.cronExpr : input.update.cronExpr;
   const timezone = input.update.timezone ?? input.current.timezone;
   const metadata = input.update.metadata ?? input.current.metadata;
 

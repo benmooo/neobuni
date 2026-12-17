@@ -1,31 +1,98 @@
+import {
+  AdapterError,
+  AuthError,
+  ConflictError,
+  DbError,
+  ForbiddenError,
+  HttpDecodeError,
+  HttpNetworkError,
+  HttpStatusError,
+  HttpTimeoutError,
+  IntegrationError,
+  IntegrationTimeoutError,
+  NoActiveProfileError,
+  NotFoundError,
+  ProviderError,
+  ProviderRateLimitError,
+  ProviderTimeoutError,
+  ScheduleConflictError,
+  UnauthorizedError,
+  ValidationError,
+} from "@neobuni/contracts";
 import { ORPCError } from "@orpc/server";
 import { Effect } from "effect";
 
-const readTag = (error: unknown): string | null =>
-  typeof error === "object" && error !== null && "_tag" in error
-    ? String((error as { _tag: unknown })._tag)
-    : null;
+import type { EffectRuntime } from "./context";
 
 const toORPCError = (error: unknown): ORPCError<string, unknown> => {
   if (error instanceof ORPCError) {
     return error;
   }
 
-  const tag = readTag(error);
-
-  if (tag === "UnauthorizedError") {
+  if (error instanceof UnauthorizedError) {
     return new ORPCError("UNAUTHORIZED");
   }
 
-  if (tag === "NoActiveProfileError") {
+  if (error instanceof NoActiveProfileError) {
     return new ORPCError("FORBIDDEN", {
       message: "No active profile available",
     });
   }
 
-  if (tag === "DbError") {
+  if (error instanceof ForbiddenError) {
+    return new ORPCError("FORBIDDEN", { message: error.message });
+  }
+
+  if (error instanceof NotFoundError) {
+    return new ORPCError("NOT_FOUND", { message: error.message });
+  }
+
+  if (error instanceof ConflictError) {
+    return new ORPCError("CONFLICT", { message: error.message });
+  }
+
+  if (error instanceof ValidationError) {
+    return new ORPCError("BAD_REQUEST", { message: error.message });
+  }
+
+  if (error instanceof ScheduleConflictError) {
+    return new ORPCError("CONFLICT", { message: error.message });
+  }
+
+  if (error instanceof DbError) {
     return new ORPCError("INTERNAL_SERVER_ERROR", {
       message: "Database operation failed",
+      cause: error,
+    });
+  }
+
+  if (error instanceof AdapterError) {
+    return new ORPCError("INTERNAL_SERVER_ERROR", {
+      message: "Adapter operation failed",
+      cause: error,
+    });
+  }
+
+  if (error instanceof AuthError) {
+    return new ORPCError("INTERNAL_SERVER_ERROR", {
+      message: "Authentication service failed",
+      cause: error,
+    });
+  }
+
+  if (
+    error instanceof ProviderError ||
+    error instanceof ProviderTimeoutError ||
+    error instanceof ProviderRateLimitError ||
+    error instanceof IntegrationError ||
+    error instanceof IntegrationTimeoutError ||
+    error instanceof HttpNetworkError ||
+    error instanceof HttpTimeoutError ||
+    error instanceof HttpStatusError ||
+    error instanceof HttpDecodeError
+  ) {
+    return new ORPCError("BAD_GATEWAY", {
+      message: "Upstream service failed",
       cause: error,
     });
   }
@@ -36,16 +103,10 @@ const toORPCError = (error: unknown): ORPCError<string, unknown> => {
   });
 };
 
-/**
- * Run an Effect-returning procedure body and translate domain errors into
- * oRPC errors at the transport edge.
- */
-export const run = async <A>(effect: Effect.Effect<A, unknown>): Promise<A> => {
-  try {
-    return await Effect.runPromise(effect);
-  } catch (error) {
-    throw toORPCError(error);
-  }
-};
+export const mapORPCError = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, ORPCError<string, unknown>, R> =>
+  effect.pipe(Effect.mapError(toORPCError));
+
+export const run = <A, E, R>(runtime: EffectRuntime, effect: Effect.Effect<A, E, R>): Promise<A> =>
+  runtime.runPromise(effect.pipe(Effect.mapError(toORPCError)));
 
 export { toORPCError };

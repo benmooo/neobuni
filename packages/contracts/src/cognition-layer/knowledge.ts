@@ -1,73 +1,83 @@
-import { z } from "zod";
-
 import { idSchema, isoDateTimeSchema } from "../platform/common/base";
+import { array, defaulted, type Infer, literals, nullable, nullableOptional, Schema, standardSchema, trimmedString } from "../schema";
 
-const knowledgeDocumentScopeSchema = z.enum(["profile", "global"]);
+const nonNegativeIntSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
-const knowledgeDocumentTrustLevelSchema = z.enum([
-  "imported",
-  "curated",
-  "system",
-]);
+const knowledgeDocumentScopeSchema = standardSchema(literals(["profile", "global"]));
 
-const knowledgeDocumentCreateSchema = z.object({
-  title: z.string().trim().min(1).max(200),
-  content: z.string().trim().min(1),
-  sourceType: z.string().trim().min(1).default("manual"),
-  sourceUri: z.string().trim().nullable().optional(),
-  scope: knowledgeDocumentScopeSchema.default("profile"),
-  trustLevel: knowledgeDocumentTrustLevelSchema.default("imported"),
-});
+const knowledgeDocumentTrustLevelSchema = standardSchema(literals(["imported", "curated", "system"]));
 
-const knowledgeDocumentSummarySchema = z.object({
+const knowledgeDocumentCreateSchema = standardSchema(
+  Schema.Struct({
+    title: trimmedString({ min: 1, max: 200 }),
+    content: trimmedString({ min: 1 }),
+    sourceType: defaulted(trimmedString({ min: 1 }), "manual"),
+    sourceUri: nullableOptional(trimmedString({ min: 1 })),
+    scope: defaulted(knowledgeDocumentScopeSchema, "profile"),
+    trustLevel: defaulted(knowledgeDocumentTrustLevelSchema, "imported"),
+  })
+);
+
+const knowledgeDocumentSummaryFields = {
   id: idSchema,
-  profileId: idSchema.nullable(),
+  profileId: nullable(idSchema),
   scope: knowledgeDocumentScopeSchema,
-  title: z.string(),
-  sourceType: z.string(),
-  sourceUri: z.string().nullable(),
+  title: Schema.String,
+  sourceType: Schema.String,
+  sourceUri: nullable(Schema.String),
   trustLevel: knowledgeDocumentTrustLevelSchema,
-  status: z.string(),
-  checksum: z.string().nullable(),
-  chunkCount: z.number().int().nonnegative(),
-  factCount: z.number().int().nonnegative(),
+  status: Schema.String,
+  checksum: nullable(Schema.String),
+  chunkCount: nonNegativeIntSchema,
+  factCount: nonNegativeIntSchema,
   createdAt: isoDateTimeSchema,
   updatedAt: isoDateTimeSchema,
-});
+} satisfies Schema.Struct.Fields;
 
-const knowledgeChunkSchema = z.object({
-  id: idSchema,
-  documentId: idSchema,
-  chunkIndex: z.number().int().nonnegative(),
-  content: z.string(),
-  keywords: z.array(z.string()),
-  tokenCount: z.number().int().nonnegative(),
-  createdAt: isoDateTimeSchema,
-  updatedAt: isoDateTimeSchema,
-});
+const knowledgeDocumentSummarySchema = standardSchema(Schema.Struct(knowledgeDocumentSummaryFields));
 
-const knowledgeFactSchema = z.object({
-  id: idSchema,
-  documentId: idSchema,
-  chunkId: idSchema.nullable(),
-  subject: z.string(),
-  predicate: z.string(),
-  object: z.string(),
-  confidence: z.number(),
-  createdAt: isoDateTimeSchema,
-});
+const knowledgeChunkSchema = standardSchema(
+  Schema.Struct({
+    id: idSchema,
+    documentId: idSchema,
+    chunkIndex: nonNegativeIntSchema,
+    content: Schema.String,
+    keywords: array(Schema.String),
+    tokenCount: nonNegativeIntSchema,
+    createdAt: isoDateTimeSchema,
+    updatedAt: isoDateTimeSchema,
+  })
+);
 
-const knowledgeDocumentDetailSchema = knowledgeDocumentSummarySchema.extend({
-  chunks: z.array(knowledgeChunkSchema),
-  facts: z.array(knowledgeFactSchema),
-});
+const knowledgeFactSchema = standardSchema(
+  Schema.Struct({
+    id: idSchema,
+    documentId: idSchema,
+    chunkId: nullable(idSchema),
+    subject: Schema.String,
+    predicate: Schema.String,
+    object: Schema.String,
+    confidence: Schema.Finite,
+    createdAt: isoDateTimeSchema,
+  })
+);
 
-const knowledgeDocumentIngestResultSchema = z.object({
-  documentId: idSchema,
-  created: z.boolean(),
-  chunkCount: z.number().int().nonnegative(),
-  factCount: z.number().int().nonnegative(),
-});
+const knowledgeDocumentDetailSchema = standardSchema(
+  Schema.Struct({
+    ...knowledgeDocumentSummaryFields,
+    chunks: array(knowledgeChunkSchema),
+    facts: array(knowledgeFactSchema),
+  })
+);
+
+const knowledgeDocumentIngestResultSchema = standardSchema(
+  Schema.Struct({
+    documentId: idSchema,
+    created: Schema.Boolean,
+    chunkCount: nonNegativeIntSchema,
+    factCount: nonNegativeIntSchema,
+  })
+);
 
 export {
   knowledgeChunkSchema,
@@ -80,17 +90,9 @@ export {
   knowledgeFactSchema,
 };
 
-export type KnowledgeDocumentCreateInput = z.infer<
-  typeof knowledgeDocumentCreateSchema
->;
-export type KnowledgeDocumentSummary = z.infer<
-  typeof knowledgeDocumentSummarySchema
->;
-export type KnowledgeChunk = z.infer<typeof knowledgeChunkSchema>;
-export type KnowledgeFact = z.infer<typeof knowledgeFactSchema>;
-export type KnowledgeDocumentDetail = z.infer<
-  typeof knowledgeDocumentDetailSchema
->;
-export type KnowledgeDocumentIngestResult = z.infer<
-  typeof knowledgeDocumentIngestResultSchema
->;
+export type KnowledgeDocumentCreateInput = Infer<typeof knowledgeDocumentCreateSchema>;
+export type KnowledgeDocumentSummary = Infer<typeof knowledgeDocumentSummarySchema>;
+export type KnowledgeChunk = Infer<typeof knowledgeChunkSchema>;
+export type KnowledgeFact = Infer<typeof knowledgeFactSchema>;
+export type KnowledgeDocumentDetail = Infer<typeof knowledgeDocumentDetailSchema>;
+export type KnowledgeDocumentIngestResult = Infer<typeof knowledgeDocumentIngestResultSchema>;

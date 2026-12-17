@@ -1,9 +1,6 @@
 import type { ThreadMessageLike } from "@assistant-ui/react";
 import type { UIMessage } from "@tanstack/ai-react";
-import type {
-  ReadonlyJSONObject,
-  ReadonlyJSONValue,
-} from "assistant-stream/utils";
+import type { ReadonlyJSONObject, ReadonlyJSONValue } from "assistant-stream/utils";
 
 import { getMessageRendererState } from "@/components/chat/message-render-metadata";
 
@@ -26,47 +23,29 @@ interface BuniToolArtifact {
   buniState?: string;
 }
 
-type ThreadMessageContentPart = Exclude<
-  ThreadMessageLike["content"],
-  string
->[number];
+type ThreadMessageContentPart = Exclude<ThreadMessageLike["content"], string>[number];
 
 type UiMessagePart = UIMessage["parts"][number];
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
-const isToolActivityPart = (part: UiMessagePart) =>
-  part.type === "tool-call" || part.type === "tool-result";
+const isToolActivityPart = (part: UiMessagePart) => part.type === "tool-call" || part.type === "tool-result";
 
-const isToolOnlyAssistantMessage = (message: UIMessage) =>
-  message.role === "assistant" &&
-  message.parts.length > 0 &&
-  message.parts.every(isToolActivityPart);
+const isToolOnlyAssistantMessage = (message: UIMessage) => message.role === "assistant" && message.parts.length > 0 && message.parts.every(isToolActivityPart);
 
-const mergeToolOnlyAssistantMessages = (
-  previous: UIMessage,
-  next: UIMessage
-): UIMessage => ({
+const mergeToolOnlyAssistantMessages = (previous: UIMessage, next: UIMessage): UIMessage => ({
   ...previous,
   parts: [...previous.parts, ...next.parts],
 });
 
-const groupConsecutiveToolOnlyUiMessages = (
-  messages: readonly UIMessage[]
-): UIMessage[] => {
+const groupConsecutiveToolOnlyUiMessages = (messages: readonly UIMessage[]): UIMessage[] => {
   const groupedMessages: UIMessage[] = [];
 
   for (const message of messages) {
     const previousMessage = groupedMessages.at(-1);
 
-    if (
-      previousMessage !== undefined &&
-      isToolOnlyAssistantMessage(previousMessage) &&
-      isToolOnlyAssistantMessage(message)
-    ) {
-      groupedMessages[groupedMessages.length - 1] =
-        mergeToolOnlyAssistantMessages(previousMessage, message);
+    if (previousMessage !== undefined && isToolOnlyAssistantMessage(previousMessage) && isToolOnlyAssistantMessage(message)) {
+      groupedMessages[groupedMessages.length - 1] = mergeToolOnlyAssistantMessages(previousMessage, message);
       continue;
     }
 
@@ -77,12 +56,7 @@ const groupConsecutiveToolOnlyUiMessages = (
 };
 
 const isReadonlyJsonValue = (value: unknown): value is ReadonlyJSONValue => {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
+  if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
     return true;
   }
 
@@ -97,9 +71,7 @@ const isReadonlyJsonValue = (value: unknown): value is ReadonlyJSONValue => {
   return false;
 };
 
-const toReadonlyJsonObject = (
-  value: unknown
-): ReadonlyJSONObject | undefined => {
+const toReadonlyJsonObject = (value: unknown): ReadonlyJSONObject | undefined => {
   if (!isRecord(value)) {
     return undefined;
   }
@@ -113,12 +85,7 @@ const maybeParseJson = (value: unknown): unknown => {
   }
 
   const trimmed = value.trim();
-  if (
-    !(
-      (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
-      (trimmed.startsWith("[") && trimmed.endsWith("]"))
-    )
-  ) {
+  if (!((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]")))) {
     return value;
   }
 
@@ -129,10 +96,7 @@ const maybeParseJson = (value: unknown): unknown => {
   }
 };
 
-const normalizeToolArgs = (
-  input: unknown,
-  argumentsText: string
-): ReadonlyJSONObject | undefined => {
+const normalizeToolArgs = (input: unknown, argumentsText: string): ReadonlyJSONObject | undefined => {
   const normalizedInput = toReadonlyJsonObject(input);
 
   if (normalizedInput) {
@@ -171,9 +135,7 @@ const createTextContentPart = (text: string): ThreadMessageContentPart => ({
   text,
 });
 
-const createReasoningContentPart = (
-  text: string
-): ThreadMessageContentPart => ({
+const createReasoningContentPart = (text: string): ThreadMessageContentPart => ({
   type: "reasoning",
   text,
 });
@@ -214,9 +176,7 @@ const createToolCallContentPart = (
         }),
 });
 
-const convertAssistantContent = (
-  message: UIMessage
-): ThreadMessageLike["content"] => {
+const convertAssistantContent = (message: UIMessage): ThreadMessageLike["content"] => {
   const toolResults = createToolResultMap(message.parts);
 
   const content = message.parts.flatMap<ThreadMessageContentPart>((part) => {
@@ -263,15 +223,10 @@ const convertUserContent = (message: UIMessage): ThreadMessageLike["content"] =>
     return text.length > 0 ? [createTextContentPart(text)] : [];
   });
 
-const convertUiMessageToThreadMessageLike = (
-  message: UIMessage
-): ThreadMessageLike => {
+const convertUiMessageToThreadMessageLike = (message: UIMessage): ThreadMessageLike => {
   const role = normalizeRole(message.role);
   const rendererState = getMessageRendererState(message);
-  const content =
-    role === "assistant"
-      ? convertAssistantContent(message)
-      : convertUserContent(message);
+  const content = role === "assistant" ? convertAssistantContent(message) : convertUserContent(message);
 
   return {
     id: message.id,
@@ -290,7 +245,4 @@ const convertUiMessageToThreadMessageLike = (
   };
 };
 
-export {
-  convertUiMessageToThreadMessageLike,
-  groupConsecutiveToolOnlyUiMessages,
-};
+export { convertUiMessageToThreadMessageLike, groupConsecutiveToolOnlyUiMessages };

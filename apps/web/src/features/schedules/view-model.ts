@@ -1,9 +1,4 @@
-import type {
-  Schedule,
-  ScheduleListItem,
-  TaskRun,
-  TaskRunSummary,
-} from "@neobuni/contracts";
+import type { Schedule, ScheduleListItem, TaskRun, TaskRunSummary } from "@neobuni/contracts";
 
 type ScheduleType = Schedule["type"];
 type ScheduleStatus = Schedule["status"];
@@ -32,20 +27,14 @@ const taskRunStatusLabel: Record<TaskRunStatus, string> = {
   cancelled: "cancelled",
 };
 
-const scheduleStatusVariant: Record<
-  ScheduleStatus,
-  "outline" | "secondary" | "destructive"
-> = {
+const scheduleStatusVariant: Record<ScheduleStatus, "outline" | "secondary" | "destructive"> = {
   active: "outline",
   paused: "secondary",
   completed: "secondary",
   cancelled: "destructive",
 };
 
-const taskRunStatusVariant: Record<
-  TaskRunStatus,
-  "outline" | "secondary" | "destructive"
-> = {
+const taskRunStatusVariant: Record<TaskRunStatus, "outline" | "secondary" | "destructive"> = {
   queued: "secondary",
   claimed: "secondary",
   running: "secondary",
@@ -63,9 +52,7 @@ const formatDateTime = (value: string) =>
     minute: "2-digit",
   }).format(new Date(value));
 
-const formatScheduleTiming = (
-  input: Pick<Schedule, "triggerAt" | "cronExpr" | "timezone">
-) => {
+const formatScheduleTiming = (input: Pick<Schedule, "triggerAt" | "cronExpr" | "timezone">) => {
   if (input.triggerAt) {
     return `单次 · ${formatDateTime(input.triggerAt)} · ${input.timezone}`;
   }
@@ -77,37 +64,23 @@ const formatScheduleTiming = (
   return `未调度 · ${input.timezone}`;
 };
 
-const resolveTaskRunErrorMessage = (
-  taskRun: Pick<TaskRunSummary, "error"> | Pick<TaskRun, "error"> | null
-) => {
+const resolveTaskRunErrorMessage = (taskRun: Pick<TaskRunSummary, "error"> | Pick<TaskRun, "error"> | null) => {
   const message = taskRun?.error?.message;
-  return typeof message === "string" && message.trim().length > 0
-    ? message
-    : null;
+  return typeof message === "string" && message.trim().length > 0 ? message : null;
 };
 
-const resolveTaskRunResultPreview = (
-  taskRun: Pick<TaskRun, "result"> | null
-) => {
+const resolveTaskRunResultPreview = (taskRun: Pick<TaskRun, "result"> | null) => {
   const assistantText = taskRun?.result?.assistantText;
-  return typeof assistantText === "string" && assistantText.trim().length > 0
-    ? assistantText
-    : null;
+  return typeof assistantText === "string" && assistantText.trim().length > 0 ? assistantText : null;
 };
 
 const getScheduleTypeLabel = (type: ScheduleType) => scheduleTypeLabel[type];
-const getScheduleStatusLabel = (status: ScheduleStatus) =>
-  scheduleStatusLabel[status];
-const getScheduleStatusVariant = (status: ScheduleStatus) =>
-  scheduleStatusVariant[status];
-const getTaskRunStatusLabel = (status: TaskRunStatus) =>
-  taskRunStatusLabel[status];
-const getTaskRunStatusVariant = (status: TaskRunStatus) =>
-  taskRunStatusVariant[status];
+const getScheduleStatusLabel = (status: ScheduleStatus) => scheduleStatusLabel[status];
+const getScheduleStatusVariant = (status: ScheduleStatus) => scheduleStatusVariant[status];
+const getTaskRunStatusLabel = (status: TaskRunStatus) => taskRunStatusLabel[status];
+const getTaskRunStatusVariant = (status: TaskRunStatus) => taskRunStatusVariant[status];
 
-const getLatestTaskRunSubtitle = (
-  schedule: Pick<ScheduleListItem, "latestTaskRun">
-) => {
+const getLatestTaskRunSubtitle = (schedule: Pick<ScheduleListItem, "latestTaskRun">) => {
   if (!schedule.latestTaskRun) {
     return "还没有执行记录";
   }

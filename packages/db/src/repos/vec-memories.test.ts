@@ -1,21 +1,9 @@
-import type { Effect } from "effect";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { describe, expect, layer } from "@effect/vitest";
+import { Effect } from "effect";
 
-import { DbError, ensureSchema, MEMORY_EMBEDDING_DIMENSIONS } from "../client";
-import { runRepo } from "../run";
-import {
-  executeStatements,
-  setupTestDatabase,
-  type TestDatabase,
-} from "../testing/test-database";
-import {
-  clearMemoryEmbeddings,
-  deleteMemoryEmbedding,
-  searchSimilarMemories,
-  upsertMemoryEmbedding,
-} from "./vec-memories";
-
-let testDatabase: TestDatabase;
+import { ConflictError, Database, DbError, ensureSchema, fromPromise, MEMORY_EMBEDDING_DIMENSIONS } from "../client";
+import { executeStatements, testDatabaseLayer } from "../testing/test-database";
+import { clearMemoryEmbeddings, deleteMemoryEmbedding, searchSimilarMemories, upsertMemoryEmbedding } from "./vec-memories";
 
 const embeddingAt = (primary: number, secondary = 0) => {
   const embedding = new Float32Array(MEMORY_EMBEDDING_DIMENSIONS);
@@ -25,58 +13,73 @@ const embeddingAt = (primary: number, secondary = 0) => {
 };
 
 describe("vec memories repo", () => {
-  beforeAll(async () => {
-    testDatabase = await setupTestDatabase("vec-memories");
-  });
+  layer(testDatabaseLayer("vec-memories"))("vec memories repo", (it) => {
+    it.effect("fails with a typed DbError when vec_memories table is unavailable", () =>
+      Effect.gen(function* () {
+        yield* executeStatements(["DROP INDEX IF EXISTS vec_memories_idx", "DROP TABLE IF EXISTS vec_memories"]);
 
-  afterAll(() => {
-    testDatabase.cleanup();
-  });
+        const embedding = embeddingAt(0.1, 0.2);
+        const expectDbError = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          Effect.gen(function* () {
+            const error = yield* Effect.flip(effect);
 
-  test("fails with a typed DbError when vec_memories table is unavailable", async () => {
-    await executeStatements([
-      "DROP INDEX IF EXISTS vec_memories_idx",
-      "DROP TABLE IF EXISTS vec_memories",
-    ]);
+            expect(error).toBeInstanceOf(DbError);
+            expect(error).toMatchObject({ _tag: "DbError" });
+          });
 
-    const embedding = embeddingAt(0.1, 0.2);
-    const expectDbError = async (effect: Effect.Effect<unknown, DbError>) => {
-      const error: unknown = await runRepo(effect).catch(
-        (cause: unknown) => cause
-      );
+        yield* expectDbError(upsertMemoryEmbedding("memory-1", embedding));
+        yield* expectDbError(deleteMemoryEmbedding("memory-1"));
+        yield* expectDbError(clearMemoryEmbeddings);
+        yield* expectDbError(searchSimilarMemories(embedding, 5));
+      })
+    );
 
-      expect(error).toBeInstanceOf(DbError);
-      expect(error).toMatchObject({ _tag: "DbError" });
-    };
+    it.effect("stores, searches, deletes and clears embeddings once the vector schema exists", () =>
+      Effect.gen(function* () {
+        yield* ensureSchema;
 
-    await expectDbError(upsertMemoryEmbedding("memory-1", embedding));
-    await expectDbError(deleteMemoryEmbedding("memory-1"));
-    await expectDbError(clearMemoryEmbeddings);
-    await expectDbError(searchSimilarMemories(embedding, 5));
-  });
+        const query = embeddingAt(1);
+        yield* upsertMemoryEmbedding("memory-1", query);
+        yield* upsertMemoryEmbedding("memory-2", embeddingAt(0.9, 0.1));
 
-  test("stores, searches, deletes and clears embeddings once the vector schema exists", async () => {
-    await ensureSchema();
+        const matches = yield* searchSimilarMemories(query, 5);
 
-    const query = embeddingAt(1);
-    await runRepo(upsertMemoryEmbedding("memory-1", query));
-    await runRepo(upsertMemoryEmbedding("memory-2", embeddingAt(0.9, 0.1)));
+        expect(matches.map((match) => match.memoryId)).toEqual(["memory-1", "memory-2"]);
+        expect(matches[0]?.distance).toBeCloseTo(0, 5);
+        expect(matches[1]?.distance).toBeGreaterThan(matches[0]?.distance ?? 0);
 
-    const matches = await runRepo(searchSimilarMemories(query, 5));
+        yield* deleteMemoryEmbedding("memory-1");
+        expect(yield* searchSimilarMemories(query, 5)).toMatchObject([{ memoryId: "memory-2" }]);
 
-    expect(matches.map((match) => match.memoryId)).toEqual([
-      "memory-1",
-      "memory-2",
-    ]);
-    expect(matches[0]?.distance).toBeCloseTo(0, 5);
-    expect(matches[1]?.distance).toBeGreaterThan(matches[0]?.distance ?? 0);
+        yield* clearMemoryEmbeddings;
+        expect(yield* searchSimilarMemories(query, 5)).toEqual([]);
+      })
+    );
 
-    await runRepo(deleteMemoryEmbedding("memory-1"));
-    expect(await runRepo(searchSimilarMemories(query, 5))).toMatchObject([
-      { memoryId: "memory-2" },
-    ]);
-
-    await runRepo(clearMemoryEmbeddings);
-    expect(await runRepo(searchSimilarMemories(query, 5))).toEqual([]);
+    it.effect("maps duplicate primary keys to ConflictError", () =>
+      Effect.gen(function* () {
+        const { client } = yield* Database;
+        yield* fromPromise("createConflictTable", () => client.execute("CREATE TABLE conflict_probe (id TEXT PRIMARY KEY, value TEXT NOT NULL)"));
+        yield* fromPromise("insertConflictRow", () =>
+          client.execute({
+            sql: "INSERT INTO conflict_probe (id, value) VALUES (?, ?)",
+            args: ["row-1", "first"],
+          })
+        );
+        const error = yield* Effect.flip(
+          fromPromise("insertConflictRow", () =>
+            client.execute({
+              sql: "INSERT INTO conflict_probe (id, value) VALUES (?, ?)",
+              args: ["row-1", "second"],
+            })
+          )
+        );
+        expect(error).toBeInstanceOf(ConflictError);
+        expect(error).toMatchObject({
+          _tag: "ConflictError",
+          resource: "insertConflictRow",
+        });
+      })
+    );
   });
 });

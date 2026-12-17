@@ -1,73 +1,56 @@
-import { toolDefinition } from "@tanstack/ai";
-import { z } from "zod";
-
-const qqTargetTypeSchema = z.enum(["group_openid", "user_openid"]);
-
-const qqMessagePayloadSchema = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("text"),
-    text: z.string().trim().min(1).max(20_000),
-  }),
-]);
-
-const sendQqMessageInputSchema = z
-  .object({
-    targetAlias: z.string().trim().min(1).max(120).optional(),
-    targetType: qqTargetTypeSchema.optional(),
-    targetId: z.string().trim().min(1).max(300).optional(),
-    message: qqMessagePayloadSchema,
-    eventId: z.string().trim().min(1).max(300).optional(),
-    msgId: z.string().trim().min(1).max(300).optional(),
-    msgSeq: z.number().int().min(1).max(10_000).optional(),
-  })
-  .superRefine((value, context) => {
-    if (value.targetType && !value.targetId) {
-      context.addIssue({
-        code: "custom",
-        message: "targetId is required when targetType is provided.",
-        path: ["targetId"],
-      });
-    }
-
-    if (value.targetId && !value.targetType) {
-      context.addIssue({
-        code: "custom",
-        message: "targetType is required when targetId is provided.",
-        path: ["targetType"],
-      });
-    }
-  });
-
-const sendQqMessageOutputSchema = z.object({
-  delivered: z.boolean(),
-  messageId: z.string().trim().min(1).nullable(),
-  target: z.object({
-    alias: z.string().trim().min(1).nullable(),
-    targetType: qqTargetTypeSchema,
-    targetId: z.string().trim().min(1),
-  }),
-  deliveryMode: z.enum(["active", "passive"]),
-  messageType: z.enum(["text"]),
-  preview: z.string().trim().min(1),
+import * as k from "./schema-kit";
+export const qqTargetTypeSchema = k.csv("group_openid,user_openid");
+export const qqMessagePayloadSchema = k.struct({
+  type: k.literal("text"),
+  text: k.t(20_000),
 });
-
-const sendQqMessageDef = toolDefinition({
+export const sendQqMessageInputSchema = k.issues(
+  {
+    targetAlias: k.opt(k.t(120)),
+    targetType: k.opt(qqTargetTypeSchema),
+    targetId: k.opt(k.t(300)),
+    message: qqMessagePayloadSchema,
+    eventId: k.opt(k.t(300)),
+    msgId: k.opt(k.t(300)),
+    msgSeq: k.opt(k.int(1, 10_000)),
+  },
+  (value) => {
+    const problems: { path: PropertyKey[]; issue: string }[] = [];
+    if (value.targetType && !value.targetId) {
+      problems.push({
+        path: ["targetId"],
+        issue: "targetId is required when targetType is provided.",
+      });
+    }
+    if (value.targetId && !value.targetType) {
+      problems.push({
+        path: ["targetType"],
+        issue: "targetType is required when targetId is provided.",
+      });
+    }
+    return problems.length > 0 ? problems : undefined;
+  }
+);
+export const sendQqMessageOutputSchema = k.struct({
+  delivered: k.bool,
+  messageId: k.nul(k.t()),
+  target: k.struct({
+    alias: k.nul(k.t()),
+    targetType: qqTargetTypeSchema,
+    targetId: k.t(),
+  }),
+  deliveryMode: k.csv("active,passive"),
+  messageType: k.csv("text"),
+  preview: k.t(),
+});
+export const sendQqMessageDef = k.tool({
   name: "send_qq_message",
   description:
     "Send a text message to a QQ single chat or QQ group through the configured QQ bot integration. Use targetAlias when available, or pass an explicit targetType plus targetId. eventId/msgId/msgSeq can be provided for passive reply delivery.",
   inputSchema: sendQqMessageInputSchema,
   outputSchema: sendQqMessageOutputSchema,
 });
-
-export {
-  qqMessagePayloadSchema,
-  qqTargetTypeSchema,
-  sendQqMessageDef,
-  sendQqMessageInputSchema,
-  sendQqMessageOutputSchema,
-};
-
-export type QqMessagePayload = z.infer<typeof qqMessagePayloadSchema>;
-export type QqTargetType = z.infer<typeof qqTargetTypeSchema>;
-export type SendQqMessageInput = z.infer<typeof sendQqMessageInputSchema>;
-export type SendQqMessageOutput = z.infer<typeof sendQqMessageOutputSchema>;
+export type QqMessagePayload = k.Infer<typeof qqMessagePayloadSchema>;
+export type QqTargetType = k.Infer<typeof qqTargetTypeSchema>;
+export type SendQqMessageInput = k.Infer<typeof sendQqMessageInputSchema>;
+export type SendQqMessageOutput = k.Infer<typeof sendQqMessageOutputSchema>;

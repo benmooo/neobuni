@@ -1,9 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@effect/vitest";
 
-import {
-  detectMemoryConflict,
-  resolveChatMemoryDraft,
-} from "./memory-curation";
+import { detectMemoryConflict, resolveChatMemoryDraft } from "./memory-curation";
 
 describe("resolveChatMemoryDraft", () => {
   test("derives task defaults and expands keywords from content", () => {

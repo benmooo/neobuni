@@ -1,83 +1,84 @@
-import { afterEach, describe, expect, test } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import { HttpStatusError } from "@neobuni/contracts";
+import { Effect } from "effect";
+import { buildOpenCodeHeaders, resolveOpenCodeModelsUrl } from "./opencode";
+import { ProviderService } from "./ProviderService";
 
-import {
-  buildOpenCodeHeaders,
-  listOpenCodeModels,
-  resolveOpenCodeModelsUrl,
-} from "./opencode";
+const jsonResponse = (body: unknown): Response =>
+  new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
 
-const originalFetch = globalThis.fetch;
-
-afterEach(() => {
-  globalThis.fetch = originalFetch;
-});
-
-describe("buildOpenCodeHeaders", () => {
-  test("identifies the client and forwards the session id", () => {
+describe("OpenCode helpers", () => {
+  it("builds client headers with the session id", () => {
     expect(buildOpenCodeHeaders({ sessionId: "thread-123" })).toEqual({
       "User-Agent": "neobuni/1.0",
       "x-opencode-session": "thread-123",
     });
   });
-});
 
-describe("resolveOpenCodeModelsUrl", () => {
-  test("strips the protocol surface and appends the catalogue path", () => {
-    expect(
-      resolveOpenCodeModelsUrl("https://opencode.ai/inference/openai/v1")
-    ).toBe("https://opencode.ai/inference/v1/models");
-  });
-
-  test("resolves the Go catalogue from the Go base URL", () => {
-    expect(
-      resolveOpenCodeModelsUrl("https://opencode.ai/inference/go/openai/v1")
-    ).toBe("https://opencode.ai/inference/go/v1/models");
-  });
-
-  test("falls back to the default base URL when none is configured", () => {
-    expect(resolveOpenCodeModelsUrl("")).toBe(
-      "https://opencode.ai/inference/go/v1/models"
-    );
-    expect(resolveOpenCodeModelsUrl()).toBe(
-      "https://opencode.ai/inference/go/v1/models"
-    );
-  });
-
-  test("keeps proxy base URLs that do not look like the inference surface", () => {
-    expect(resolveOpenCodeModelsUrl("https://proxy.example.com/v1")).toBe(
-      "https://proxy.example.com/v1/v1/models"
-    );
+  it("resolves catalogue URLs from configured inference base URLs", () => {
+    const cases = [
+      ["https://opencode.ai/inference/openai/v1", "https://opencode.ai/inference/v1/models"],
+      ["https://opencode.ai/inference/go/openai/v1", "https://opencode.ai/inference/go/v1/models"],
+      ["", "https://opencode.ai/inference/go/v1/models"],
+      [undefined, "https://opencode.ai/inference/go/v1/models"],
+      ["https://proxy.example.com/v1", "https://proxy.example.com/v1/v1/models"],
+    ] as const;
+    for (const [baseUrl, expected] of cases) {
+      expect(resolveOpenCodeModelsUrl(baseUrl)).toBe(expected);
+    }
   });
 });
 
 describe("listOpenCodeModels", () => {
-  test("returns a deduplicated, sorted model list", async () => {
+  it.effect("returns a deduplicated, sorted model list with client headers", () => {
     let requestedUrl = "";
-
-    globalThis.fetch = (async (input) => {
-      requestedUrl = String(input);
-
-      return new Response(
-        JSON.stringify({
-          object: "list",
-          data: [{ id: "kimi-k3" }, { id: "glm-5.3-flash" }, { id: "kimi-k3" }],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      );
-    }) as typeof fetch;
-
-    const models = await listOpenCodeModels({ baseUrl: "" });
-
-    expect(requestedUrl).toBe("https://opencode.ai/inference/go/v1/models");
-    expect(models).toEqual(["glm-5.3-flash", "kimi-k3"]);
+    let userAgent = "";
+    const layer = ProviderService.layerTest({
+      request: (input, init) => {
+        requestedUrl = String(input);
+        userAgent = new Headers(init?.headers).get("User-Agent") ?? "";
+        return Effect.succeed(
+          jsonResponse({
+            object: "list",
+            data: [{ id: "kimi-k3" }, { id: "glm-5.3-flash" }, { id: " kimi-k3 " }],
+          })
+        );
+      },
+    });
+    return Effect.gen(function* () {
+      const service = yield* ProviderService;
+      const models = yield* service.listOpenCodeModels({ baseUrl: "" });
+      expect(requestedUrl).toBe("https://opencode.ai/inference/go/v1/models");
+      expect(userAgent).toBe("neobuni/1.0");
+      expect(models).toEqual(["glm-5.3-flash", "kimi-k3"]);
+    }).pipe(Effect.provide(layer));
   });
 
-  test("surfaces a readable error when the catalogue request fails", async () => {
-    globalThis.fetch = (async (_input: unknown) =>
-      new Response("nope", { status: 503 })) as unknown as typeof fetch;
-
-    await expect(listOpenCodeModels()).rejects.toThrow(
-      "OpenCode model list request failed (503)"
-    );
+  it.effect("surfaces a typed ProviderError when the request fails", () => {
+    const layer = ProviderService.layerTest({
+      request: () =>
+        Effect.fail(
+          new HttpStatusError({
+            operation: "listOpenCodeModels",
+            status: 503,
+            message: "Request failed with status 503",
+            body: "nope",
+            retryable: true,
+          })
+        ),
+    });
+    return Effect.gen(function* () {
+      const service = yield* ProviderService;
+      const error = yield* service.listOpenCodeModels().pipe(Effect.flip);
+      expect(error).toMatchObject({
+        _tag: "ProviderError",
+        provider: "opencode",
+        status: 503,
+        retryable: true,
+      });
+    }).pipe(Effect.provide(layer));
   });
 });

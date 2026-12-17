@@ -1,108 +1,92 @@
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect, Layer } from "effect";
 
-import { listDiscordTargets, sendDiscordMessage } from "./discord";
+import { HttpClient, type HttpClientShape } from "../effect/http";
+import { type DiscordIntegrationConfig, DiscordService } from "./discord";
+import { setupTestSchema, testDatabaseLayer } from "./test-support";
 
-const originalEnv = {
-  botToken: process.env.NEOBUNI_DISCORD_BOT_TOKEN,
-  appId: process.env.NEOBUNI_DISCORD_APP_ID,
-  publicKey: process.env.NEOBUNI_DISCORD_PUBLIC_KEY,
-  targetsJson: process.env.NEOBUNI_DISCORD_TARGETS_JSON,
+const baseConfig: DiscordIntegrationConfig = {
+  botToken: "discord_bot_token_123",
+  appId: "discord_app_123",
+  publicKey: "a".repeat(64),
+  targetsJson: JSON.stringify({
+    friends_room: {
+      label: "Friends Room",
+      targetType: "channel",
+      targetId: "123456789012345678",
+    },
+  }),
 };
 
-const originalFetch = globalThis.fetch;
+const makeLayer = (config: DiscordIntegrationConfig, request: HttpClientShape["request"]) =>
+  DiscordService.layerFromConfig(config).pipe(Layer.provide(HttpClient.layerTest({ request })), Layer.provideMerge(testDatabaseLayer()));
 
 describe("discord integration", () => {
-  beforeEach(() => {
-    process.env.NEOBUNI_DISCORD_BOT_TOKEN = "discord_bot_token_123";
-    process.env.NEOBUNI_DISCORD_APP_ID = "discord_app_123";
-    process.env.NEOBUNI_DISCORD_PUBLIC_KEY = "a".repeat(64);
-    process.env.NEOBUNI_DISCORD_TARGETS_JSON = JSON.stringify({
-      friends_room: {
-        label: "Friends Room",
-        targetType: "channel",
-        targetId: "123456789012345678",
-      },
-    });
-  });
+  it.effect("lists enabled targets from the configured environment", () =>
+    Effect.gen(function* () {
+      yield* setupTestSchema;
+      const discord = yield* DiscordService;
+      const targets = yield* discord.listTargets("profile-discord-test-1");
+      expect(targets).toEqual([
+        {
+          platform: "discord",
+          targetAlias: "friends_room",
+          targetId: "123456789012345678",
+          label: "Friends Room",
+        },
+      ]);
+    }).pipe(Effect.provide(makeLayer(baseConfig, () => Effect.die("unexpected HTTP request"))))
+  );
 
-  afterEach(() => {
-    process.env.NEOBUNI_DISCORD_BOT_TOKEN = originalEnv.botToken;
-    process.env.NEOBUNI_DISCORD_APP_ID = originalEnv.appId;
-    process.env.NEOBUNI_DISCORD_PUBLIC_KEY = originalEnv.publicKey;
-    process.env.NEOBUNI_DISCORD_TARGETS_JSON = originalEnv.targetsJson;
-    globalThis.fetch = originalFetch;
-  });
-
-  test("lists enabled discord targets from the configured environment", async () => {
-    const targets = await listDiscordTargets("profile-discord-test-1");
-
-    expect(targets).toEqual([
-      {
-        platform: "discord",
-        targetAlias: "friends_room",
-        targetId: "123456789012345678",
-        label: "Friends Room",
-      },
-    ]);
-  });
-
-  test("sends a channel message through the configured target alias", async () => {
+  it.effect("sends a channel message through the configured alias", () => {
     const calls: Array<{
       url: string;
       method: string;
       body: string;
       headers: Record<string, string>;
     }> = [];
-
-    globalThis.fetch = (async (input, init) => {
-      const headers = Object.fromEntries(
-        Object.entries(init?.headers ?? {}).map(([key, value]) => [
-          key,
-          String(value),
-        ])
-      );
-
-      calls.push({
-        url: String(input),
-        method: init?.method ?? "GET",
-        body: typeof init?.body === "string" ? init.body : "",
-        headers,
+    return Effect.gen(function* () {
+      yield* setupTestSchema;
+      const discord = yield* DiscordService;
+      const result = yield* discord.sendMessage("profile-discord-test-1", {
+        targetAlias: "friends_room",
+        message: { type: "text", text: "top stories ready" },
       });
-
-      return new Response(
-        JSON.stringify({
-          id: "discord_message_123",
-        }),
-        {
-          status: 200,
-          headers: {
-            "Content-Type": "application/json",
-          },
-        }
-      );
-    }) as typeof fetch;
-
-    const result = await sendDiscordMessage("profile-discord-test-1", {
-      targetAlias: "friends_room",
-      message: {
-        type: "text",
-        text: "top stories ready",
-      },
-    });
-
-    expect(result.delivered).toBe(true);
-    expect(result.messageId).toBe("discord_message_123");
-    expect(result.target.platform).toBe("discord");
-    expect(result.target.targetAlias).toBe("friends_room");
-    expect(result.target.targetId).toBe("123456789012345678");
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toBe(
-      "https://discord.com/api/v10/channels/123456789012345678/messages"
+      expect(result).toMatchObject({
+        delivered: true,
+        messageId: "discord_message_123",
+        target: {
+          platform: "discord",
+          targetAlias: "friends_room",
+          targetId: "123456789012345678",
+        },
+      });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({
+        url: "https://discord.com/api/v10/channels/123456789012345678/messages",
+        method: "POST",
+      });
+      expect(calls[0]?.headers.Authorization).toBe("Bot discord_bot_token_123");
+      expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({
+        content: "top stories ready",
+      });
+    }).pipe(
+      Effect.provide(
+        makeLayer(baseConfig, (input, init) => {
+          calls.push({
+            url: String(input),
+            method: init?.method ?? "GET",
+            body: typeof init?.body === "string" ? init.body : "",
+            headers: Object.fromEntries(Object.entries(init?.headers ?? {}).map(([key, value]) => [key, String(value)])),
+          });
+          return Effect.succeed(
+            new Response(JSON.stringify({ id: "discord_message_123" }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            })
+          );
+        })
+      )
     );
-    expect(calls[0]?.method).toBe("POST");
-    expect(calls[0]?.headers.Authorization).toBe("Bot discord_bot_token_123");
-    expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({
-      content: "top stories ready",
-    });
   });
 });

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { type Infer, nullable, Schema, standardSchema, trimmedString } from "../schema";
 
 const isValidTimeZone = (value: string) => {
   try {
@@ -11,29 +11,32 @@ const isValidTimeZone = (value: string) => {
   }
 };
 
-const timezoneSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(80)
-  .refine(isValidTimeZone, "Timezone must be a valid IANA timezone.");
+const timezoneSchema = standardSchema(
+  trimmedString({ min: 1, max: 80 }).check(
+    Schema.makeFilter((value: string) => (isValidTimeZone(value) ? undefined : "Timezone must be a valid IANA timezone."))
+  )
+);
 
-const profileSchema = z.object({
-  id: z.string(),
-  ownerUserId: z.string().nullable(),
-  name: z.string(),
-  kind: z.string(),
-  timezone: timezoneSchema.nullable(),
-  archivedAt: z.string().nullable(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
+const profileSchema = standardSchema(
+  Schema.Struct({
+    id: Schema.String,
+    ownerUserId: nullable(Schema.String),
+    name: Schema.String,
+    kind: Schema.String,
+    timezone: nullable(timezoneSchema),
+    archivedAt: nullable(Schema.String),
+    createdAt: Schema.String,
+    updatedAt: Schema.String,
+  })
+);
 
-const profileUpdateInputSchema = z.object({
-  timezone: timezoneSchema.nullable(),
-});
+const profileUpdateInputSchema = standardSchema(
+  Schema.Struct({
+    timezone: nullable(timezoneSchema),
+  })
+);
 
-export type Profile = z.infer<typeof profileSchema>;
-export type ProfileUpdateInput = z.infer<typeof profileUpdateInputSchema>;
+export type Profile = Infer<typeof profileSchema>;
+export type ProfileUpdateInput = Infer<typeof profileUpdateInputSchema>;
 
 export { profileSchema, profileUpdateInputSchema, timezoneSchema };

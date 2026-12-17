@@ -1,33 +1,24 @@
-import { toolDefinition } from "@tanstack/ai";
-import { z } from "zod";
-import { memorySchema } from "../cognition-layer/memory";
-import {
-  memoryConflictResolutionActionSchema,
-  memoryConflictSchema,
-} from "./memory-tool-shared";
-
-const resolveMemoryConflictInputSchema = z.object({
-  conflictId: z.string().trim().min(1),
-  action: memoryConflictResolutionActionSchema,
-  content: z.string().trim().min(1).max(4000).optional(),
-  keywords: z.array(z.string().trim().min(1)).max(10).optional(),
-  importance: z.number().min(0).max(1).optional(),
-  unresolved: z.boolean().optional(),
+import * as memory from "../cognition-layer/memory";
+import * as shared from "./memory-tool-shared";
+import * as k from "./schema-kit";
+export const resolveMemoryConflictInputSchema = k.struct({
+  conflictId: k.t(),
+  action: shared.memoryConflictResolutionActionSchema,
+  content: k.opt(k.t(4000)),
+  keywords: k.opt(k.list(k.t(), { max: 10 })),
+  importance: k.opt(k.num(0, 1)),
+  unresolved: k.opt(k.bool),
 });
-
-const resolveMemoryConflictDef = toolDefinition({
+export const resolveMemoryConflictDef = k.tool({
   name: "resolve_memory_conflict",
-  description:
-    "Resolve a previously detected memory conflict after the user clarifies whether to keep, replace, merge, or split the memories.",
+  description: "Resolve a previously detected memory conflict after the user clarifies whether to keep, replace, merge, or split the memories.",
   inputSchema: resolveMemoryConflictInputSchema,
-  outputSchema: z.object({
-    resolved: z.boolean(),
-    action: memoryConflictResolutionActionSchema,
-    conflict: memoryConflictSchema,
-    memory: memorySchema.nullable(),
-    archivedMemoryIds: z.array(z.string()),
-    note: z.string().optional(),
+  outputSchema: k.struct({
+    resolved: k.bool,
+    action: shared.memoryConflictResolutionActionSchema,
+    conflict: shared.memoryConflictSchema,
+    memory: k.nul(memory.memorySchema),
+    archivedMemoryIds: k.list(k.str),
+    note: k.opt(k.str),
   }),
 });
-
-export { resolveMemoryConflictDef, resolveMemoryConflictInputSchema };

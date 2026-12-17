@@ -1,5 +1,5 @@
+import { describe, expect, test } from "@effect/vitest";
 import type { SoulConfig, TurnContext } from "@neobuni/contracts";
-import { describe, expect, test } from "vitest";
 
 import { buildTurnContext } from "./build-turn-context";
 import { runTurnKernel } from "./run-turn-kernel";
@@ -37,14 +37,7 @@ const soulConfig: SoulConfig = {
     antiValues: ["manipulation", "pressure_for_connection"],
   },
   drives: {
-    priorityOrder: [
-      "respect",
-      "comfort",
-      "continuity",
-      "protection",
-      "progress",
-      "connection",
-    ],
+    priorityOrder: ["respect", "comfort", "continuity", "protection", "progress", "connection"],
     weights: {
       respect: 1,
       comfort: 0.92,
@@ -79,10 +72,7 @@ describe("runtime kernel", () => {
         timezone: "Asia/Shanghai",
         now: "2026-05-02T00:00:00.000Z",
       },
-      recentUserTexts: [
-        "你还记得我上次说过的健身计划吗？",
-        "我最近一直想重新开始锻炼。",
-      ],
+      recentUserTexts: ["你还记得我上次说过的健身计划吗？", "我最近一直想重新开始锻炼。"],
       unresolvedSlices: [
         {
           id: "memory-task-1",
@@ -132,31 +122,11 @@ describe("runtime kernel", () => {
       previousRuntimeState: null,
     });
 
-    expect(
-      turnContext.signals.textSignals.some(
-        (signal) => signal.kind === "explicit_memory_reference"
-      )
-    ).toBe(true);
-    expect(
-      turnContext.signals.memorySignals.some(
-        (signal) => signal.kind === "unresolved_overlap"
-      )
-    ).toBe(true);
-    expect(
-      turnContext.signals.scheduleSignals.some(
-        (signal) => signal.kind === "time_pressure"
-      )
-    ).toBe(true);
-    expect(
-      turnContext.signals.behavioralSignals.some(
-        (signal) => signal.kind === "negative_trend"
-      )
-    ).toBe(true);
-    expect(
-      turnContext.signals.environmentalSignals.some(
-        (signal) => signal.kind === "time_context"
-      )
-    ).toBe(true);
+    expect(turnContext.signals.textSignals.some((signal) => signal.kind === "explicit_memory_reference")).toBe(true);
+    expect(turnContext.signals.memorySignals.some((signal) => signal.kind === "unresolved_overlap")).toBe(true);
+    expect(turnContext.signals.scheduleSignals.some((signal) => signal.kind === "time_pressure")).toBe(true);
+    expect(turnContext.signals.behavioralSignals.some((signal) => signal.kind === "negative_trend")).toBe(true);
+    expect(turnContext.signals.environmentalSignals.some((signal) => signal.kind === "time_context")).toBe(true);
   });
 
   test("runTurnKernel builds planning-oriented working memory and response spec", () => {
@@ -225,17 +195,9 @@ describe("runtime kernel", () => {
     expect(result.expressionSignalDrivers.length).toBeGreaterThan(0);
     expect(result.systemPrompt.includes("Action candidates:")).toBe(true);
     expect(result.systemPrompt.includes("Text expression plan:")).toBe(true);
-    expect(result.systemPrompt.includes('Address the user as "宝宝"')).toBe(
-      true
-    );
-    expect(result.systemPrompt.includes("Default intimacy is subtle.")).toBe(
-      true
-    );
-    expect(
-      result.promptPacket.sections.some(
-        (section) => section.key === "text_expression"
-      )
-    ).toBe(true);
+    expect(result.systemPrompt.includes('Address the user as "宝宝"')).toBe(true);
+    expect(result.systemPrompt.includes("Default intimacy is subtle.")).toBe(true);
+    expect(result.promptPacket.sections.some((section) => section.key === "text_expression")).toBe(true);
   });
 
   test("signal-driven distress shifts soul and working memory toward support even without recalled evidence", () => {
@@ -247,11 +209,7 @@ describe("runtime kernel", () => {
         timezone: "Asia/Shanghai",
         now: "2026-05-02T16:30:00.000Z",
       },
-      recentUserTexts: [
-        "我最近真的很焦虑。",
-        "有点崩溃了，不知道怎么办。",
-        "算了，我不想说了。",
-      ],
+      recentUserTexts: ["我最近真的很焦虑。", "有点崩溃了，不知道怎么办。", "算了，我不想说了。"],
       unresolvedSlices: [],
       recentSlices: [],
       signalContext: {
@@ -304,19 +262,9 @@ describe("runtime kernel", () => {
     });
 
     expect(result.workingMemory.focus).toBe("support");
-    expect(
-      result.workingMemory.constraints.some(
-        (item) => item.kind === "emotional_safety"
-      )
-    ).toBe(true);
-    expect(
-      result.workingMemory.actionCandidates.some(
-        (item) => item.kind === "offer_supportive_followup"
-      )
-    ).toBe(true);
-    expect(result.soulRuntime.protectiveDecision.level).toBeGreaterThanOrEqual(
-      1
-    );
+    expect(result.workingMemory.constraints.some((item) => item.kind === "emotional_safety")).toBe(true);
+    expect(result.workingMemory.actionCandidates.some((item) => item.kind === "offer_supportive_followup")).toBe(true);
+    expect(result.soulRuntime.protectiveDecision.level).toBeGreaterThanOrEqual(1);
     expect(["protective", "comforting"]).toContain(result.responseSpec.stance);
     expect(result.textExpression.openingMode).toBe("grounding_first");
     expect(result.textExpression.followupMode).toBe("check_state_first");

@@ -22,11 +22,7 @@ const MAX_TOTAL = 8;
 const MAX_UNRESOLVED = 2;
 const MAX_TOPIC = 3;
 
-const surfaceMemories = (
-  scoredMemories: MemoryEntry[],
-  unresolvedMemories: MemoryEntry[],
-  recentMemories: MemoryEntry[]
-): SurfacingResult => {
+const surfaceMemories = (scoredMemories: MemoryEntry[], unresolvedMemories: MemoryEntry[], recentMemories: MemoryEntry[]): SurfacingResult => {
   const selected = new Set<string>();
   const result: MemoryEntry[] = [];
   const tiers = {
@@ -35,7 +31,6 @@ const surfaceMemories = (
     recent: [] as string[],
   };
 
-  // Tier 1: unresolved (max 2)
   for (const m of unresolvedMemories) {
     if (selected.size >= MAX_TOTAL) {
       break;
@@ -51,7 +46,6 @@ const surfaceMemories = (
     tiers.unresolved.push(m.id);
   }
 
-  // Tier 2: topic-related with similarity >= 0.50 (max 3)
   for (const m of scoredMemories) {
     if (selected.size >= MAX_TOTAL) {
       break;
@@ -70,7 +64,6 @@ const surfaceMemories = (
     tiers.topicRelated.push(m.id);
   }
 
-  // Tier 3: recent 3-day fill (up to MAX_TOTAL)
   for (const m of recentMemories) {
     if (selected.size >= MAX_TOTAL) {
       break;

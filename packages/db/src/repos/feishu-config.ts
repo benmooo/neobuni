@@ -1,9 +1,7 @@
-import type {
-  FeishuConfigInput,
-  FeishuReceiveIdType,
-} from "@neobuni/contracts";
+import { type FeishuConfigInput, type FeishuReceiveIdType, feishuReceiveIdTypeSchema } from "@neobuni/contracts";
 import { Effect } from "effect";
 
+import { decodeValue } from "../schema-codec";
 import {
   getStoredMessagingIntegration,
   getStoredMessagingPlatformConfig,
@@ -34,19 +32,15 @@ interface StoredFeishuIntegration {
 
 const normalizeBaseUrl = (value: string) => value.trim().replace(/\/+$/, "");
 
-const toStoredFeishuTarget = (
-  target: StoredMessagingTarget
-): StoredFeishuTarget => ({
+const toStoredFeishuTarget = (target: StoredMessagingTarget): StoredFeishuTarget => ({
   alias: target.alias,
   label: target.label,
-  receiveIdType: target.targetType as FeishuReceiveIdType,
+  receiveIdType: decodeValue(feishuReceiveIdTypeSchema, target.targetType),
   receiveId: target.targetId,
   enabled: target.enabled,
 });
 
-const toStoredFeishuIntegration = (
-  integration: StoredMessagingIntegration | null
-): StoredFeishuIntegration | null =>
+const toStoredFeishuIntegration = (integration: StoredMessagingIntegration | null): StoredFeishuIntegration | null =>
   integration
     ? {
         id: integration.id,
@@ -60,24 +54,16 @@ const toStoredFeishuIntegration = (
       }
     : null;
 
-export const getStoredFeishuIntegration = Effect.fnUntraced(function* (
-  profileId: string
-) {
-  return toStoredFeishuIntegration(
-    yield* getStoredMessagingIntegration(profileId, "feishu")
-  );
+export const getStoredFeishuIntegration = Effect.fnUntraced(function* (profileId: string) {
+  return toStoredFeishuIntegration(yield* getStoredMessagingIntegration(profileId, "feishu"));
 });
 
-export const listStoredFeishuTargets = Effect.fnUntraced(function* (
-  profileId: string
-) {
+export const listStoredFeishuTargets = Effect.fnUntraced(function* (profileId: string) {
   const targets = yield* listStoredMessagingTargets(profileId, "feishu");
   return targets.map(toStoredFeishuTarget);
 });
 
-export const getStoredFeishuConfig = Effect.fnUntraced(function* (
-  profileId: string
-) {
+export const getStoredFeishuConfig = Effect.fnUntraced(function* (profileId: string) {
   const stored = yield* getStoredMessagingPlatformConfig(profileId, "feishu");
 
   if (!stored) {
@@ -98,10 +84,7 @@ export const getStoredFeishuConfig = Effect.fnUntraced(function* (
   };
 });
 
-export const upsertFeishuConfig = Effect.fnUntraced(function* (
-  profileId: string,
-  input: FeishuConfigInput
-) {
+export const upsertFeishuConfig = Effect.fnUntraced(function* (profileId: string, input: FeishuConfigInput) {
   const normalizedBaseUrl = normalizeBaseUrl(input.baseUrl);
 
   yield* upsertMessagingPlatformConfig(profileId, "feishu", {

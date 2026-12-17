@@ -1,70 +1,34 @@
-import { toolDefinition } from "@tanstack/ai";
-import { z } from "zod";
-
-import { newsSourceIdSchema, newsSourceSchema } from "./news-shared";
-
-const newsSourceMatchKindSchema = z.enum([
-  "source_id",
-  "name",
-  "label",
-  "alias",
-  "description",
-]);
-
-const newsSourceResolutionStatusSchema = z.enum([
-  "resolved",
-  "ambiguous",
-  "not_found",
-]);
-
-const resolvedNewsSourceCandidateSchema = z.object({
-  source: newsSourceSchema,
+import * as news from "./news-shared";
+import * as k from "./schema-kit";
+export const newsSourceMatchKindSchema = k.csv("source_id,name,label,alias,description");
+export const newsSourceResolutionStatusSchema = k.csv("resolved,ambiguous,not_found");
+export const resolvedNewsSourceCandidateSchema = k.struct({
+  source: news.newsSourceSchema,
   matchKind: newsSourceMatchKindSchema,
-  matchedText: z.string().trim().min(1).max(200),
-  exact: z.boolean(),
+  matchedText: k.t(200),
+  exact: k.bool,
 });
-
-const resolveNewsSourceInputSchema = z.object({
-  query: z.string().trim().min(1).max(120),
-  limit: z.number().int().min(1).max(10).optional(),
+export const resolveNewsSourceInputSchema = k.struct({
+  query: k.t(120),
+  limit: k.opt(k.int(1, 10)),
 });
-
-const resolveNewsSourceOutputSchema = z.object({
-  query: z.string().trim().min(1).max(120),
+export const resolveNewsSourceOutputSchema = k.struct({
+  query: k.t(120),
   status: newsSourceResolutionStatusSchema,
-  resolvedSourceId: newsSourceIdSchema.nullable(),
-  resolution: resolvedNewsSourceCandidateSchema.nullable(),
-  count: z.number().int().nonnegative(),
-  items: z.array(resolvedNewsSourceCandidateSchema),
+  resolvedSourceId: k.nul(news.newsSourceIdSchema),
+  resolution: k.nul(resolvedNewsSourceCandidateSchema),
+  count: k.int(0),
+  items: k.list(resolvedNewsSourceCandidateSchema),
 });
-
-const resolveNewsSourceDef = toolDefinition({
+export const resolveNewsSourceDef = k.tool({
   name: "resolve_news_source",
   description:
     "Resolve a user-provided news site name, label, or alias to one canonical curated sourceId. Use this before get_news_headlines when the user names a site naturally, such as '少数派', 'Hacker News', or 'GitHub Trending'. If the user already provides the canonical sourceId such as 'sspai', call get_news_headlines directly.",
   inputSchema: resolveNewsSourceInputSchema,
   outputSchema: resolveNewsSourceOutputSchema,
 });
-
-export {
-  newsSourceMatchKindSchema,
-  newsSourceResolutionStatusSchema,
-  resolvedNewsSourceCandidateSchema,
-  resolveNewsSourceDef,
-  resolveNewsSourceInputSchema,
-  resolveNewsSourceOutputSchema,
-};
-
-export type NewsSourceMatchKind = z.infer<typeof newsSourceMatchKindSchema>;
-export type NewsSourceResolutionStatus = z.infer<
-  typeof newsSourceResolutionStatusSchema
->;
-export type ResolvedNewsSourceCandidate = z.infer<
-  typeof resolvedNewsSourceCandidateSchema
->;
-export type ResolveNewsSourceInput = z.infer<
-  typeof resolveNewsSourceInputSchema
->;
-export type ResolveNewsSourceOutput = z.infer<
-  typeof resolveNewsSourceOutputSchema
->;
+export type NewsSourceMatchKind = k.Infer<typeof newsSourceMatchKindSchema>;
+export type NewsSourceResolutionStatus = k.Infer<typeof newsSourceResolutionStatusSchema>;
+export type ResolvedNewsSourceCandidate = k.Infer<typeof resolvedNewsSourceCandidateSchema>;
+export type ResolveNewsSourceInput = k.Infer<typeof resolveNewsSourceInputSchema>;
+export type ResolveNewsSourceOutput = k.Infer<typeof resolveNewsSourceOutputSchema>;

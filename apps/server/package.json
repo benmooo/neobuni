@@ -7,7 +7,7 @@
   },
   "main": "src/index.ts",
   "scripts": {
-    "auth:generate": "varlock run -- bun x auth@latest generate --config src/services.ts --output ../../packages/db/src/schema/auth.ts --yes",
+    "auth:generate": "varlock run -- bun x auth@latest generate --config src/auth-cli.ts --output ../../packages/db/src/schema/auth.ts --yes",
     "build": "tsc -b ../../packages/api && tsdown",
     "check-types": "tsc -b ../../packages/api && tsc --noEmit",
     "compile": "bun build --compile --no-compile-autoload-dotenv --minify --sourcemap --bytecode ./src/index.ts --outfile server",
@@ -23,7 +23,6 @@
     "@neobuni/db": "workspace:*",
     "@orpc/openapi": "catalog:",
     "@orpc/server": "catalog:",
-    "@orpc/zod": "catalog:",
     "@tanstack/ai": "latest",
     "@tanstack/ai-anthropic": "latest",
     "@tanstack/ai-openai": "latest",
@@ -36,10 +35,10 @@
     "hono": "^4.13.7",
     "libsql": "catalog:",
     "resend": "^6.12.2",
-    "varlock": "catalog:",
-    "zod": "catalog:"
+    "varlock": "catalog:"
   },
   "devDependencies": {
+    "@effect/vitest": "4.0.5",
     "@neobuni/config": "workspace:*",
     "@types/bun": "catalog:",
     "pdfjs-dist": "^6.4.299",

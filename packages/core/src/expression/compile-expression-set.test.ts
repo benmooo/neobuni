@@ -1,9 +1,5 @@
-import type {
-  ExpressionContext,
-  ExpressionSignalDriver,
-  ResponseSpec,
-} from "@neobuni/contracts";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@effect/vitest";
+import type { ExpressionContext, ExpressionSignalDriver, ResponseSpec } from "@neobuni/contracts";
 
 import { compileExpressionSet } from "./compile-expression-set";
 

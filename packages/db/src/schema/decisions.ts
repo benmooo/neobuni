@@ -1,10 +1,4 @@
-import {
-  index,
-  integer,
-  real,
-  sqliteTable,
-  text,
-} from "drizzle-orm/sqlite-core";
+import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { goalsTable } from "./goals";
 import { profilesTable } from "./profiles";
 
@@ -102,18 +96,7 @@ const decisionFeedbackTable = sqliteTable(
     note: text("note"),
     createdAt: text("created_at").notNull(),
   },
-  (table) => [
-    index("decision_feedback_decision_idx").on(table.decisionId),
-    index("decision_feedback_profile_created_idx").on(
-      table.profileId,
-      table.createdAt
-    ),
-  ]
+  (table) => [index("decision_feedback_decision_idx").on(table.decisionId), index("decision_feedback_profile_created_idx").on(table.profileId, table.createdAt)]
 );
 
-export {
-  decisionCandidatesTable,
-  decisionFeedbackTable,
-  decisionJudgmentsTable,
-  decisionsTable,
-};
+export { decisionCandidatesTable, decisionFeedbackTable, decisionJudgmentsTable, decisionsTable };

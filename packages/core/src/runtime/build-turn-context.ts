@@ -1,11 +1,4 @@
-import type {
-  MemorySlice,
-  PreviousRuntimeState,
-  RuntimeTurnSignalInput,
-  ScheduleSignalInput,
-  TurnContext,
-  TurnInput,
-} from "@neobuni/contracts";
+import type { MemorySlice, PreviousRuntimeState, RuntimeTurnSignalInput, ScheduleSignalInput, TurnContext, TurnInput } from "@neobuni/contracts";
 
 import { buildSignalSet } from "./build-signal-set";
 

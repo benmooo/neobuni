@@ -1,25 +1,19 @@
-import { appendEvent as appendEventFx, runRepo } from "@neobuni/db";
+import { nowDef } from "@neobuni/contracts";
+import { Effect } from "effect";
 
-const appendEvent = (...args: Parameters<typeof appendEventFx>) =>
-  runRepo(appendEventFx(...args));
-
-import { nowDef, nowInputSchema } from "@neobuni/contracts";
-
+import { appendToolEvent, defineTool } from "./execute-tool";
 import { getNowSnapshot } from "./time-context";
 import type { ServerToolContext } from "./types";
 
 const createNowTool = (context: ServerToolContext) =>
-  nowDef.server(async (args) => {
-    nowInputSchema.parse(args);
-    const snapshot = getNowSnapshot(context);
-
-    await appendEvent(context.profileId, "tool.now", {
-      conversationId: context.conversationId,
-      turnId: context.turnId,
-      timezone: snapshot.timezone,
-    });
-
-    return snapshot;
-  });
+  defineTool(
+    context,
+    nowDef,
+    Effect.fnUntraced(function* () {
+      const snapshot = getNowSnapshot(context);
+      yield* appendToolEvent(context, "tool.now", { timezone: snapshot.timezone });
+      return snapshot;
+    })
+  );
 
 export { createNowTool };

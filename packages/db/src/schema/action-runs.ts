@@ -1,14 +1,5 @@
-import {
-  index,
-  integer,
-  sqliteTable,
-  text,
-  uniqueIndex,
-} from "drizzle-orm/sqlite-core";
-import {
-  actionAuthorizationsTable,
-  actionProposalsTable,
-} from "./action-proposals";
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { actionAuthorizationsTable, actionProposalsTable } from "./action-proposals";
 import { profilesTable } from "./profiles";
 
 const actionRunsTable = sqliteTable(
@@ -53,10 +44,7 @@ const actionRunsTable = sqliteTable(
     uniqueIndex("action_runs_proposal_unq").on(table.proposalId),
     uniqueIndex("action_runs_idempotency_key_unq").on(table.idempotencyKey),
     index("action_runs_profile_status_idx").on(table.profileId, table.status),
-    index("action_runs_status_lease_idx").on(
-      table.status,
-      table.leaseExpiresAt
-    ),
+    index("action_runs_status_lease_idx").on(table.status, table.leaseExpiresAt),
   ]
 );
 

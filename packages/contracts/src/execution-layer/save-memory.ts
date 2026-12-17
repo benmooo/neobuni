@@ -1,25 +1,17 @@
-import { toolDefinition } from "@tanstack/ai";
-import { z } from "zod";
-import { memorySchema } from "../cognition-layer/memory";
-import {
-  chatMemoryDraftSchema,
-  memoryConflictSchema,
-} from "./memory-tool-shared";
-
-const saveMemoryInputSchema = chatMemoryDraftSchema;
-
-const saveMemoryDef = toolDefinition({
+import * as memory from "../cognition-layer/memory";
+import * as shared from "./memory-tool-shared";
+import * as k from "./schema-kit";
+export const saveMemoryInputSchema = shared.chatMemoryDraftSchema;
+export const saveMemoryDef = k.tool({
   name: "save_memory",
   description:
     "Save a durable personal memory for the user. Use this only for stable facts, preferences, commitments, or notable events worth recalling later.",
   inputSchema: saveMemoryInputSchema,
-  outputSchema: z.object({
-    saved: z.boolean(),
-    memory: memorySchema.nullable(),
-    duplicateOfMemoryId: z.string().optional(),
-    conflict: memoryConflictSchema.nullable().optional(),
-    note: z.string().optional(),
+  outputSchema: k.struct({
+    saved: k.bool,
+    memory: k.nul(memory.memorySchema),
+    duplicateOfMemoryId: k.opt(k.str),
+    conflict: k.optNul(shared.memoryConflictSchema),
+    note: k.opt(k.str),
   }),
 });
-
-export { saveMemoryDef, saveMemoryInputSchema };

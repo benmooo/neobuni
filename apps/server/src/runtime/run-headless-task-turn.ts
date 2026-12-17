@@ -1,35 +1,14 @@
-import type {
-  PersistedMessage,
-  ProviderPromptPacket,
-  SurfacePolicy,
-} from "@neobuni/contracts";
+import { type PersistedMessage, ProviderError, type ProviderPromptPacket, type SurfacePolicy, TaskRunTimeoutError } from "@neobuni/contracts";
 import { compilePromptPacket } from "@neobuni/core";
+import { getAgentConfig, getProfile, getProviderConfig } from "@neobuni/db";
+import { Cause, Duration, Effect } from "effect";
 
-import {
-  getAgentConfig as getAgentConfigFx,
-  getProfile as getProfileFx,
-  getProviderConfig as getProviderConfigFx,
-  runRepo,
-} from "@neobuni/db";
-
-const getAgentConfig = (...args: Parameters<typeof getAgentConfigFx>) =>
-  runRepo(getAgentConfigFx(...args));
-const getProfile = (...args: Parameters<typeof getProfileFx>) =>
-  runRepo(getProfileFx(...args));
-const getProviderConfig = (...args: Parameters<typeof getProviderConfigFx>) =>
-  runRepo(getProviderConfigFx(...args));
-
+import { EffectRunner } from "../effect/runner";
 import { createExecutionTools } from "../tools";
-import {
-  buildProviderRequestInput,
-  previewText,
-} from "./compile-provider-request";
+import { buildProviderRequestInput, previewText } from "./compile-provider-request";
 import { runAgentTurn } from "./run-agent-turn";
 import { createRuntimeObserver } from "./runtime-observer";
-import {
-  filterToolNamesForSurfacePolicy,
-  getSurfacePolicy,
-} from "./surface-policy";
+import { filterToolNamesForSurfacePolicy, getSurfacePolicy } from "./surface-policy";
 
 interface HeadlessTaskTurnResult {
   assistantText: string;
@@ -38,13 +17,10 @@ interface HeadlessTaskTurnResult {
   transcript: Record<string, unknown> | null;
 }
 
-const buildHeadlessPromptPacket = (input: {
-  aiName: string;
-  userName: string;
-  userPersona: string;
-  surfacePolicy: SurfacePolicy;
-}): ProviderPromptPacket => {
-  const promptLines = [
+type TurnCreatedCallback = (turnId: string) => Effect.Effect<void, unknown> | Promise<void> | void;
+
+const buildHeadlessPromptPacket = (input: { aiName: string; userName: string; userPersona: string; surfacePolicy: SurfacePolicy }): ProviderPromptPacket => {
+  const lines = [
     input.userPersona,
     "Execution mode: detached scheduled task runner.",
     "You are executing a background task automatically.",
@@ -52,205 +28,193 @@ const buildHeadlessPromptPacket = (input: {
     "Do not ask follow-up questions unless the task is impossible with the current tools and context.",
     "If the task requires sending a result to chat or Feishu, call the delivery tool yourself.",
     "Be precise and truthful about what tools actually did.",
-    input.surfacePolicy.responseVisibility === "group"
-      ? "Response visibility: group-safe public surface."
-      : null,
-  ].filter(
-    (value): value is string => value !== null && value.trim().length > 0
-  );
-
+    input.surfacePolicy.responseVisibility === "group" ? "Response visibility: group-safe public surface." : null,
+  ].filter((line): line is string => line !== null && line.trim().length > 0);
   return compilePromptPacket({
     aiName: input.aiName,
     userName: input.userName,
-    userPersona: promptLines.join("\n"),
+    userPersona: lines.join("\n"),
   });
 };
 
-const buildTaskPromptMessage = (input: {
-  taskRunId: string;
-  prompt: string;
-  nowIso: string;
-}): PersistedMessage => ({
+const buildTaskPromptMessage = (input: { taskRunId: string; prompt: string; nowIso: string }): PersistedMessage => ({
   id: `${input.taskRunId}:prompt`,
   role: "user",
   content: input.prompt,
-  metadata: {
-    source: "task_run",
-  },
+  metadata: { source: "task_run" },
   createdAt: input.nowIso,
 });
 
-const filterToolsByAllowlist = <T extends { name: string }>(
-  tools: readonly T[],
-  allowlist: readonly string[] | null
-) => {
-  if (allowlist === null || allowlist.length === 0) {
-    return [...tools];
-  }
-
-  const allowed = new Set(allowlist);
-  return tools.filter((tool) => allowed.has(tool.name));
-};
-
-const runHeadlessTaskTurn = async (input: {
-  profileId: string;
-  taskRunId: string;
-  prompt: string;
-  toolAllowlist: string[] | null;
-  timeoutMs: number;
-  maxSteps?: number | null;
-  clientTimezone?: string | null;
-  conversationId?: string | null;
-  surfacePolicy?: SurfacePolicy | null;
-  onTurnCreated?: (turnId: string) => Promise<void> | void;
-}): Promise<HeadlessTaskTurnResult> => {
-  const effectiveSurfacePolicy =
-    input.surfacePolicy ?? getSurfacePolicy("task_run_private");
-  const [agentConfig, profile, providerConfig] = await Promise.all([
-    getAgentConfig(input.profileId),
-    getProfile(input.profileId),
-    getProviderConfig(input.profileId),
-  ]);
-
-  const abortController = new AbortController();
-  const timeoutHandle = setTimeout(() => {
-    abortController.abort(
-      new Error(`Headless task turn timed out after ${input.timeoutMs}ms`)
+const runHeadlessTaskTurn = Effect.fn("runHeadlessTaskTurn")(
+  function* (input: {
+    profileId: string;
+    taskRunId: string;
+    prompt: string;
+    toolAllowlist: string[] | null;
+    timeoutMs: number;
+    maxSteps?: number | null;
+    clientTimezone?: string | null;
+    conversationId?: string | null;
+    surfacePolicy?: SurfacePolicy | null;
+    onTurnCreated?: TurnCreatedCallback;
+  }) {
+    const effectiveSurfacePolicy = input.surfacePolicy ?? getSurfacePolicy("task_run_private");
+    const [agentConfig, profile, providerConfig] = yield* Effect.all(
+      [getAgentConfig(input.profileId), getProfile(input.profileId), getProviderConfig(input.profileId)],
+      { concurrency: "unbounded" }
     );
-  }, input.timeoutMs);
-
-  const observer = await createRuntimeObserver({
-    profileId: input.profileId,
-    conversationId: input.conversationId ?? null,
-    providerKey: providerConfig.provider,
-    modelKey: providerConfig.model,
-    executionSource: "task_run",
-    taskRunId: input.taskRunId,
-  });
-  let turnSettled = false;
-
-  try {
-    await input.onTurnCreated?.(observer.turnId);
-
-    const promptPacket = buildHeadlessPromptPacket({
-      aiName: agentConfig.aiName,
-      userName: agentConfig.userName,
-      userPersona: agentConfig.userPersona,
-      surfacePolicy: effectiveSurfacePolicy,
-    });
-    const persistedMessages = [
-      buildTaskPromptMessage({
-        taskRunId: input.taskRunId,
-        prompt: input.prompt,
-        nowIso: new Date().toISOString(),
-      }),
-    ];
-
-    const toolContext = {
+    const runtime = yield* EffectRunner;
+    const abortController = new AbortController();
+    const observer = yield* createRuntimeObserver({
       profileId: input.profileId,
       conversationId: input.conversationId ?? null,
-      turnId: observer.turnId,
-      clientTimezone: input.clientTimezone ?? null,
-      profileTimezone: profile?.timezone ?? null,
-      defaultTimezone:
-        Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-      referenceNow: new Date().toISOString(),
-      embeddingConfig: null,
-      abortSignal: abortController.signal,
-    } as const;
-
-    const executionTools = createExecutionTools(toolContext);
-    const effectiveToolAllowlist = filterToolNamesForSurfacePolicy(
-      input.toolAllowlist ?? executionTools.map((tool) => tool.name),
-      effectiveSurfacePolicy
-    );
-    const tools = filterToolsByAllowlist(
-      executionTools,
-      effectiveToolAllowlist
-    );
-
-    const requestSpan = await observer.startSpan("request_received", {
-      taskRunId: input.taskRunId,
-      inputPreview: previewText(input.prompt),
+      providerKey: providerConfig.provider,
+      modelKey: providerConfig.model,
       executionSource: "task_run",
-    });
-    await observer.completeSpan(requestSpan.id, {
-      accepted: true,
-    });
-
-    const promptCompileSpan = await observer.startSpan("prompt_compile", {
       taskRunId: input.taskRunId,
-      toolCount: tools.length,
     });
-    await observer.completeSpan(promptCompileSpan.id, {
-      systemPromptLength: promptPacket.systemPrompt.length,
-      promptSectionCount: promptPacket.sections.length,
-      toolNames: tools.map((tool) => tool.name),
-    });
+    let turnSettled = false;
 
-    const result = await runAgentTurn({
-      observer,
-      abortController,
-      providerConfig,
-      conversationId: input.conversationId ?? null,
-      threadId: input.taskRunId,
-      promptPacket,
-      persistedMessages,
-      tools,
-      providerRequestInput: buildProviderRequestInput({
-        providerKey: providerConfig.provider,
-        modelKey: providerConfig.model,
-        persistedMessages,
-        promptPacket,
-        toolNames: tools.map((tool) => tool.name),
-      }),
-      initialPersistedMessageCount: persistedMessages.length,
-    });
-
-    if (result.providerTurnResolution.status === "aborted") {
-      turnSettled = true;
-      await observer.abortTurn(result.providerTurnResolution.error);
-      const error = result.providerTurnResolution.error;
-      throw error instanceof Error
-        ? error
-        : new Error("Headless task turn aborted.");
-    }
-
-    if (result.providerTurnResolution.status === "failed") {
-      turnSettled = true;
-      await observer.failTurn(
-        result.providerTurnResolution.errorCode,
-        result.providerTurnResolution.error
-      );
-      const error = result.providerTurnResolution.error;
-      throw error instanceof Error
-        ? error
-        : new Error(result.providerTurnResolution.errorCode);
-    }
-
-    turnSettled = true;
-    await observer.completeTurn();
-
-    return {
-      runtimeTurnId: observer.turnId,
-      assistantText: result.assistantText,
-      providerOutcome: result.providerTurnResolution.providerOutcome,
-      transcript: result.transcript,
-    };
-  } catch (error) {
-    if (!turnSettled) {
-      turnSettled = true;
-
-      if (abortController.signal.aborted) {
-        await observer.abortTurn(error);
-      } else {
-        await observer.failTurn("task_run_failed", error);
+    const runTurn = Effect.gen(function* () {
+      const created = input.onTurnCreated?.(observer.turnId);
+      if (Effect.isEffect(created)) {
+        yield* created;
+      } else if (created) {
+        yield* Effect.promise(() => created);
       }
-    }
-    throw error;
-  } finally {
-    clearTimeout(timeoutHandle);
-  }
-};
+      const promptPacket = buildHeadlessPromptPacket({
+        aiName: agentConfig.aiName,
+        userName: agentConfig.userName,
+        userPersona: agentConfig.userPersona,
+        surfacePolicy: effectiveSurfacePolicy,
+      });
+      const nowIso = new Date().toISOString();
+      const persistedMessages = [
+        buildTaskPromptMessage({
+          taskRunId: input.taskRunId,
+          prompt: input.prompt,
+          nowIso,
+        }),
+      ];
+      const executionTools = createExecutionTools({
+        profileId: input.profileId,
+        conversationId: input.conversationId ?? null,
+        turnId: observer.turnId,
+        clientTimezone: input.clientTimezone ?? null,
+        profileTimezone: profile?.timezone ?? null,
+        defaultTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+        referenceNow: nowIso,
+        embeddingConfig: null,
+        abortSignal: abortController.signal,
+        runtime,
+      });
+      const allowed = new Set(filterToolNamesForSurfacePolicy(input.toolAllowlist ?? executionTools.map((tool) => tool.name), effectiveSurfacePolicy));
+      const tools = allowed.size === 0 ? executionTools : executionTools.filter((tool) => allowed.has(tool.name));
+      yield* observer.stage(
+        "request_received",
+        {
+          taskRunId: input.taskRunId,
+          inputPreview: previewText(input.prompt),
+          executionSource: "task_run",
+        },
+        { accepted: true }
+      );
+      yield* observer.stage(
+        "prompt_compile",
+        { taskRunId: input.taskRunId, toolCount: tools.length },
+        {
+          systemPromptLength: promptPacket.systemPrompt.length,
+          promptSectionCount: promptPacket.sections.length,
+          toolNames: tools.map((tool) => tool.name),
+        }
+      );
+      const result = yield* runAgentTurn({
+        observer,
+        abortController,
+        providerConfig,
+        conversationId: input.conversationId ?? null,
+        threadId: input.taskRunId,
+        promptPacket,
+        persistedMessages,
+        tools,
+        providerRequestInput: buildProviderRequestInput({
+          providerKey: providerConfig.provider,
+          modelKey: providerConfig.model,
+          persistedMessages,
+          promptPacket,
+          toolNames: tools.map((tool) => tool.name),
+        }),
+        initialPersistedMessageCount: persistedMessages.length,
+      });
+      const resolution = result.providerTurnResolution;
+      if (resolution.status === "aborted") {
+        turnSettled = true;
+        yield* observer.abortTurn(resolution.error);
+        return yield* Effect.fail(
+          resolution.error instanceof Error
+            ? resolution.error
+            : new ProviderError({ provider: providerConfig.provider, operation: "runHeadlessTaskTurn", message: resolution.errorCode, retryable: false })
+        );
+      }
+      if (resolution.status === "failed") {
+        turnSettled = true;
+        yield* observer.failTurn(resolution.errorCode, resolution.error);
+        return yield* Effect.fail(
+          resolution.error instanceof Error
+            ? resolution.error
+            : new ProviderError({ provider: providerConfig.provider, operation: "runHeadlessTaskTurn", message: resolution.errorCode, retryable: false })
+        );
+      }
+      turnSettled = true;
+      yield* observer.completeTurn();
+      return {
+        runtimeTurnId: observer.turnId,
+        assistantText: result.assistantText,
+        providerOutcome: resolution.providerOutcome,
+        transcript: result.transcript as Record<string, unknown> | null,
+      };
+    });
 
+    const handled = runTurn.pipe(
+      Effect.catchCause((cause) =>
+        Effect.gen(function* () {
+          if (!turnSettled) {
+            turnSettled = true;
+            const error = Cause.squash(cause);
+            if (abortController.signal.aborted) {
+              yield* observer.abortTurn(error);
+            } else {
+              yield* observer.failTurn("task_run_failed", error);
+            }
+          }
+          return yield* Effect.failCause(cause);
+        })
+      )
+    );
+
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* Effect.forkScoped(
+          Effect.sleep(Duration.millis(input.timeoutMs)).pipe(
+            Effect.andThen(
+              Effect.sync(() =>
+                abortController.abort(
+                  new TaskRunTimeoutError({
+                    taskRunId: input.taskRunId,
+                    message: `Headless task turn timed out after ${input.timeoutMs}ms`,
+                    timeoutMs: input.timeoutMs,
+                  })
+                )
+              )
+            )
+          )
+        );
+        return yield* handled;
+      })
+    );
+  },
+  Effect.annotateLogs({ runtime: "runHeadlessTaskTurn" })
+);
+
+export type { HeadlessTaskTurnResult, TurnCreatedCallback };
 export { runHeadlessTaskTurn };

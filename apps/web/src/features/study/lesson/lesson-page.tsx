@@ -1,34 +1,13 @@
-import type {
-  StudyLessonEnrichment,
-  StudyMastery,
-  StudyPlanNode,
-  StudySession,
-  StudySessionStatus,
-} from "@neobuni/contracts";
+import type { StudyLessonEnrichment, StudyMastery, StudyPlanNode, StudySession, StudySessionStatus } from "@neobuni/contracts";
 import { Button } from "@neobuni/ui/components/button";
 import { Skeleton } from "@neobuni/ui/components/skeleton";
 import { Spinner } from "@neobuni/ui/components/spinner";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@neobuni/ui/components/tabs";
-import {
-  BookOpenText,
-  CheckCircle,
-  Lightning,
-  Sparkle,
-  Target,
-} from "@phosphor-icons/react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@neobuni/ui/components/tabs";
+import { BookOpenText, CheckCircle, Lightning, Sparkle, Target } from "@phosphor-icons/react";
 import { useState } from "react";
 
 import { PageHeader } from "@/components/PageHeader";
-import {
-  useEnrichStudyLesson,
-  useStartStudySession,
-  useStudyGoalDetail,
-} from "@/hooks/use-study";
+import { useEnrichStudyLesson, useStartStudySession, useStudyGoalDetail } from "@/hooks/use-study";
 
 import {
   findLessonNode,
@@ -62,31 +41,16 @@ const SESSION_LABELS: Record<StudySessionStatus, string> = {
   missed: "未完成",
 };
 
-const isLessonTab = (value: string | null): value is LessonTab =>
-  TABS.some((tab) => tab.value === value);
+const isLessonTab = (value: string | null): value is LessonTab => TABS.some((tab) => tab.value === value);
 
-const Section = ({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) => (
+const Section = ({ label, children }: { label: string; children: React.ReactNode }) => (
   <section className="space-y-2.5">
     <h3 className={EYEBROW}>{label}</h3>
     {children}
   </section>
 );
 
-function OverviewTab({
-  enrichment,
-  node,
-  session,
-}: {
-  enrichment: StudyLessonEnrichment | null;
-  node: StudyPlanNode;
-  session: StudySession | null;
-}) {
+function OverviewTab({ enrichment, node, session }: { enrichment: StudyLessonEnrichment | null; node: StudyPlanNode; session: StudySession | null }) {
   const objective = enrichment?.objective ?? node.objective;
   const concepts = splitConcepts(node);
   const steps = splitSentences(enrichment?.howText ?? node.howText);
@@ -129,10 +93,7 @@ function OverviewTab({
         <Section label="参考资料">
           <ul className="max-w-prose divide-y border-t">
             {resources.map((resource) => (
-              <li
-                className="py-2 text-muted-foreground text-sm leading-6"
-                key={resource}
-              >
+              <li className="py-2 text-muted-foreground text-sm leading-6" key={resource}>
                 {resource}
               </li>
             ))}
@@ -141,9 +102,7 @@ function OverviewTab({
       ) : null}
 
       {session?.status === "completed" ? (
-        <p className="text-muted-foreground text-xs">
-          本节已于 {formatLocalDateTime(session.scheduledFor)} 完成自检。
-        </p>
+        <p className="text-muted-foreground text-xs">本节已于 {formatLocalDateTime(session.scheduledFor)} 完成自检。</p>
       ) : null}
     </div>
   );
@@ -166,12 +125,8 @@ export function LessonPage({ goalId, planNodeId }: Props) {
 
   const nodes = detail.data?.plan?.nodes ?? [];
   const node = findLessonNode(nodes, planNodeId);
-  const session = detail.data
-    ? findLessonSession(detail.data.sessions, planNodeId)
-    : null;
-  const mastery: StudyMastery | undefined = detail.data?.mastery.find(
-    (item) => item.planNodeId === planNodeId
-  );
+  const session = detail.data ? findLessonSession(detail.data.sessions, planNodeId) : null;
+  const mastery: StudyMastery | undefined = detail.data?.mastery.find((item) => item.planNodeId === planNodeId);
 
   const changeTab = (value: string) => {
     if (!isLessonTab(value)) {
@@ -207,9 +162,7 @@ export function LessonPage({ goalId, planNodeId }: Props) {
         <PageHeader title="学习" />
         <div className="flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-2xl px-4 py-4">
-            <p className="text-muted-foreground text-sm">
-              找不到这一节（可能计划已重新生成）。
-            </p>
+            <p className="text-muted-foreground text-sm">找不到这一节（可能计划已重新生成）。</p>
           </div>
         </div>
       </div>
@@ -221,19 +174,13 @@ export function LessonPage({ goalId, planNodeId }: Props) {
   const canGenerate = !(enrichment && material);
   const objective = enrichment?.objective ?? node.objective;
   const concepts = splitConcepts(node).slice(0, 4);
-  const generate = () =>
-    enrich.mutate({ force: Boolean(enrichment), goalId, planNodeId });
+  const generate = () => enrich.mutate({ force: Boolean(enrichment), goalId, planNodeId });
 
   return (
     <div className="flex h-screen flex-col">
       <PageHeader
         actions={
-          <Button
-            disabled={enrich.isPending}
-            onClick={generate}
-            size="sm"
-            variant={canGenerate ? "default" : "ghost"}
-          >
+          <Button disabled={enrich.isPending} onClick={generate} size="sm" variant={canGenerate ? "default" : "ghost"}>
             {enrich.isPending ? (
               <>
                 <Spinner className="size-3.5" />
@@ -242,11 +189,7 @@ export function LessonPage({ goalId, planNodeId }: Props) {
             ) : (
               <>
                 <Sparkle className="size-3.5" />
-                {material
-                  ? "重新生成教材"
-                  : enrichment
-                    ? "生成教材内容"
-                    : "用 AI 细化"}
+                {material ? "重新生成教材" : enrichment ? "生成教材内容" : "用 AI 细化"}
               </>
             )}
           </Button>
@@ -258,26 +201,21 @@ export function LessonPage({ goalId, planNodeId }: Props) {
         <div className="mx-auto w-full max-w-2xl px-4 pb-24">
           <div className="space-y-2.5 border-b py-4">
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-              <span className={`${EYEBROW} text-primary`}>
-                {PAPER_LABELS[node.paper]}
-              </span>
+              <span className={`${EYEBROW} text-primary`}>{PAPER_LABELS[node.paper]}</span>
               <span className={DOT}>·</span>
               <span className={META}>{node.estimatedMinutes} 分钟</span>
               {session ? (
                 <>
                   <span className={DOT}>·</span>
                   <span className={META}>
-                    {SESSION_LABELS[session.status]} ·{" "}
-                    {formatLocalDateTime(session.scheduledFor)}
+                    {SESSION_LABELS[session.status]} · {formatLocalDateTime(session.scheduledFor)}
                   </span>
                 </>
               ) : null}
               {mastery ? (
                 <>
                   <span className={DOT}>·</span>
-                  <span className={META}>
-                    掌握度 {Math.round(mastery.score * 100)}%
-                  </span>
+                  <span className={META}>掌握度 {Math.round(mastery.score * 100)}%</span>
                 </>
               ) : null}
               {enrichment ? null : (
@@ -287,11 +225,7 @@ export function LessonPage({ goalId, planNodeId }: Props) {
                 </>
               )}
             </div>
-            {objective ? (
-              <p className={`${PROSE} border-primary border-l-2 pl-2.5`}>
-                {objective}
-              </p>
-            ) : null}
+            {objective ? <p className={`${PROSE} border-primary border-l-2 pl-2.5`}>{objective}</p> : null}
             {concepts.length > 0 ? (
               <div className="flex flex-wrap gap-1">
                 {concepts.map((concept) => (
@@ -309,12 +243,7 @@ export function LessonPage({ goalId, planNodeId }: Props) {
                 这一节排在 {formatLocalDateTime(session.scheduledFor)}
                 ，现在也可以提前学。
               </p>
-              <Button
-                disabled={start.isPending}
-                onClick={startSession}
-                size="sm"
-                variant="outline"
-              >
+              <Button disabled={start.isPending} onClick={startSession} size="sm" variant="outline">
                 {start.isPending ? (
                   <>
                     <Spinner className="size-3.5" />
@@ -330,17 +259,12 @@ export function LessonPage({ goalId, planNodeId }: Props) {
           {enrich.isError ? (
             <p className="mt-3 text-destructive text-xs">
               生成失败：
-              {enrich.error instanceof Error
-                ? enrich.error.message
-                : String(enrich.error)}
+              {enrich.error instanceof Error ? enrich.error.message : String(enrich.error)}
             </p>
           ) : null}
 
           <Tabs className="mt-4" onValueChange={changeTab} value={tab}>
-            <TabsList
-              className="sticky top-0 z-10 -mx-4 w-full justify-start gap-1 border-b bg-background px-4"
-              variant="line"
-            >
+            <TabsList className="sticky top-0 z-10 -mx-4 w-full justify-start gap-1 border-b bg-background px-4" variant="line">
               {TABS.map((item) => (
                 <TabsTrigger key={item.value} value={item.value}>
                   <item.icon className="size-3.5" />
@@ -349,11 +273,7 @@ export function LessonPage({ goalId, planNodeId }: Props) {
               ))}
             </TabsList>
             <TabsContent className="pt-5" value="overview">
-              <OverviewTab
-                enrichment={enrichment}
-                node={node}
-                session={session}
-              />
+              <OverviewTab enrichment={enrichment} node={node} session={session} />
             </TabsContent>
             <TabsContent className="pt-4" value="material">
               <MaterialTab
@@ -368,13 +288,7 @@ export function LessonPage({ goalId, planNodeId }: Props) {
               <AnchorsTab material={material} />
             </TabsContent>
             <TabsContent className="pt-4" value="checks">
-              <ChecksTab
-                isStarting={start.isPending}
-                mastery={mastery}
-                node={node}
-                onStart={startSession}
-                session={session}
-              />
+              <ChecksTab isStarting={start.isPending} mastery={mastery} node={node} onStart={startSession} session={session} />
             </TabsContent>
           </Tabs>
         </div>

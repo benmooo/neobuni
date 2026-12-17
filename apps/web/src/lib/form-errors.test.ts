@@ -1,30 +1,20 @@
+import { describe, expect, test } from "@effect/vitest";
 import { FieldApi, FormApi } from "@tanstack/react-form";
-import { describe, expect, test } from "vitest";
-import { z } from "zod";
 
 import { messagingTargetFormSchema } from "../features/settings/messaging-settings-model";
-import {
-  blurThenChangeValidation,
-  readValidationMessage,
-  validateCompositeForm,
-} from "./form-errors";
+import { blurThenChangeValidation, readValidationMessage, validateCompositeForm } from "./form-errors";
+import { emailSchema, Schema, toFormSchema } from "./schema";
 
 describe("messaging form validation feedback", () => {
   test("reads field issue maps returned by Standard Schema validation", () => {
-    expect(
-      readValidationMessage([
-        { "targets[0].alias": [{ message: "Invalid alias" }] },
-      ])
-    ).toBe("Invalid alias");
-    expect(
-      readValidationMessage([
-        { fields: { "targets[0].alias": [{ message: "Invalid alias" }] } },
-      ])
-    ).toBe("Invalid alias");
+    expect(readValidationMessage([{ "targets[0].alias": [{ message: "Invalid alias" }] }])).toBe("Invalid alias");
+    expect(readValidationMessage([{ fields: { "targets[0].alias": [{ message: "Invalid alias" }] } }])).toBe("Invalid alias");
   });
 
   test("shows nested alias errors and allows submission after correcting the alias", async () => {
-    const schema = z.object({ targets: z.array(messagingTargetFormSchema) });
+    const schema = Schema.Struct({
+      targets: Schema.mutable(Schema.Array(messagingTargetFormSchema)),
+    });
     let submissions = 0;
     const form = new FormApi({
       defaultValues: {
@@ -38,7 +28,7 @@ describe("messaging form validation feedback", () => {
             metadata: {},
           },
         ],
-      } as z.infer<typeof schema>,
+      } as (typeof schema)["Type"],
       validators: {
         onChange: ({ value }) => validateCompositeForm(schema, value),
         onSubmit: ({ value }) => validateCompositeForm(schema, value),
@@ -55,9 +45,7 @@ describe("messaging form validation feedback", () => {
       await form.handleSubmit();
       expect(submissions).toBe(0);
       expect(form.state.canSubmit).toBe(false);
-      expect(readValidationMessage(form.state.errors)).toContain(
-        "Alias must start"
-      );
+      expect(readValidationMessage(form.state.errors)).toContain("Alias must start");
 
       field.handleChange(
         form.state.values.targets.map((target) => ({
@@ -78,16 +66,16 @@ describe("messaging form validation feedback", () => {
 });
 
 describe("blurThenChangeValidation", () => {
-  const schema = z.object({
-    email: z.email("请输入有效的邮箱地址。"),
-    name: z.string().min(1, "请输入昵称。"),
+  const schema = Schema.Struct({
+    email: emailSchema("请输入有效的邮箱地址。"),
+    name: Schema.String.check(Schema.isMinLength(1, { message: "请输入昵称。" })),
   });
 
   const setupForm = () => {
     let submissions = 0;
     const form = new FormApi({
       defaultValues: { email: "", name: "" },
-      ...blurThenChangeValidation(schema),
+      ...blurThenChangeValidation(toFormSchema(schema)),
       onSubmit: () => {
         submissions += 1;
       },
@@ -125,17 +113,13 @@ describe("blurThenChangeValidation", () => {
 
     try {
       emailField.handleBlur();
-      expect(readValidationMessage(emailField.state.meta.errors)).toBe(
-        "请输入有效的邮箱地址。"
-      );
+      expect(readValidationMessage(emailField.state.meta.errors)).toBe("请输入有效的邮箱地址。");
 
       emailField.handleChange("buni@example.com");
       expect(readValidationMessage(emailField.state.meta.errors)).toBeNull();
 
       emailField.handleChange("still-not-an-email");
-      expect(readValidationMessage(emailField.state.meta.errors)).toBe(
-        "请输入有效的邮箱地址。"
-      );
+      expect(readValidationMessage(emailField.state.meta.errors)).toBe("请输入有效的邮箱地址。");
     } finally {
       cleanup();
     }
@@ -147,17 +131,13 @@ describe("blurThenChangeValidation", () => {
     try {
       await form.handleSubmit();
       expect(getSubmissions()).toBe(0);
-      expect(readValidationMessage(emailField.state.meta.errors)).toBe(
-        "请输入有效的邮箱地址。"
-      );
+      expect(readValidationMessage(emailField.state.meta.errors)).toBe("请输入有效的邮箱地址。");
 
       emailField.handleChange("buni@example.com");
       expect(readValidationMessage(emailField.state.meta.errors)).toBeNull();
 
       emailField.handleChange("still-not-an-email");
-      expect(readValidationMessage(emailField.state.meta.errors)).toBe(
-        "请输入有效的邮箱地址。"
-      );
+      expect(readValidationMessage(emailField.state.meta.errors)).toBe("请输入有效的邮箱地址。");
     } finally {
       cleanup();
     }

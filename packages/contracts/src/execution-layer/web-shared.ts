@@ -1,41 +1,29 @@
-import { z } from "zod";
-
-const webProviderSchema = z.literal("deepseek");
-
-const webSummaryLengthSchema = z.enum(["short", "medium", "long"]);
-
-const webSearchResultItemSchema = z.object({
-  rank: z.number().int().positive(),
-  title: z.string().trim().min(1),
-  url: z.url(),
-  snippet: z.string().trim().min(1).nullable(),
-  sourceName: z.string().trim().min(1).nullable(),
-  publishedAt: z.string().datetime().nullable(),
+import * as k from "./schema-kit";
+export const webProviderSchema = k.one("deepseek");
+export const webSummaryLengthSchema = k.csv("short,medium,long");
+export const webSearchResultItemSchema = k.struct({
+  rank: k.int(1),
+  title: k.t(),
+  url: k.url,
+  snippet: k.nul(k.t()),
+  sourceName: k.nul(k.t()),
+  publishedAt: k.nul(k.iso),
 });
-
-const webPageDocumentSchema = z.object({
-  url: z.url(),
-  finalUrl: z.url(),
-  title: z.string().trim().min(1).nullable(),
-  siteName: z.string().trim().min(1).nullable(),
-  byline: z.string().trim().min(1).nullable(),
-  publishedAt: z.string().datetime().nullable(),
-  language: z.string().trim().min(1).nullable(),
-  excerpt: z.string().trim().min(1).nullable(),
-  markdown: z.string(),
-  plainText: z.string(),
-  statusCode: z.number().int().positive().nullable(),
-  extractionMethod: z.enum(["reader", "rendered", "provider"]),
-  warnings: z.array(z.string()),
-  fetchedAt: z.string().datetime(),
+export const webPageDocumentSchema = k.struct({
+  url: k.url,
+  finalUrl: k.url,
+  title: k.nul(k.t()),
+  siteName: k.nul(k.t()),
+  byline: k.nul(k.t()),
+  publishedAt: k.nul(k.iso),
+  language: k.nul(k.t()),
+  excerpt: k.nul(k.t()),
+  markdown: k.str,
+  plainText: k.str,
+  statusCode: k.nul(k.int(1)),
+  extractionMethod: k.csv("reader,rendered,provider"),
+  warnings: k.list(k.str),
+  fetchedAt: k.iso,
 });
-
-export {
-  webPageDocumentSchema,
-  webProviderSchema,
-  webSearchResultItemSchema,
-  webSummaryLengthSchema,
-};
-
-export type WebPageDocument = z.infer<typeof webPageDocumentSchema>;
-export type WebSearchResultItem = z.infer<typeof webSearchResultItemSchema>;
+export type WebPageDocument = k.Infer<typeof webPageDocumentSchema>;
+export type WebSearchResultItem = k.Infer<typeof webSearchResultItemSchema>;

@@ -45,8 +45,7 @@ interface MemoryConflictDetection {
   duplicateMemory: ComparableMemory | null;
 }
 
-const normalizeText = (value: string) =>
-  value.trim().toLowerCase().replace(/\s+/g, " ");
+const normalizeText = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
 
 const uniqueKeywords = (values: string[]) => {
   const seen = new Set<string>();
@@ -60,39 +59,16 @@ const uniqueKeywords = (values: string[]) => {
   });
 };
 
-const deriveMemoryClass = (
-  type: MemoryType,
-  provided?: MemoryClass
-): MemoryClass =>
-  provided ??
-  (type === "task"
-    ? "task"
-    : type === "fact" || type === "preference"
-      ? "semantic"
-      : "episodic");
+const deriveMemoryClass = (type: MemoryType, provided?: MemoryClass): MemoryClass =>
+  provided ?? (type === "task" ? "task" : type === "fact" || type === "preference" ? "semantic" : "episodic");
 
 const deriveImportance = (type: MemoryType, provided?: number) =>
-  provided ??
-  (type === "task"
-    ? 0.72
-    : type === "preference"
-      ? 0.68
-      : type === "fact"
-        ? 0.66
-        : 0.55);
+  provided ?? (type === "task" ? 0.72 : type === "preference" ? 0.68 : type === "fact" ? 0.66 : 0.55);
 
-const normalizeMemoryKeywords = (
-  content: string,
-  providedKeywords: string[] | undefined
-) =>
-  uniqueKeywords([
-    ...(providedKeywords ?? []),
-    ...extractMemoryKeywords(content),
-  ]).slice(0, 8);
+const normalizeMemoryKeywords = (content: string, providedKeywords: string[] | undefined) =>
+  uniqueKeywords([...(providedKeywords ?? []), ...extractMemoryKeywords(content)]).slice(0, 8);
 
-const resolveChatMemoryDraft = (
-  input: ChatMemoryDraftInput
-): ResolvedChatMemoryDraft => ({
+const resolveChatMemoryDraft = (input: ChatMemoryDraftInput): ResolvedChatMemoryDraft => ({
   content: input.content.trim(),
   type: input.type,
   keywords: normalizeMemoryKeywords(input.content, input.keywords),
@@ -108,20 +84,13 @@ const computeKeywordOverlap = (left: string[], right: string[]) => {
   }
 
   const rightSet = new Set(right.map((value) => value.toLowerCase()));
-  const sharedCount = left.filter((value) =>
-    rightSet.has(value.toLowerCase())
-  ).length;
+  const sharedCount = left.filter((value) => rightSet.has(value.toLowerCase())).length;
 
   return sharedCount / Math.max(left.length, right.length);
 };
 
-const isExactDuplicate = (
-  draft: ResolvedChatMemoryDraft,
-  existing: ComparableMemory
-) =>
-  draft.type === existing.type &&
-  normalizeText(draft.content) === normalizeText(existing.content) &&
-  draft.unresolved === existing.unresolved;
+const isExactDuplicate = (draft: ResolvedChatMemoryDraft, existing: ComparableMemory) =>
+  draft.type === existing.type && normalizeText(draft.content) === normalizeText(existing.content) && draft.unresolved === existing.unresolved;
 
 const detectMemoryConflict = (input: {
   draft: ResolvedChatMemoryDraft;
@@ -129,15 +98,9 @@ const detectMemoryConflict = (input: {
   excludeMemoryIds?: string[];
 }): MemoryConflictDetection => {
   const excludedIds = new Set(input.excludeMemoryIds ?? []);
-  const candidates = input.existingMemories.filter(
-    (memory) =>
-      memory.status === "active" &&
-      memory.type === input.draft.type &&
-      !excludedIds.has(memory.id)
-  );
+  const candidates = input.existingMemories.filter((memory) => memory.status === "active" && memory.type === input.draft.type && !excludedIds.has(memory.id));
 
-  const duplicateMemory =
-    candidates.find((memory) => isExactDuplicate(input.draft, memory)) ?? null;
+  const duplicateMemory = candidates.find((memory) => isExactDuplicate(input.draft, memory)) ?? null;
 
   if (duplicateMemory) {
     return {
@@ -146,48 +109,37 @@ const detectMemoryConflict = (input: {
     };
   }
 
-  const scoredConflicts = candidates.reduce<MemoryConflictCandidate[]>(
-    (items, memory) => {
-      const overlap = computeKeywordOverlap(
-        input.draft.keywords,
-        normalizeMemoryKeywords(memory.content, memory.keywords)
-      );
+  const scoredConflicts = candidates.reduce<MemoryConflictCandidate[]>((items, memory) => {
+    const overlap = computeKeywordOverlap(input.draft.keywords, normalizeMemoryKeywords(memory.content, memory.keywords));
 
-      if (input.draft.type === "task") {
-        const score = overlap * 0.8 + (memory.unresolved ? 0.2 : 0);
+    if (input.draft.type === "task") {
+      const score = overlap * 0.8 + (memory.unresolved ? 0.2 : 0);
 
-        if (score >= 0.45 && memory.unresolved) {
-          items.push({
-            memoryId: memory.id,
-            kind: "task_overlap",
-            score,
-            reason:
-              "This new task overlaps with an existing open task and may represent the same commitment.",
-          });
-        }
-
-        return items;
-      }
-
-      if (
-        (input.draft.type === "fact" || input.draft.type === "preference") &&
-        overlap >= 0.55
-      ) {
+      if (score >= 0.45 && memory.unresolved) {
         items.push({
           memoryId: memory.id,
-          kind: "semantic_overlap",
-          score: overlap,
-          reason: `A similar active ${input.draft.type} memory already exists and may need replacement or merge.`,
+          kind: "task_overlap",
+          score,
+          reason: "This new task overlaps with an existing open task and may represent the same commitment.",
         });
       }
 
       return items;
-    },
-    []
-  );
+    }
 
-  const conflict =
-    scoredConflicts.sort((left, right) => right.score - left.score)[0] ?? null;
+    if ((input.draft.type === "fact" || input.draft.type === "preference") && overlap >= 0.55) {
+      items.push({
+        memoryId: memory.id,
+        kind: "semantic_overlap",
+        score: overlap,
+        reason: `A similar active ${input.draft.type} memory already exists and may need replacement or merge.`,
+      });
+    }
+
+    return items;
+  }, []);
+
+  const conflict = scoredConflicts.sort((left, right) => right.score - left.score)[0] ?? null;
 
   return {
     duplicateMemory: null,
@@ -195,12 +147,5 @@ const detectMemoryConflict = (input: {
   };
 };
 
-export type {
-  ChatMemoryDraftInput,
-  ComparableMemory,
-  MemoryConflictCandidate,
-  MemoryConflictDetection,
-  MemoryConflictKind,
-  ResolvedChatMemoryDraft,
-};
+export type { ChatMemoryDraftInput, ComparableMemory, MemoryConflictCandidate, MemoryConflictDetection, MemoryConflictKind, ResolvedChatMemoryDraft };
 export { deriveMemoryClass, detectMemoryConflict, resolveChatMemoryDraft };

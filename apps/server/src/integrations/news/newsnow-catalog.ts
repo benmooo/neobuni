@@ -539,11 +539,7 @@ const newsSourceAliases = {
   solidot: [],
   hackernews: ["hacker news", "hn"],
   producthunt: ["product hunt"],
-  "github-trending-today": [
-    "github trending",
-    "github trending today",
-    "github 热门",
-  ],
+  "github-trending-today": ["github trending", "github trending today", "github 热门"],
   sspai: ["少数派"],
   juejin: ["掘金", "稀土掘金"],
   baidu: ["百度", "百度热搜"],
@@ -558,14 +554,7 @@ const newsSourceAliases = {
   tieba: ["贴吧", "百度贴吧"],
   toutiao: ["头条", "今日头条"],
   thepaper: ["the paper", "澎湃", "澎湃新闻"],
-  "bilibili-hot-search": [
-    "bilibili",
-    "bilibili hot",
-    "bilibili hot search",
-    "哔哩哔哩",
-    "b站",
-    "b站热搜",
-  ],
+  "bilibili-hot-search": ["bilibili", "bilibili hot", "bilibili hot search", "哔哩哔哩", "b站", "b站热搜"],
   freebuf: ["freebuf", "freebuf 网络安全"],
   "qqvideo-tv-hotsearch": ["腾讯视频", "腾讯视频 热搜"],
   douban: ["豆瓣", "豆瓣电影"],
@@ -580,22 +569,9 @@ const newsSourceAliases = {
   "cls-hot": ["财联社 热门", "财联社热门"],
   "cls-telegraph": ["财联社 电报", "财联社电报"],
   "mktnews-flash": ["mktnews", "mktnews 快讯"],
-  "wallstreetcn-quick": [
-    "华尔街见闻 快讯",
-    "华尔街见闻快讯",
-    "wallstreetcn quick",
-  ],
-  "wallstreetcn-news": [
-    "华尔街见闻 最新",
-    "华尔街见闻最新",
-    "wallstreetcn news",
-  ],
-  "wallstreetcn-hot": [
-    "wallstreetcn hot",
-    "wall street cn hot",
-    "华尔街见闻 最热",
-    "华尔街见闻最热",
-  ],
+  "wallstreetcn-quick": ["华尔街见闻 快讯", "华尔街见闻快讯", "wallstreetcn quick"],
+  "wallstreetcn-news": ["华尔街见闻 最新", "华尔街见闻最新", "wallstreetcn news"],
+  "wallstreetcn-hot": ["wallstreetcn hot", "wall street cn hot", "华尔街见闻 最热", "华尔街见闻最热"],
   "xueqiu-hotstock": ["雪球", "雪球 热门股票"],
   gelonghui: ["格隆汇"],
   "fastbull-express": ["法布财经 快讯", "法布财经快讯", "fastbull express"],
@@ -607,38 +583,20 @@ const newsnowBriefs = [
   {
     briefId: "ai",
     label: "AI Brief",
-    description:
-      "AI-adjacent product, developer, and startup signals aggregated from curated tech feeds.",
+    description: "AI-adjacent product, developer, and startup signals aggregated from curated tech feeds.",
     sourceIds: ["hackernews", "github-trending-today", "producthunt", "juejin"],
   },
   {
     briefId: "tech",
     label: "Tech Brief",
-    description:
-      "A broader technology mix spanning global developer feeds and Chinese startup coverage.",
-    sourceIds: [
-      "hackernews",
-      "github-trending-today",
-      "producthunt",
-      "36kr-quick",
-      "ithome",
-      "juejin",
-      "sspai",
-    ],
+    description: "A broader technology mix spanning global developer feeds and Chinese startup coverage.",
+    sourceIds: ["hackernews", "github-trending-today", "producthunt", "36kr-quick", "ithome", "juejin", "sspai"],
   },
   {
     briefId: "china",
     label: "China Brief",
-    description:
-      "Chinese community and internet trends, including discussion boards and hot-topic feeds.",
-    sourceIds: [
-      "v2ex-share",
-      "zhihu",
-      "weibo",
-      "bilibili-hot-search",
-      "sspai",
-      "thepaper",
-    ],
+    description: "Chinese community and internet trends, including discussion boards and hot-topic feeds.",
+    sourceIds: ["v2ex-share", "zhihu", "weibo", "bilibili-hot-search", "sspai", "thepaper"],
   },
 ] satisfies NewsBrief[];
 
@@ -673,15 +631,11 @@ const normalizeLookupText = (value: string) =>
     .toLowerCase()
     .replace(/[\s._/-]+/g, "");
 
-const takeLimit = <T>(items: T[], limit?: number) =>
-  limit === undefined ? items : items.slice(0, limit);
+const takeLimit = <T>(items: T[], limit?: number) => (limit === undefined ? items : items.slice(0, limit));
 
-const getNewsSourceDisplayName = (source: NewsSource) =>
-  source.subtitle ? `${source.label} ${source.subtitle}` : source.label;
+const getNewsSourceDisplayName = (source: NewsSource) => (source.subtitle ? `${source.label} ${source.subtitle}` : source.label);
 
-const filterNewsSources = (
-  input?: Omit<SearchNewsSourcesInput, "query" | "limit">
-) =>
+const filterNewsSources = (input?: Omit<SearchNewsSourcesInput, "query" | "limit">) =>
   newsnowSources.filter((source) => {
     if (input?.enabledOnly !== false && source.enabled !== true) {
       return false;
@@ -726,10 +680,7 @@ const buildLookupEntries = (source: NewsSource): NewsSourceLookupEntry[] => [
   })),
 ];
 
-const scoreLookupEntry = (input: {
-  query: string;
-  entry: NewsSourceLookupEntry;
-}) => {
+const scoreLookupEntry = (input: { query: string; entry: NewsSourceLookupEntry }) => {
   if (!input.query) {
     return null;
   }
@@ -751,10 +702,7 @@ const scoreLookupEntry = (input: {
   };
 };
 
-const compareCandidates = (
-  left: ScoredNewsSourceCandidate,
-  right: ScoredNewsSourceCandidate
-) =>
+const compareCandidates = (left: ScoredNewsSourceCandidate, right: ScoredNewsSourceCandidate) =>
   right.score - left.score ||
   Number(right.exact) - Number(left.exact) ||
   left.source.label.localeCompare(right.source.label) ||
@@ -767,9 +715,7 @@ const removeCandidateScore = (candidate: ScoredNewsSourceCandidate) => ({
   exact: candidate.exact,
 });
 
-const collectNewsSourceMatches = (
-  input: Omit<SearchNewsSourcesInput, "limit">
-) => {
+const collectNewsSourceMatches = (input: Omit<SearchNewsSourcesInput, "limit">) => {
   const normalizedQuery = normalizeLookupText(input.query ?? "");
 
   if (!normalizedQuery) {
@@ -778,9 +724,7 @@ const collectNewsSourceMatches = (
 
   return filterNewsSources(input)
     .flatMap((source) => {
-      const bestMatch = buildLookupEntries(
-        source
-      ).reduce<ScoredNewsSourceCandidate | null>((currentBest, entry) => {
+      const bestMatch = buildLookupEntries(source).reduce<ScoredNewsSourceCandidate | null>((currentBest, entry) => {
         const score = scoreLookupEntry({
           query: normalizedQuery,
           entry,
@@ -811,14 +755,11 @@ const collectNewsSourceMatches = (
     .map(removeCandidateScore);
 };
 
-const getNewsSourceById = (sourceId: NewsSourceId) =>
-  newsnowSources.find((source) => source.sourceId === sourceId) ?? null;
+const getNewsSourceById = (sourceId: NewsSourceId) => newsnowSources.find((source) => source.sourceId === sourceId) ?? null;
 
-const getNewsBriefById = (briefId: NewsBriefId) =>
-  newsnowBriefs.find((brief) => brief.briefId === briefId) ?? null;
+const getNewsBriefById = (briefId: NewsBriefId) => newsnowBriefs.find((brief) => brief.briefId === briefId) ?? null;
 
-const listAllNewsSources = () =>
-  newsnowSources.filter((source) => source.enabled === true);
+const listAllNewsSources = () => newsnowSources.filter((source) => source.enabled === true);
 
 const searchNewsSources = (input?: SearchNewsSourcesInput) => {
   if (!input?.query) {
@@ -831,10 +772,7 @@ const searchNewsSources = (input?: SearchNewsSourcesInput) => {
   );
 };
 
-const resolveNewsSourceQuery = (input: {
-  query: string;
-  limit?: number;
-}): ResolveNewsSourceOutput => {
+const resolveNewsSourceQuery = (input: { query: string; limit?: number }): ResolveNewsSourceOutput => {
   const query = input.query.trim();
   const allItems = collectNewsSourceMatches({
     query,
@@ -842,18 +780,12 @@ const resolveNewsSourceQuery = (input: {
   const items = takeLimit(allItems, input.limit);
   const exactMatchCount = allItems.filter((item) => item.exact).length;
   const topCandidate = allItems[0] ?? null;
-  const status =
-    allItems.length === 0
-      ? "not_found"
-      : exactMatchCount === 1 || allItems.length === 1
-        ? "resolved"
-        : "ambiguous";
+  const status = allItems.length === 0 ? "not_found" : exactMatchCount === 1 || allItems.length === 1 ? "resolved" : "ambiguous";
 
   return {
     query,
     status,
-    resolvedSourceId:
-      status === "resolved" ? (topCandidate?.source.sourceId ?? null) : null,
+    resolvedSourceId: status === "resolved" ? (topCandidate?.source.sourceId ?? null) : null,
     resolution: status === "resolved" ? topCandidate : null,
     count: allItems.length,
     items,

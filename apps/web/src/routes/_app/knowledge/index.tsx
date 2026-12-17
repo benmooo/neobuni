@@ -12,47 +12,18 @@ import {
 } from "@neobuni/ui/components/alert-dialog";
 import { Badge } from "@neobuni/ui/components/badge";
 import { Button } from "@neobuni/ui/components/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@neobuni/ui/components/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@neobuni/ui/components/dialog";
+import { Card, CardContent, CardHeader, CardTitle } from "@neobuni/ui/components/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@neobuni/ui/components/dialog";
 import { Input } from "@neobuni/ui/components/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@neobuni/ui/components/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@neobuni/ui/components/select";
 import { Spinner } from "@neobuni/ui/components/spinner";
 import { Textarea } from "@neobuni/ui/components/textarea";
-import {
-  BookOpen,
-  FileText,
-  LinkSimple,
-  Plus,
-  Trash,
-} from "@phosphor-icons/react";
+import { BookOpen, FileText, LinkSimple, Plus, Trash } from "@phosphor-icons/react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
 import { PageHeader } from "@/components/PageHeader";
-import {
-  useCreateKnowledgeDocument,
-  useDeleteKnowledgeDocument,
-  useKnowledgeDocumentDetail,
-  useKnowledgeDocuments,
-} from "@/hooks/use-knowledge";
+import { useCreateKnowledgeDocument, useDeleteKnowledgeDocument, useKnowledgeDocumentDetail, useKnowledgeDocuments } from "@/hooks/use-knowledge";
 
 export const Route = createFileRoute("/_app/knowledge/")({
   component: KnowledgePage,
@@ -79,8 +50,7 @@ function KnowledgePage() {
   const [importOpen, setImportOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [draft, setDraft] =
-    useState<KnowledgeDocumentCreateInput>(initialDraft);
+  const [draft, setDraft] = useState<KnowledgeDocumentCreateInput>(initialDraft);
 
   const documentsQuery = useKnowledgeDocuments();
   const detailQuery = useKnowledgeDocumentDetail(detailId);
@@ -103,10 +73,7 @@ function KnowledgePage() {
       ...draft,
       title: draft.title.trim(),
       content: draft.content.trim(),
-      sourceUri:
-        draft.sourceUri && draft.sourceUri.trim().length > 0
-          ? draft.sourceUri.trim()
-          : null,
+      sourceUri: draft.sourceUri && draft.sourceUri.trim().length > 0 ? draft.sourceUri.trim() : null,
       scope: "profile",
     });
 
@@ -126,21 +93,13 @@ function KnowledgePage() {
     setDeleteId(null);
   };
 
-  const isImportDisabled =
-    createMutation.isPending ||
-    draft.title.trim().length === 0 ||
-    draft.content.trim().length === 0;
+  const isImportDisabled = createMutation.isPending || draft.title.trim().length === 0 || draft.content.trim().length === 0;
 
   return (
     <div className="flex h-screen flex-col">
       <PageHeader
         actions={
-          <Button
-            className="rounded-xl text-muted-foreground"
-            onClick={() => setImportOpen(true)}
-            size="icon"
-            variant="ghost"
-          >
+          <Button className="rounded-xl text-muted-foreground" onClick={() => setImportOpen(true)} size="icon" variant="ghost">
             <Plus size={20} weight="regular" />
           </Button>
         }
@@ -152,9 +111,7 @@ function KnowledgePage() {
           <Alert className="mt-4" variant="destructive">
             <AlertDescription>
               导入失败：
-              {createMutation.error instanceof Error
-                ? createMutation.error.message
-                : "请稍后重试。"}
+              {createMutation.error instanceof Error ? createMutation.error.message : "请稍后重试。"}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -171,17 +128,10 @@ function KnowledgePage() {
           </div>
         ) : documents.length === 0 ? (
           <div className="flex h-52 flex-col items-center justify-center gap-3 text-center">
-            <BookOpen
-              className="text-muted-foreground/50"
-              size={32}
-              weight="duotone"
-            />
+            <BookOpen className="text-muted-foreground/50" size={32} weight="duotone" />
             <div className="space-y-1">
               <p className="text-foreground text-sm">还没有知识文档</p>
-              <p className="text-muted-foreground text-sm">
-                先导入一段文档、笔记或外部资料，系统会自动切 chunk，并在
-                provider 可用时补 embedding 与 fact。
-              </p>
+              <p className="text-muted-foreground text-sm">先导入一段文档、笔记或外部资料，系统会自动切 chunk，并在 provider 可用时补 embedding 与 fact。</p>
             </div>
           </div>
         ) : (
@@ -191,31 +141,18 @@ function KnowledgePage() {
                 <CardHeader className="pb-2">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 space-y-2">
-                      <CardTitle className="truncate text-base">
-                        {document.title}
-                      </CardTitle>
+                      <CardTitle className="truncate text-base">{document.title}</CardTitle>
                       <div className="flex flex-wrap gap-2">
                         <Badge variant="outline">{document.sourceType}</Badge>
                         <Badge variant="outline">{document.scope}</Badge>
                         <Badge variant="outline">{document.trustLevel}</Badge>
-                        <Badge variant="outline">
-                          {document.chunkCount} chunks
-                        </Badge>
-                        <Badge variant="outline">
-                          {document.factCount} facts
-                        </Badge>
-                        {document.profileId === null ? (
-                          <Badge variant="outline">read-only</Badge>
-                        ) : null}
+                        <Badge variant="outline">{document.chunkCount} chunks</Badge>
+                        <Badge variant="outline">{document.factCount} facts</Badge>
+                        {document.profileId === null ? <Badge variant="outline">read-only</Badge> : null}
                       </div>
                     </div>
                     {document.profileId === null ? null : (
-                      <Button
-                        className="rounded-xl text-muted-foreground"
-                        onClick={() => setDeleteId(document.id)}
-                        size="icon"
-                        variant="ghost"
-                      >
+                      <Button className="rounded-xl text-muted-foreground" onClick={() => setDeleteId(document.id)} size="icon" variant="ghost">
                         <Trash size={18} />
                       </Button>
                     )}
@@ -224,18 +161,10 @@ function KnowledgePage() {
                 <CardContent className="space-y-3">
                   <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
                     <span>updated {formatDate(document.updatedAt)}</span>
-                    {document.sourceUri ? (
-                      <span className="truncate">
-                        source {document.sourceUri}
-                      </span>
-                    ) : null}
+                    {document.sourceUri ? <span className="truncate">source {document.sourceUri}</span> : null}
                   </div>
                   <div className="flex gap-2">
-                    <Button
-                      className="rounded-2xl"
-                      onClick={() => setDetailId(document.id)}
-                      variant="outline"
-                    >
+                    <Button className="rounded-2xl" onClick={() => setDetailId(document.id)} variant="outline">
                       查看详情
                     </Button>
                   </div>
@@ -246,18 +175,12 @@ function KnowledgePage() {
         )}
       </div>
 
-      <Dialog
-        onOpenChange={(open) =>
-          !createMutation.isPending && setImportOpen(open)
-        }
-        open={importOpen}
-      >
+      <Dialog onOpenChange={(open) => !createMutation.isPending && setImportOpen(open)} open={importOpen}>
         <DialogContent className="max-w-[calc(100%-1.5rem)] sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>导入知识文档</DialogTitle>
             <DialogDescription>
-              导入后会写入 `knowledge_documents / chunks / facts`。embedding 或
-              fact extraction provider 没配好时，也会先以纯文本文档导入。
+              导入后会写入 `knowledge_documents / chunks / facts`。embedding 或 fact extraction provider 没配好时，也会先以纯文本文档导入。
             </DialogDescription>
           </DialogHeader>
 
@@ -336,11 +259,7 @@ function KnowledgePage() {
           </div>
 
           <DialogFooter>
-            <Button
-              disabled={createMutation.isPending}
-              onClick={() => setImportOpen(false)}
-              variant="outline"
-            >
+            <Button disabled={createMutation.isPending} onClick={() => setImportOpen(false)} variant="outline">
               取消
             </Button>
             <Button disabled={isImportDisabled} onClick={handleImport}>
@@ -350,18 +269,11 @@ function KnowledgePage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog
-        onOpenChange={(open) => !open && setDetailId(null)}
-        open={detailId !== null}
-      >
+      <Dialog onOpenChange={(open) => !open && setDetailId(null)} open={detailId !== null}>
         <DialogContent className="max-w-[calc(100%-1.5rem)] sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>
-              {detailQuery.data?.title ?? "知识文档详情"}
-            </DialogTitle>
-            <DialogDescription>
-              查看 chunk 与 fact extraction 结果。
-            </DialogDescription>
+            <DialogTitle>{detailQuery.data?.title ?? "知识文档详情"}</DialogTitle>
+            <DialogDescription>查看 chunk 与 fact extraction 结果。</DialogDescription>
           </DialogHeader>
 
           {detailQuery.isLoading ? (
@@ -374,21 +286,15 @@ function KnowledgePage() {
                 <Badge variant="outline">{detailQuery.data.sourceType}</Badge>
                 <Badge variant="outline">{detailQuery.data.scope}</Badge>
                 <Badge variant="outline">{detailQuery.data.trustLevel}</Badge>
-                <Badge variant="outline">
-                  {detailQuery.data.chunkCount} chunks
-                </Badge>
-                <Badge variant="outline">
-                  {detailQuery.data.factCount} facts
-                </Badge>
+                <Badge variant="outline">{detailQuery.data.chunkCount} chunks</Badge>
+                <Badge variant="outline">{detailQuery.data.factCount} facts</Badge>
               </div>
 
               {detailQuery.data.sourceUri ? (
                 <Alert>
                   <AlertDescription className="flex items-center gap-2 text-sm">
                     <LinkSimple size={14} />
-                    <span className="break-all">
-                      {detailQuery.data.sourceUri}
-                    </span>
+                    <span className="break-all">{detailQuery.data.sourceUri}</span>
                   </AlertDescription>
                 </Alert>
               ) : null}
@@ -399,9 +305,7 @@ function KnowledgePage() {
                   <h3 className="font-semibold text-sm">Facts</h3>
                 </div>
                 {detailQuery.data.facts.length === 0 ? (
-                  <p className="text-muted-foreground text-sm">
-                    暂无 fact extraction 结果。
-                  </p>
+                  <p className="text-muted-foreground text-sm">暂无 fact extraction 结果。</p>
                 ) : (
                   <div className="flex flex-col gap-2">
                     {detailQuery.data.facts.map((fact) => (
@@ -410,9 +314,7 @@ function KnowledgePage() {
                           <div>
                             {fact.subject} {fact.predicate} {fact.object}
                           </div>
-                          <div className="mt-1 text-muted-foreground text-xs">
-                            confidence {(fact.confidence * 100).toFixed(0)}%
-                          </div>
+                          <div className="mt-1 text-muted-foreground text-xs">confidence {(fact.confidence * 100).toFixed(0)}%</div>
                         </CardContent>
                       </Card>
                     ))}
@@ -431,18 +333,14 @@ function KnowledgePage() {
                       <CardContent>
                         <div className="mb-2 flex flex-wrap gap-2 text-muted-foreground text-xs">
                           <Badge variant="outline">#{chunk.chunkIndex}</Badge>
-                          <Badge variant="outline">
-                            {chunk.tokenCount} tokens
-                          </Badge>
+                          <Badge variant="outline">{chunk.tokenCount} tokens</Badge>
                           {chunk.keywords.map((keyword) => (
                             <Badge key={keyword} variant="outline">
                               {keyword}
                             </Badge>
                           ))}
                         </div>
-                        <p className="whitespace-pre-wrap text-foreground text-sm">
-                          {chunk.content}
-                        </p>
+                        <p className="whitespace-pre-wrap text-foreground text-sm">{chunk.content}</p>
                       </CardContent>
                     </Card>
                   ))}
@@ -451,36 +349,21 @@ function KnowledgePage() {
             </div>
           ) : (
             <Alert variant="destructive">
-              <AlertDescription>
-                {detailQuery.error instanceof Error
-                  ? detailQuery.error.message
-                  : "加载详情失败。"}
-              </AlertDescription>
+              <AlertDescription>{detailQuery.error instanceof Error ? detailQuery.error.message : "加载详情失败。"}</AlertDescription>
             </Alert>
           )}
         </DialogContent>
       </Dialog>
 
-      <AlertDialog
-        onOpenChange={(open) => !open && setDeleteId(null)}
-        open={deleteId !== null}
-      >
+      <AlertDialog onOpenChange={(open) => !open && setDeleteId(null)} open={deleteId !== null}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>删除知识文档</AlertDialogTitle>
-            <AlertDialogDescription>
-              删除后会一并移除对应 chunk、fact、vector 索引和 FTS 索引。
-            </AlertDialogDescription>
+            <AlertDialogDescription>删除后会一并移除对应 chunk、fact、vector 索引和 FTS 索引。</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleteMutation.isPending}>
-              取消
-            </AlertDialogCancel>
-            <AlertDialogAction
-              disabled={deleteMutation.isPending}
-              onClick={handleDelete}
-              variant="destructive"
-            >
+            <AlertDialogCancel disabled={deleteMutation.isPending}>取消</AlertDialogCancel>
+            <AlertDialogAction disabled={deleteMutation.isPending} onClick={handleDelete} variant="destructive">
               {deleteMutation.isPending ? "删除中…" : "删除"}
             </AlertDialogAction>
           </AlertDialogFooter>

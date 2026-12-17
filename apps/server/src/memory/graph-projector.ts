@@ -1,24 +1,6 @@
-import {
-  buildGraphProjectionTerms,
-  inferPrimaryNodeKind,
-  inferPrimaryRelationType,
-} from "@neobuni/core";
-import {
-  createMemoryGraphSource as createMemoryGraphSourceFx,
-  runRepo,
-  upsertMemoryGraphEdge as upsertMemoryGraphEdgeFx,
-  upsertMemoryGraphNode as upsertMemoryGraphNodeFx,
-} from "@neobuni/db";
-
-const createMemoryGraphSource = (
-  ...args: Parameters<typeof createMemoryGraphSourceFx>
-) => runRepo(createMemoryGraphSourceFx(...args));
-const upsertMemoryGraphEdge = (
-  ...args: Parameters<typeof upsertMemoryGraphEdgeFx>
-) => runRepo(upsertMemoryGraphEdgeFx(...args));
-const upsertMemoryGraphNode = (
-  ...args: Parameters<typeof upsertMemoryGraphNodeFx>
-) => runRepo(upsertMemoryGraphNodeFx(...args));
+import { buildGraphProjectionTerms, inferPrimaryNodeKind, inferPrimaryRelationType } from "@neobuni/core";
+import { createMemoryGraphSource, upsertMemoryGraphEdge, upsertMemoryGraphNode } from "@neobuni/db";
+import { Effect } from "effect";
 
 interface ProjectableMemory {
   content: string;
@@ -30,11 +12,23 @@ interface ProjectableMemory {
   unresolved?: boolean;
 }
 
-const projectMemoryToGraph = async (
-  profileId: string,
-  memory: ProjectableMemory
-) => {
-  const primaryNode = await upsertMemoryGraphNode(profileId, {
+const addSource = (profileId: string, memory: ProjectableMemory, target: { targetKind: "node" | "edge"; targetId: string }, confidence: number) =>
+  createMemoryGraphSource(profileId, { ...target, sourceType: "memory", sourceId: memory.id, evidenceText: memory.content, confidence });
+
+const addEdge = (profileId: string, memory: ProjectableMemory, input: { fromNodeId: string; relationType: string; toNodeId: string; weight: number }) =>
+  Effect.gen(function* () {
+    const edge = yield* upsertMemoryGraphEdge(profileId, {
+      ...input,
+      sourceType: "memory",
+      sourceId: memory.id,
+      validFromTs: memory.sourceStartTs ?? null,
+      validToTs: memory.sourceEndTs ?? null,
+    });
+    yield* addSource(profileId, memory, { targetKind: "edge", targetId: edge.id }, input.relationType === "related_to" ? 0.6 : 0.74);
+  });
+
+const projectMemoryToGraph = Effect.fnUntraced(function* (profileId: string, memory: ProjectableMemory) {
+  const primaryNode = yield* upsertMemoryGraphNode(profileId, {
     kind: inferPrimaryNodeKind(memory.type),
     canonicalName: `${memory.type}:${memory.id}`,
     summary: memory.content,
@@ -47,124 +41,40 @@ const projectMemoryToGraph = async (
       sourceEndTs: memory.sourceEndTs ?? null,
     },
   });
-
-  await createMemoryGraphSource(profileId, {
-    targetKind: "node",
-    targetId: primaryNode.id,
-    sourceType: "memory",
-    sourceId: memory.id,
-    evidenceText: memory.content,
-    confidence: 0.92,
-  });
-
-  const topicTerms = buildGraphProjectionTerms(memory);
-  const topicNodes = await Promise.all(
-    topicTerms.map(async (term) => {
-      const topicNode = await upsertMemoryGraphNode(profileId, {
+  yield* addSource(profileId, memory, { targetKind: "node", targetId: primaryNode.id }, 0.92);
+  const topicNodes = yield* Effect.forEach(buildGraphProjectionTerms(memory), (term) =>
+    Effect.gen(function* () {
+      const topic = yield* upsertMemoryGraphNode(profileId, {
         kind: "topic",
         canonicalName: term,
         summary: memory.content,
-        payload: {
-          memoryId: memory.id,
-          extractedFrom: "memory_keywords",
-        },
+        payload: { memoryId: memory.id, extractedFrom: "memory_keywords" },
       });
-
-      await createMemoryGraphSource(profileId, {
-        targetKind: "node",
-        targetId: topicNode.id,
-        sourceType: "memory",
-        sourceId: memory.id,
-        evidenceText: memory.content,
-        confidence: 0.72,
-      });
-
-      return topicNode;
+      yield* addSource(profileId, memory, { targetKind: "node", targetId: topic.id }, 0.72);
+      return topic;
     })
   );
-
+  const relationType = inferPrimaryRelationType(memory.type);
   for (const topicNode of topicNodes) {
-    if (topicNode.id === primaryNode.id) {
-      continue;
+    if (topicNode.id !== primaryNode.id) {
+      yield* addEdge(profileId, memory, { fromNodeId: primaryNode.id, relationType, toNodeId: topicNode.id, weight: memory.unresolved ? 0.95 : 0.78 });
     }
-
-    const edge = await upsertMemoryGraphEdge(profileId, {
-      fromNodeId: primaryNode.id,
-      relationType: inferPrimaryRelationType(memory.type),
-      toNodeId: topicNode.id,
-      weight: memory.unresolved ? 0.95 : 0.78,
-      sourceType: "memory",
-      sourceId: memory.id,
-      validFromTs: memory.sourceStartTs ?? null,
-      validToTs: memory.sourceEndTs ?? null,
-    });
-
-    await createMemoryGraphSource(profileId, {
-      targetKind: "edge",
-      targetId: edge.id,
-      sourceType: "memory",
-      sourceId: memory.id,
-      evidenceText: memory.content,
-      confidence: 0.74,
-    });
   }
-
-  const relatedTopicNodes = topicNodes.filter(
-    (node) => node.id !== primaryNode.id
-  );
-  for (let index = 0; index < relatedTopicNodes.length - 1; index += 1) {
-    const left = relatedTopicNodes[index];
-    const right = relatedTopicNodes[index + 1];
-
-    if (!(left && right) || left.id === right.id) {
-      continue;
+  const related = topicNodes.filter((node) => node.id !== primaryNode.id);
+  for (let index = 0; index < related.length - 1; index += 1) {
+    const left = related[index];
+    const right = related[index + 1];
+    if (left && right && left.id !== right.id) {
+      yield* addEdge(profileId, memory, { fromNodeId: left.id, relationType: "related_to", toNodeId: right.id, weight: 0.56 });
     }
-
-    const edge = await upsertMemoryGraphEdge(profileId, {
-      fromNodeId: left.id,
-      relationType: "related_to",
-      toNodeId: right.id,
-      weight: 0.56,
-      sourceType: "memory",
-      sourceId: memory.id,
-      validFromTs: memory.sourceStartTs ?? null,
-      validToTs: memory.sourceEndTs ?? null,
-    });
-
-    await createMemoryGraphSource(profileId, {
-      targetKind: "edge",
-      targetId: edge.id,
-      sourceType: "memory",
-      sourceId: memory.id,
-      evidenceText: memory.content,
-      confidence: 0.6,
-    });
   }
+  return { primaryNodeId: primaryNode.id, topicNodeCount: topicNodes.length };
+});
 
-  return {
-    primaryNodeId: primaryNode.id,
-    topicNodeCount: topicNodes.length,
-  };
-};
-
-const projectMemoriesToGraph = async (
-  profileId: string,
-  memories: ProjectableMemory[]
-) => {
-  let projectedCount = 0;
-  let topicNodeCount = 0;
-
-  for (const memory of memories) {
-    const result = await projectMemoryToGraph(profileId, memory);
-    projectedCount += 1;
-    topicNodeCount += result.topicNodeCount;
-  }
-
-  return {
-    projectedCount,
-    topicNodeCount,
-  };
-};
+const projectMemoriesToGraph = Effect.fn("graphProjector.projectMemoriesToGraph")(function* (profileId: string, memories: ProjectableMemory[]) {
+  const results = yield* Effect.forEach(memories, (memory) => projectMemoryToGraph(profileId, memory));
+  return { projectedCount: memories.length, topicNodeCount: results.reduce((sum, result) => sum + result.topicNodeCount, 0) };
+});
 
 export type { ProjectableMemory };
 export { projectMemoriesToGraph };

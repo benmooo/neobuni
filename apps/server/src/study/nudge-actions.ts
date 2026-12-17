@@ -1,81 +1,30 @@
 import type { StudyGoalConfig, StudySession } from "@neobuni/contracts";
-import {
-  addLocalDays,
-  localDateInTimeZone,
-  localDateTimeInTimeZone,
-} from "@neobuni/core";
-import {
-  appendEvent,
-  getGoal,
-  getLatestStudyPlan,
-  getStudyGoalConfig,
-  getStudySession,
-  listStudySessions,
-  runRepo,
-  updateStudySession,
-  upsertStudyGoalConfig,
-} from "@neobuni/db";
+import { addLocalDays, localDateInTimeZone, localDateTimeInTimeZone } from "@neobuni/core";
+import { appendEvent, getGoal, getLatestStudyPlan, getStudyGoalConfig, getStudySession, updateStudySession, upsertStudyGoalConfig } from "@neobuni/db";
+import { Effect } from "effect";
 
-import type { StudyNudgeAction } from "./nudge-service";
+import { DiscordService } from "../integrations/discord";
+import { FeishuService } from "../integrations/feishu";
+import { QqService } from "../integrations/qq";
+import { TelegramService } from "../integrations/telegram";
+import type { StudyNudge, StudyNudgeAction } from "./nudge-service";
 import { SNOOZE_MINUTES } from "./nudge-service";
-
-interface StudyNudgeActionDeps {
-  appendEvent: typeof appendEvent;
-  getGoal: typeof getGoal;
-  getLatestStudyPlan: typeof getLatestStudyPlan;
-  getStudyGoalConfig: typeof getStudyGoalConfig;
-  getStudySession: typeof getStudySession;
-  listStudySessions: typeof listStudySessions;
-  updateStudySession: typeof updateStudySession;
-  upsertStudyGoalConfig: typeof upsertStudyGoalConfig;
-}
-
-const defaultDeps: StudyNudgeActionDeps = {
-  appendEvent,
-  getGoal,
-  getLatestStudyPlan,
-  getStudyGoalConfig,
-  getStudySession,
-  listStudySessions,
-  updateStudySession,
-  upsertStudyGoalConfig,
-};
 
 const ACTIONS: StudyNudgeAction[] = ["skip", "snooze", "start", "tomorrow"];
 
-/**
- * Callback payload shape: `st:{action}:{sessionId}`.
- * Telegram caps callback_data at 64 bytes; a uuid session id keeps us at 46.
- */
-export const parseNudgeCallback = (
-  data: string
-): { action: StudyNudgeAction; sessionId: string } | null => {
+export const parseNudgeCallback = (data: string): { action: StudyNudgeAction; sessionId: string } | null => {
   const match = data.match(/^st:([a-z]+):(.+)$/);
-  if (!match) {
+  if (!(match?.[1] && match[2])) {
     return null;
   }
   const action = match[1] as StudyNudgeAction;
-  const sessionId = match[2];
-  if (!(ACTIONS.includes(action) && sessionId)) {
-    return null;
-  }
-  return { action, sessionId };
+  return ACTIONS.includes(action) ? { action, sessionId: match[2] } : null;
 };
-
-export const nudgeCallbackData = (
-  action: StudyNudgeAction,
-  sessionId: string
-): string => `st:${action}:${sessionId}`;
-
+export const nudgeCallbackData = (action: StudyNudgeAction, sessionId: string): string => `st:${action}:${sessionId}`;
 interface NudgeActionResult {
   ack: string;
   text: string;
 }
-
-const nextReviewClock = (scheduledFor: string) => scheduledFor.slice(11, 16);
-
-const localDateTimeOf = (instant: Date, timezone: string) =>
-  localDateTimeInTimeZone(instant, timezone).slice(0, 16);
 
 const plusMinutes = (localDateTime: string, minutes: number): string => {
   const [date = "", clock = "00:00"] = localDateTime.split("T");
@@ -87,178 +36,156 @@ const plusMinutes = (localDateTime: string, minutes: number): string => {
   return `${nextDate}T${String(Math.floor(rest / 60)).padStart(2, "0")}:${String(rest % 60).padStart(2, "0")}`;
 };
 
-const readTitle = async (
-  deps: StudyNudgeActionDeps,
-  session: StudySession
-): Promise<string> => {
-  const plan = await runRepo(
-    deps.getLatestStudyPlan({ goalId: session.goalId, status: "active" })
-  );
-  return (
-    plan?.nodes.find((node) => node.id === session.planNodeId)?.title ??
-    "这一节课"
-  );
-};
-
-const applyAction = async (
-  deps: StudyNudgeActionDeps,
-  input: {
-    action: StudyNudgeAction;
-    now: Date;
-    session: StudySession;
-    timezone: string;
-  }
-): Promise<NudgeActionResult> => {
+const applyAction = Effect.fnUntraced(function* (input: { action: StudyNudgeAction; now: Date; session: StudySession; timezone: string }) {
   const { action, now, session, timezone } = input;
-  const nowLocalDateTime = localDateTimeOf(now, timezone);
-  const title = await readTitle(deps, session);
-
+  const nowLocalDateTime = localDateTimeInTimeZone(now, timezone).slice(0, 16);
+  const plan = yield* getLatestStudyPlan({ goalId: session.goalId, status: "active" });
+  const title = plan?.nodes.find((node) => node.id === session.planNodeId)?.title ?? "这一节课";
   if (action === "start") {
     if (session.status === "planned") {
-      await runRepo(
-        deps.updateStudySession({
-          patch: {
-            startedAt: session.startedAt ?? now.toISOString(),
-            status: "in_progress",
-          },
-          sessionId: session.id,
-        })
-      );
+      yield* updateStudySession({
+        patch: { startedAt: session.startedAt ?? now.toISOString(), status: "in_progress" },
+        sessionId: session.id,
+      });
     }
-    return {
-      ack: "已就绪",
-      text: `${title} · 已标记为进行中\n回到 Buni 的 Now 页面提交自检。`,
-    };
+    return { ack: "已就绪", text: `${title} · 已标记为进行中\n回到 Buni 的 Now 页面提交自检。` };
   }
-
   if (action === "snooze") {
     const snoozeUntil = plusMinutes(nowLocalDateTime, SNOOZE_MINUTES);
-    await runRepo(
-      deps.appendEvent(session.profileId, "study.reminder_snoozed", {
-        goalId: session.goalId,
-        sessionId: session.id,
-        snoozeUntil,
-      })
-    );
-    return {
-      ack: `${SNOOZE_MINUTES} 分钟后再提醒`,
-      text: `${title} · 稍后提醒\n${snoozeUntil.slice(11, 16)} 会再提醒一次。`,
-    };
-  }
-
-  if (action === "tomorrow") {
-    const today = localDateInTimeZone(now, timezone);
-    const scheduledFor = `${addLocalDays(today, 1)}T${nextReviewClock(session.scheduledFor)}`;
-    await runRepo(
-      deps.updateStudySession({
-        patch: {
-          rescheduledFrom: session.rescheduledFrom ?? session.scheduledFor,
-          scheduledFor,
-          status: "planned",
-        },
-        sessionId: session.id,
-      })
-    );
-    return {
-      ack: "已改到明晚",
-      text: `${title} · 已改到明晚\n${scheduledFor.slice(0, 10)} ${scheduledFor.slice(11, 16)} 再开始。`,
-    };
-  }
-
-  await runRepo(
-    deps.updateStudySession({
-      patch: { status: "skipped" },
+    yield* appendEvent(session.profileId, "study.reminder_snoozed", {
+      goalId: session.goalId,
       sessionId: session.id,
-    })
-  );
-  return {
-    ack: "已跳过",
-    text: `${title} · 今晚跳过\n明天会重新安排。`,
-  };
-};
+      snoozeUntil,
+    });
+    return { ack: `${SNOOZE_MINUTES} 分钟后再提醒`, text: `${title} · 稍后提醒\n${snoozeUntil.slice(11, 16)} 会再提醒一次。` };
+  }
+  if (action === "tomorrow") {
+    const scheduledFor = `${addLocalDays(localDateInTimeZone(now, timezone), 1)}T${session.scheduledFor.slice(11, 16)}`;
+    yield* updateStudySession({
+      patch: { rescheduledFrom: session.rescheduledFrom ?? session.scheduledFor, scheduledFor, status: "planned" },
+      sessionId: session.id,
+    });
+    return { ack: "已改到明晚", text: `${title} · 已改到明晚\n${scheduledFor.slice(0, 10)} ${scheduledFor.slice(11, 16)} 再开始。` };
+  }
+  yield* updateStudySession({ patch: { status: "skipped" }, sessionId: session.id });
+  return { ack: "已跳过", text: `${title} · 今晚跳过\n明天会重新安排。` };
+});
 
-/**
- * Handle a tap on a nudge button. Returns the texts the caller should send
- * back to Telegram (callback ack + rewritten message body).
- */
-export const applyStudyNudgeAction = async (
-  input: {
-    action: StudyNudgeAction;
-    now?: Date;
-    profileId: string;
-    sessionId: string;
-  },
-  deps: Partial<StudyNudgeActionDeps> = {}
-): Promise<NudgeActionResult | null> => {
-  const resolved = { ...defaultDeps, ...deps };
-  const session = await runRepo(resolved.getStudySession(input.sessionId));
+const applyStudyNudgeAction = Effect.fn("study.applyNudgeAction")(function* (input: {
+  action: StudyNudgeAction;
+  now?: Date;
+  profileId: string;
+  sessionId: string;
+}) {
+  const session = yield* getStudySession(input.sessionId);
   if (!session || session.profileId !== input.profileId) {
     return null;
   }
-  const config = await runRepo(resolved.getStudyGoalConfig(session.goalId));
+  const config = yield* getStudyGoalConfig(session.goalId);
   if (!config) {
     return null;
   }
-  const result = await applyAction(resolved, {
+  const result = yield* applyAction({
     action: input.action,
     now: input.now ?? new Date(),
     session,
     timezone: config.timezone,
   });
-  await runRepo(
-    resolved.appendEvent(input.profileId, "study.nudge_acted", {
-      action: input.action,
-      goalId: session.goalId,
-      sessionId: session.id,
-    })
-  );
+  yield* appendEvent(input.profileId, "study.nudge_acted", {
+    action: input.action,
+    goalId: session.goalId,
+    sessionId: session.id,
+  });
   return result;
-};
+});
 
 export const readStudyChannels = (config: StudyGoalConfig) => config.channels;
 
-/** Bind a Telegram chat to a study goal, so nudges have somewhere to go. */
-export const bindStudyGoalChannel = async (
-  input: {
-    chatId: string;
-    goalId: string;
-    profileId: string;
-  },
-  deps: Partial<StudyNudgeActionDeps> = {}
-): Promise<{ bound: boolean; channels: StudyGoalConfig["channels"] }> => {
-  const resolved = { ...defaultDeps, ...deps };
-  const goal = await runRepo(resolved.getGoal(input.goalId));
+const bindStudyGoalChannel = Effect.fn("study.bindGoalChannel")(function* (input: { chatId: string; goalId: string; profileId: string }) {
+  const goal = yield* getGoal(input.goalId);
   if (!goal || goal.profileId !== input.profileId) {
     return { bound: false, channels: [] };
   }
-  const config = await runRepo(resolved.getStudyGoalConfig(input.goalId));
+  const config = yield* getStudyGoalConfig(input.goalId);
   if (!config) {
     return { bound: false, channels: [] };
   }
-  const alias = `study-${input.goalId.slice(-6)}`;
-  const exists = config.channels.some(
-    (channel) =>
-      channel.platform === "telegram" && channel.targetId === input.chatId
-  );
-  if (exists) {
+  if (config.channels.some((channel) => channel.platform === "telegram" && channel.targetId === input.chatId)) {
     return { bound: true, channels: config.channels };
   }
   const channels = [
     ...config.channels,
     {
       platform: "telegram" as const,
-      targetAlias: alias,
+      targetAlias: `study-${input.goalId.slice(-6)}`,
       targetId: input.chatId,
     },
   ].slice(-4);
-  await runRepo(
-    resolved.upsertStudyGoalConfig({
-      config: { ...config, channels },
-      goalId: input.goalId,
-      profileId: input.profileId,
-    })
-  );
+  yield* upsertStudyGoalConfig({ config: { ...config, channels }, goalId: input.goalId, profileId: input.profileId });
   return { bound: true, channels };
-};
+});
 
-export type { NudgeActionResult, StudyNudgeActionDeps };
+const messageOf = (error: unknown): string =>
+  error instanceof Error
+    ? error.message
+    : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+      ? error.message
+      : String(error);
+
+const deliverStudyNudge = Effect.fn("study.deliverNudge")(function* (input: { channels: StudyGoalConfig["channels"]; nudge: StudyNudge; profileId: string }) {
+  const [telegram, discord, feishu, qq] = yield* Effect.all([TelegramService, DiscordService, FeishuService, QqService], { concurrency: "unbounded" });
+  const results = yield* Effect.forEach(
+    input.channels,
+    (channel) => {
+      const { nudge, profileId } = input;
+      const message = { text: nudge.text, type: "text" as const };
+      const onError = (platform: string) => (error: unknown) => Effect.succeed({ error: `${platform}: ${messageOf(error)}`, ok: false as const });
+      if (channel.platform === "telegram") {
+        return telegram
+          .sendMessage(profileId, {
+            message,
+            replyMarkup: nudge.sessionId
+              ? {
+                  inline_keyboard: [
+                    nudge.buttons.map((button) => ({
+                      callback_data: `st:${button.action}:${nudge.sessionId}`,
+                      text: button.label,
+                    })),
+                  ],
+                }
+              : undefined,
+            targetAlias: channel.targetAlias ?? undefined,
+            targetId: channel.targetId ?? undefined,
+          })
+          .pipe(Effect.as({ ok: true as const }), Effect.catch(onError("telegram")));
+      }
+      if (channel.platform === "discord") {
+        return discord
+          .sendMessage(profileId, {
+            message,
+            targetAlias: channel.targetAlias ?? undefined,
+            targetId: channel.targetId ?? undefined,
+          })
+          .pipe(Effect.as({ ok: true as const }), Effect.catch(onError("discord")));
+      }
+      if (!channel.targetAlias) {
+        return Effect.succeed({
+          error: `${channel.platform}: ${channel.platform === "feishu" ? "Feishu" : "QQ"} reminders require a target alias`,
+          ok: false as const,
+        });
+      }
+      if (channel.platform === "feishu") {
+        return feishu
+          .sendMessage(profileId, { message, targetAlias: channel.targetAlias })
+          .pipe(Effect.as({ ok: true as const }), Effect.catch(onError("feishu")));
+      }
+      return qq.sendMessage(profileId, { message, targetAlias: channel.targetAlias }).pipe(Effect.as({ ok: true as const }), Effect.catch(onError("qq")));
+    },
+    { concurrency: 1 }
+  );
+  const errors = results.flatMap((result) => (result.ok ? [] : [result.error]));
+  return { delivered: results.length - errors.length, errors };
+});
+
+export type { NudgeActionResult };
+export { applyStudyNudgeAction, bindStudyGoalChannel, deliverStudyNudge };

@@ -1,56 +1,34 @@
-import { z } from "zod";
+import * as memory from "../cognition-layer/memory";
+import * as k from "./schema-kit";
 
-import {
-  memorySchema,
-  memoryStatusSchema,
-  memoryTypeSchema,
-} from "../cognition-layer/memory";
-
-const chatMemoryDraftSchema = z.object({
-  content: z.string().trim().min(1).max(4000),
-  type: memoryTypeSchema,
-  keywords: z.array(z.string().trim().min(1)).max(10).optional(),
-  importance: z.number().min(0).max(1).optional(),
-  unresolved: z.boolean().optional(),
+const draftFields = {
+  content: k.t(4000),
+  type: memory.memoryTypeSchema,
+  keywords: k.opt(k.list(k.t(), { max: 10 })),
+  importance: k.opt(k.num(0, 1)),
+  unresolved: k.opt(k.bool),
+};
+export const chatMemoryDraftSchema = k.struct(draftFields);
+export const memoryConflictKindSchema = k.csv("semantic_overlap,task_overlap");
+export const memoryConflictStatusSchema = k.csv("open,resolved,cancelled");
+export const memoryConflictOperationSchema = k.csv("save,update");
+export const memoryConflictResolutionActionSchema = k.csv("keep_existing,replace_existing,create_separate_memory,merge_memories,cancel");
+export const resolvedChatMemoryDraftSchema = k.struct({
+  ...draftFields,
+  keywords: k.list(k.t()),
+  importance: k.num(0, 1),
+  unresolved: k.bool,
+  status: memory.memoryStatusSchema,
 });
-
-const memoryConflictKindSchema = z.enum(["semantic_overlap", "task_overlap"]);
-const memoryConflictStatusSchema = z.enum(["open", "resolved", "cancelled"]);
-const memoryConflictOperationSchema = z.enum(["save", "update"]);
-const memoryConflictResolutionActionSchema = z.enum([
-  "keep_existing",
-  "replace_existing",
-  "create_separate_memory",
-  "merge_memories",
-  "cancel",
-]);
-
-const resolvedChatMemoryDraftSchema = chatMemoryDraftSchema.extend({
-  keywords: z.array(z.string().trim().min(1)),
-  importance: z.number().min(0).max(1),
-  unresolved: z.boolean(),
-  status: memoryStatusSchema,
-});
-
-const memoryConflictSchema = z.object({
-  id: z.string(),
+export const memoryConflictSchema = k.struct({
+  id: k.str,
   status: memoryConflictStatusSchema,
   operation: memoryConflictOperationSchema,
   kind: memoryConflictKindSchema,
-  reason: z.string(),
-  existingMemory: memorySchema,
-  subjectMemory: memorySchema.nullable(),
+  reason: k.str,
+  existingMemory: memory.memorySchema,
+  subjectMemory: k.nul(memory.memorySchema),
   proposedMemory: resolvedChatMemoryDraftSchema,
-  createdAt: z.string().datetime(),
-  resolvedAt: z.string().datetime().nullable(),
+  createdAt: k.iso,
+  resolvedAt: k.nul(k.iso),
 });
-
-export {
-  chatMemoryDraftSchema,
-  memoryConflictKindSchema,
-  memoryConflictOperationSchema,
-  memoryConflictResolutionActionSchema,
-  memoryConflictSchema,
-  memoryConflictStatusSchema,
-  resolvedChatMemoryDraftSchema,
-};

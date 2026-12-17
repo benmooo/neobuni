@@ -16,11 +16,10 @@
     "@orpc/client": "catalog:",
     "@orpc/openapi": "catalog:",
     "@orpc/server": "catalog:",
-    "@orpc/zod": "catalog:",
-    "effect": "4.0.5",
-    "zod": "catalog:"
+    "effect": "4.0.5"
   },
   "devDependencies": {
+    "@effect/vitest": "4.0.5",
     "@neobuni/config": "workspace:*",
     "typescript": "catalog:"
   }

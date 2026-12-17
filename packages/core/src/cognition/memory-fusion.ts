@@ -1,15 +1,6 @@
-import type {
-  EvidenceItem,
-  RetrievalReason,
-  SignalSet,
-  WorkingMemory,
-} from "@neobuni/contracts";
+import type { EvidenceItem, RetrievalReason, SignalSet, WorkingMemory } from "@neobuni/contracts";
 
-import {
-  buildEvidenceItemsFromTemporalMemories,
-  fuseEvidenceItems,
-  type TemporalRecalledMemory,
-} from "./evidence-fusion";
+import { buildEvidenceItemsFromTemporalMemories, fuseEvidenceItems, type TemporalRecalledMemory } from "./evidence-fusion";
 import { buildWorkingMemory } from "./working-memory";
 
 interface MemoryFusionResult {

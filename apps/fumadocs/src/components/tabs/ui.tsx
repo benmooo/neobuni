@@ -2,16 +2,7 @@
 "use client";
 
 import { Tabs as Primitive } from "@base-ui/react/tabs";
-import {
-  type ComponentProps,
-  createContext,
-  use,
-  useEffectEvent,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ComponentProps, createContext, use, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { mergeRefs } from "../../lib/merge-refs";
 
@@ -19,36 +10,20 @@ type ChangeListener = (v: string) => void;
 const listeners = new Map<string, Set<ChangeListener>>();
 
 export interface TabsProps extends ComponentProps<typeof Primitive.Root> {
-  /**
-   * Identifier for Sharing value of tabs
-   */
   groupId?: string;
 
   onValueChange?: (value: string) => void;
 
-  /**
-   * Enable persistent
-   */
   persist?: boolean;
 
-  /**
-   * If true, updates the URL hash based on the tab's id
-   */
   updateAnchor?: boolean;
 }
 
 const TabsContext = createContext<{
   valueToIdMap: Map<string, string>;
-  /**
-   * Mounted tab panels, mapped by their value.
-   *
-   * Only populated for panels that stay in the DOM (e.g. `keepMounted`), which is
-   * what allows us to open the tab containing a hash target.
-   */
+
   panels: Map<string, HTMLElement>;
-  /**
-   * Values of mounted triggers, unknown values from the tab group are ignored.
-   */
+
   triggers: Set<string>;
 } | null>(null);
 
@@ -62,11 +37,7 @@ function useTabContext() {
 
 export const TabsList = Primitive.List;
 
-export function TabsTrigger({
-  value,
-  ref,
-  ...props
-}: ComponentProps<typeof Primitive.Tab>) {
+export function TabsTrigger({ value, ref, ...props }: ComponentProps<typeof Primitive.Tab>) {
   const { triggers } = useTabContext();
 
   return (
@@ -84,16 +55,7 @@ export function TabsTrigger({
   );
 }
 
-export function Tabs({
-  ref,
-  groupId,
-  persist = false,
-  updateAnchor = false,
-  defaultValue,
-  value: _value,
-  onValueChange: _onValueChange,
-  ...props
-}: TabsProps) {
+export function Tabs({ ref, groupId, persist = false, updateAnchor = false, defaultValue, value: _value, onValueChange: _onValueChange, ...props }: TabsProps) {
   const tabsRef = useRef<HTMLDivElement>(null);
   const valueToIdMap = useMemo(() => new Map<string, string>(), []);
   const panels = useMemo(() => new Map<string, HTMLElement>(), []);
@@ -117,7 +79,6 @@ export function Tabs({
       return;
     }
 
-    // hash points to a tab's own anchor id
     for (const [value, id] of valueToIdMap.entries()) {
       if (id === hash) {
         setValue(value);
@@ -126,8 +87,6 @@ export function Tabs({
       }
     }
 
-    // hash points to an element inside a mounted (e.g. `keepMounted`) panel,
-    // open the tab it belongs to, then scroll to it once the panel is visible.
     const target = document.getElementById(hash);
     if (!target) {
       return;
@@ -201,23 +160,12 @@ export function Tabs({
       value={value}
       {...props}
     >
-      <TabsContext
-        value={useMemo(
-          () => ({ valueToIdMap, panels, triggers }),
-          [valueToIdMap, panels, triggers]
-        )}
-      >
-        {props.children}
-      </TabsContext>
+      <TabsContext value={useMemo(() => ({ valueToIdMap, panels, triggers }), [valueToIdMap, panels, triggers])}>{props.children}</TabsContext>
     </Primitive.Root>
   );
 }
 
-export function TabsContent({
-  value,
-  ref,
-  ...props
-}: ComponentProps<typeof Primitive.Panel>) {
+export function TabsContent({ value, ref, ...props }: ComponentProps<typeof Primitive.Panel>) {
   const { valueToIdMap, panels } = useTabContext();
 
   if (props.id) {

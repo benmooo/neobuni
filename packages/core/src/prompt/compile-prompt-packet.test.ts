@@ -1,5 +1,5 @@
+import { describe, expect, test } from "@effect/vitest";
 import type { CompiledExpressionSet } from "@neobuni/contracts";
-import { describe, expect, test } from "vitest";
 
 import { compilePromptPacket } from "./compile-prompt-packet";
 
@@ -79,18 +79,10 @@ describe("compilePromptPacket", () => {
       },
     });
 
-    expect(result.sections.some((section) => section.key === "identity")).toBe(
-      true
-    );
-    expect(
-      result.sections.some((section) => section.key === "text_expression")
-    ).toBe(true);
-    expect(
-      result.sections.some((section) => section.key === "tool_semantics")
-    ).toBe(true);
-    expect(
-      result.sections.some((section) => section.key === "goal_context")
-    ).toBe(true);
+    expect(result.sections.some((section) => section.key === "identity")).toBe(true);
+    expect(result.sections.some((section) => section.key === "text_expression")).toBe(true);
+    expect(result.sections.some((section) => section.key === "tool_semantics")).toBe(true);
+    expect(result.sections.some((section) => section.key === "goal_context")).toBe(true);
     expect(result.systemPrompt.includes("Text expression plan:")).toBe(true);
     expect(result.systemPrompt.includes("Do not claim a rebuild")).toBe(true);
     expect(result.systemPrompt.includes("Ship decision OS")).toBe(true);

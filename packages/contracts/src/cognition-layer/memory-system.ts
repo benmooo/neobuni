@@ -1,187 +1,183 @@
-import { z } from "zod";
+import { array, type Infer, isoDateTimeString, literals, nullable, optional, record, Schema, standardSchema, trimmedString } from "../schema";
+
 import { memoryTypeSchema } from "./memory";
 
-const memoryStoreKindSchema = z.enum(["temporal", "graph", "knowledge"]);
+const nonEmptyStringSchema = trimmedString({ min: 1 });
+const unitIntervalSchema = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1));
+const positiveIntSchema = Schema.Int.check(Schema.isGreaterThan(0));
 
-const retrievalReasonSchema = z.enum([
-  "explicit_reference",
-  "topic_continuity",
-  "task_followup",
-  "relationship_lookup",
-  "world_knowledge",
-  "hybrid",
+const memoryStoreKindSchema = standardSchema(literals(["temporal", "graph", "knowledge"]));
+
+const retrievalReasonSchema = standardSchema(
+  literals(["explicit_reference", "topic_continuity", "task_followup", "relationship_lookup", "world_knowledge", "hybrid"])
+);
+
+const retrievalIntentSchema = standardSchema(
+  literals(["personal_history", "task_state", "relationship_state", "topic_continuity", "world_knowledge", "hybrid"])
+);
+
+const retrievalActivationModeSchema = standardSchema(literals(["prefetch", "defer_to_tool", "skip"]));
+
+const temporalMemorySourceTierSchema = standardSchema(literals(["vector_hit", "unresolved_carryover", "recent_continuity"]));
+
+const knowledgeRetrievalQueryFields = {
+  query: trimmedString({ min: 1 }),
+  keywords: array(Schema.String),
+  limit: positiveIntSchema,
+} satisfies Schema.Struct.Fields;
+
+const knowledgeRetrievalQuerySchema = standardSchema(Schema.Struct(knowledgeRetrievalQueryFields));
+
+const temporalRetrievalQuerySchema = standardSchema(
+  Schema.Struct({
+    ...knowledgeRetrievalQueryFields,
+    targetPools: array(literals(["unresolved", "recent", "global"])),
+    expectedTypes: array(memoryTypeSchema),
+  })
+);
+
+const graphRetrievalQuerySchema = standardSchema(
+  Schema.Struct({
+    seedTerms: array(Schema.String),
+    relationTypes: array(Schema.String),
+    maxDepth: positiveIntSchema,
+    limit: positiveIntSchema,
+  })
+);
+
+const retrievalIntentProfileSchema = standardSchema(
+  Schema.Struct({
+    personalHistory: unitIntervalSchema,
+    relationshipState: unitIntervalSchema,
+    taskState: unitIntervalSchema,
+    topicContinuity: unitIntervalSchema,
+    worldKnowledge: unitIntervalSchema,
+  })
+);
+
+const storeActivationDecisionSchema = standardSchema(
+  Schema.Struct({
+    mode: retrievalActivationModeSchema,
+    score: unitIntervalSchema,
+    reasons: array(Schema.String),
+  })
+);
+
+const storeActivationPlanSchema = standardSchema(
+  Schema.Struct({
+    temporal: storeActivationDecisionSchema,
+    graph: storeActivationDecisionSchema,
+    knowledge: storeActivationDecisionSchema,
+  })
+);
+
+const storeQuerySetSchema = standardSchema(
+  Schema.Struct({
+    temporal: nullable(temporalRetrievalQuerySchema),
+    graph: nullable(graphRetrievalQuerySchema),
+    knowledge: nullable(knowledgeRetrievalQuerySchema),
+  })
+);
+
+const retrievalPlanSchema = standardSchema(
+  Schema.Struct({
+    intent: retrievalIntentSchema,
+    intentProfile: retrievalIntentProfileSchema,
+    activation: storeActivationPlanSchema,
+    queries: storeQuerySetSchema,
+    reasons: array(retrievalReasonSchema),
+    stores: array(memoryStoreKindSchema),
+  })
+);
+
+const evidenceSourceTypeSchema = standardSchema(literals(["message", "memory", "knowledge_chunk", "document", "manual"]));
+
+const evidenceKindSchema = standardSchema(literals(["memory", "entity", "event", "task", "fact", "chunk", "relation"]));
+
+const evidenceProvenanceSchema = standardSchema(
+  Schema.Struct({
+    sourceType: evidenceSourceTypeSchema,
+    sourceId: nonEmptyStringSchema,
+    citationLabel: optional(nonEmptyStringSchema),
+  })
+);
+
+const evidenceItemSchema = standardSchema(
+  Schema.Struct({
+    id: nonEmptyStringSchema,
+    store: memoryStoreKindSchema,
+    kind: evidenceKindSchema,
+    title: nullable(Schema.String),
+    content: nonEmptyStringSchema,
+    score: Schema.Finite,
+    confidence: nullable(Schema.Finite),
+    recency: nullable(Schema.Finite),
+    retrievalReason: retrievalReasonSchema,
+    provenance: evidenceProvenanceSchema,
+    metadata: record(Schema.Unknown),
+  })
+);
+
+const workingMemoryOpenLoopSchema = standardSchema(
+  Schema.Struct({
+    id: nonEmptyStringSchema,
+    summary: nonEmptyStringSchema,
+    sourceStore: memoryStoreKindSchema,
+  })
+);
+
+const workingMemoryFocusSchema = standardSchema(literals(["support", "reflection", "planning", "continuity", "knowledge", "open"]));
+
+const workingMemoryConstraintKindSchema = literals(["emotional_safety", "task_continuity", "relationship_consistency", "knowledge_grounding"]);
+
+const workingMemoryConstraintSchema = standardSchema(
+  Schema.Struct({
+    kind: workingMemoryConstraintKindSchema,
+    content: nonEmptyStringSchema,
+    sourceIds: array(nonEmptyStringSchema),
+  })
+);
+
+const workingMemoryActionCandidateKindSchema = literals([
+  "offer_supportive_followup",
+  "resolve_open_loop",
+  "ground_answer_in_world_facts",
+  "clarify_relationship_context",
 ]);
 
-const retrievalIntentSchema = z.enum([
-  "personal_history",
-  "task_state",
-  "relationship_state",
-  "topic_continuity",
-  "world_knowledge",
-  "hybrid",
-]);
+const workingMemoryActionCandidateSchema = standardSchema(
+  Schema.Struct({
+    kind: workingMemoryActionCandidateKindSchema,
+    content: nonEmptyStringSchema,
+    score: unitIntervalSchema,
+    sourceIds: array(nonEmptyStringSchema),
+  })
+);
 
-const retrievalActivationModeSchema = z.enum([
-  "prefetch",
-  "defer_to_tool",
-  "skip",
-]);
+const workingMemorySchema = standardSchema(
+  Schema.Struct({
+    focus: workingMemoryFocusSchema,
+    relationshipState: array(evidenceItemSchema),
+    emotionalState: array(evidenceItemSchema),
+    personalContext: array(evidenceItemSchema),
+    activeTasks: array(evidenceItemSchema),
+    openLoops: array(workingMemoryOpenLoopSchema),
+    worldFacts: array(evidenceItemSchema),
+    constraints: array(workingMemoryConstraintSchema),
+    actionCandidates: array(workingMemoryActionCandidateSchema),
+  })
+);
 
-const temporalMemorySourceTierSchema = z.enum([
-  "vector_hit",
-  "unresolved_carryover",
-  "recent_continuity",
-]);
-
-const knowledgeRetrievalQuerySchema = z.object({
-  query: z.string().trim().min(1),
-  keywords: z.array(z.string()),
-  limit: z.number().int().positive(),
-});
-
-const temporalRetrievalQuerySchema = knowledgeRetrievalQuerySchema.extend({
-  targetPools: z.array(z.enum(["unresolved", "recent", "global"])),
-  expectedTypes: z.array(memoryTypeSchema),
-});
-
-const graphRetrievalQuerySchema = z.object({
-  seedTerms: z.array(z.string()),
-  relationTypes: z.array(z.string()),
-  maxDepth: z.number().int().positive(),
-  limit: z.number().int().positive(),
-});
-
-const retrievalIntentProfileSchema = z.object({
-  personalHistory: z.number().min(0).max(1),
-  relationshipState: z.number().min(0).max(1),
-  taskState: z.number().min(0).max(1),
-  topicContinuity: z.number().min(0).max(1),
-  worldKnowledge: z.number().min(0).max(1),
-});
-
-const storeActivationDecisionSchema = z.object({
-  mode: retrievalActivationModeSchema,
-  score: z.number().min(0).max(1),
-  reasons: z.array(z.string()),
-});
-
-const storeActivationPlanSchema = z.object({
-  temporal: storeActivationDecisionSchema,
-  graph: storeActivationDecisionSchema,
-  knowledge: storeActivationDecisionSchema,
-});
-
-const storeQuerySetSchema = z.object({
-  temporal: temporalRetrievalQuerySchema.nullable(),
-  graph: graphRetrievalQuerySchema.nullable(),
-  knowledge: knowledgeRetrievalQuerySchema.nullable(),
-});
-
-const retrievalPlanSchema = z.object({
-  intent: retrievalIntentSchema,
-  intentProfile: retrievalIntentProfileSchema,
-  activation: storeActivationPlanSchema,
-  queries: storeQuerySetSchema,
-  reasons: z.array(retrievalReasonSchema),
-  stores: z.array(memoryStoreKindSchema),
-});
-
-const evidenceSourceTypeSchema = z.enum([
-  "message",
-  "memory",
-  "knowledge_chunk",
-  "document",
-  "manual",
-]);
-
-const evidenceKindSchema = z.enum([
-  "memory",
-  "entity",
-  "event",
-  "task",
-  "fact",
-  "chunk",
-  "relation",
-]);
-
-const evidenceProvenanceSchema = z.object({
-  sourceType: evidenceSourceTypeSchema,
-  sourceId: z.string().trim().min(1),
-  citationLabel: z.string().trim().min(1).optional(),
-});
-
-const evidenceItemSchema = z.object({
-  id: z.string().trim().min(1),
-  store: memoryStoreKindSchema,
-  kind: evidenceKindSchema,
-  title: z.string().nullable(),
-  content: z.string().trim().min(1),
-  score: z.number(),
-  confidence: z.number().nullable(),
-  recency: z.number().nullable(),
-  retrievalReason: retrievalReasonSchema,
-  provenance: evidenceProvenanceSchema,
-  metadata: z.record(z.string(), z.unknown()),
-});
-
-const workingMemoryOpenLoopSchema = z.object({
-  id: z.string().trim().min(1),
-  summary: z.string().trim().min(1),
-  sourceStore: memoryStoreKindSchema,
-});
-
-const workingMemoryFocusSchema = z.enum([
-  "support",
-  "reflection",
-  "planning",
-  "continuity",
-  "knowledge",
-  "open",
-]);
-
-const workingMemoryConstraintSchema = z.object({
-  kind: z.enum([
-    "emotional_safety",
-    "task_continuity",
-    "relationship_consistency",
-    "knowledge_grounding",
-  ]),
-  content: z.string().trim().min(1),
-  sourceIds: z.array(z.string().trim().min(1)),
-});
-
-const workingMemoryActionCandidateSchema = z.object({
-  kind: z.enum([
-    "offer_supportive_followup",
-    "resolve_open_loop",
-    "ground_answer_in_world_facts",
-    "clarify_relationship_context",
-  ]),
-  content: z.string().trim().min(1),
-  score: z.number().min(0).max(1),
-  sourceIds: z.array(z.string().trim().min(1)),
-});
-
-const workingMemorySchema = z.object({
-  focus: workingMemoryFocusSchema,
-  relationshipState: z.array(evidenceItemSchema),
-  emotionalState: z.array(evidenceItemSchema),
-  personalContext: z.array(evidenceItemSchema),
-  activeTasks: z.array(evidenceItemSchema),
-  openLoops: z.array(workingMemoryOpenLoopSchema),
-  worldFacts: z.array(evidenceItemSchema),
-  constraints: z.array(workingMemoryConstraintSchema),
-  actionCandidates: z.array(workingMemoryActionCandidateSchema),
-});
-
-const memorySliceSchema = z.object({
-  id: z.string().trim().min(1),
-  content: z.string().trim().min(1),
-  type: memoryTypeSchema,
-  keywords: z.array(z.string().trim().min(1)),
-  unresolved: z.boolean(),
-  createdAt: z.string().datetime(),
-});
+const memorySliceSchema = standardSchema(
+  Schema.Struct({
+    id: nonEmptyStringSchema,
+    content: nonEmptyStringSchema,
+    type: memoryTypeSchema,
+    keywords: array(nonEmptyStringSchema),
+    unresolved: Schema.Boolean,
+    createdAt: isoDateTimeString,
+  })
+);
 
 export {
   evidenceItemSchema,
@@ -209,42 +205,26 @@ export {
   workingMemorySchema,
 };
 
-export type MemoryStoreKind = z.infer<typeof memoryStoreKindSchema>;
-export type RetrievalActivationMode = z.infer<
-  typeof retrievalActivationModeSchema
->;
-export type RetrievalReason = z.infer<typeof retrievalReasonSchema>;
-export type RetrievalIntent = z.infer<typeof retrievalIntentSchema>;
-export type RetrievalIntentProfile = z.infer<
-  typeof retrievalIntentProfileSchema
->;
-export type TemporalMemorySourceTier = z.infer<
-  typeof temporalMemorySourceTierSchema
->;
-export type RetrievalPlan = z.infer<typeof retrievalPlanSchema>;
-export type TemporalRetrievalQuery = z.infer<
-  typeof temporalRetrievalQuerySchema
->;
-export type GraphRetrievalQuery = z.infer<typeof graphRetrievalQuerySchema>;
-export type KnowledgeRetrievalQuery = z.infer<
-  typeof knowledgeRetrievalQuerySchema
->;
-export type StoreActivationDecision = z.infer<
-  typeof storeActivationDecisionSchema
->;
-export type StoreActivationPlan = z.infer<typeof storeActivationPlanSchema>;
-export type StoreQuerySet = z.infer<typeof storeQuerySetSchema>;
-export type EvidenceSourceType = z.infer<typeof evidenceSourceTypeSchema>;
-export type EvidenceKind = z.infer<typeof evidenceKindSchema>;
-export type EvidenceProvenance = z.infer<typeof evidenceProvenanceSchema>;
-export type EvidenceItem = z.infer<typeof evidenceItemSchema>;
-export type MemorySlice = z.infer<typeof memorySliceSchema>;
-export type WorkingMemoryActionCandidate = z.infer<
-  typeof workingMemoryActionCandidateSchema
->;
-export type WorkingMemoryConstraint = z.infer<
-  typeof workingMemoryConstraintSchema
->;
-export type WorkingMemoryFocus = z.infer<typeof workingMemoryFocusSchema>;
-export type WorkingMemoryOpenLoop = z.infer<typeof workingMemoryOpenLoopSchema>;
-export type WorkingMemory = z.infer<typeof workingMemorySchema>;
+export type MemoryStoreKind = Infer<typeof memoryStoreKindSchema>;
+export type RetrievalActivationMode = Infer<typeof retrievalActivationModeSchema>;
+export type RetrievalReason = Infer<typeof retrievalReasonSchema>;
+export type RetrievalIntent = Infer<typeof retrievalIntentSchema>;
+export type RetrievalIntentProfile = Infer<typeof retrievalIntentProfileSchema>;
+export type TemporalMemorySourceTier = Infer<typeof temporalMemorySourceTierSchema>;
+export type RetrievalPlan = Infer<typeof retrievalPlanSchema>;
+export type TemporalRetrievalQuery = Infer<typeof temporalRetrievalQuerySchema>;
+export type GraphRetrievalQuery = Infer<typeof graphRetrievalQuerySchema>;
+export type KnowledgeRetrievalQuery = Infer<typeof knowledgeRetrievalQuerySchema>;
+export type StoreActivationDecision = Infer<typeof storeActivationDecisionSchema>;
+export type StoreActivationPlan = Infer<typeof storeActivationPlanSchema>;
+export type StoreQuerySet = Infer<typeof storeQuerySetSchema>;
+export type EvidenceSourceType = Infer<typeof evidenceSourceTypeSchema>;
+export type EvidenceKind = Infer<typeof evidenceKindSchema>;
+export type EvidenceProvenance = Infer<typeof evidenceProvenanceSchema>;
+export type EvidenceItem = Infer<typeof evidenceItemSchema>;
+export type MemorySlice = Infer<typeof memorySliceSchema>;
+export type WorkingMemoryActionCandidate = Infer<typeof workingMemoryActionCandidateSchema>;
+export type WorkingMemoryConstraint = Infer<typeof workingMemoryConstraintSchema>;
+export type WorkingMemoryFocus = Infer<typeof workingMemoryFocusSchema>;
+export type WorkingMemoryOpenLoop = Infer<typeof workingMemoryOpenLoopSchema>;
+export type WorkingMemory = Infer<typeof workingMemorySchema>;

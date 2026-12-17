@@ -1,8 +1,4 @@
-import {
-  runtimeRecentActivityQuerySchema,
-  runtimeTurnListQuerySchema,
-  runtimeTurnParamSchema,
-} from "@neobuni/contracts";
+import { runtimeRecentActivityQuerySchema, runtimeTurnListQuerySchema, runtimeTurnParamSchema } from "@neobuni/contracts";
 import {
   getConversation,
   getRuntimeTurn,
@@ -11,117 +7,73 @@ import {
   listRuntimeSpansByTurn,
   listRuntimeTurnsByConversation,
 } from "@neobuni/db";
-import { ORPCError } from "@orpc/server";
+import { Effect } from "effect";
 
-import { protectedProcedure } from "../index";
-import { run } from "../run";
+import { procedureWithInput, requireOwned, routesFor } from "./shared";
 
-const requireConversation = async (
-  profileId: string,
-  conversationId: string
-) => {
-  const conversation = await run(getConversation(conversationId));
-
-  if (!conversation || conversation.profileId !== profileId) {
-    throw new ORPCError("NOT_FOUND", { message: "Conversation not found" });
-  }
-
-  return conversation;
-};
-
-const requireRuntimeTurn = async (profileId: string, turnId: string) => {
-  const turn = await run(getRuntimeTurn(turnId));
-
-  if (!turn || turn.profileId !== profileId) {
-    throw new ORPCError("NOT_FOUND", { message: "Runtime turn not found" });
-  }
-
-  return turn;
-};
+const runtimeRoute = routesFor(["Runtime"]);
+const requireConversation = (profileId: string, conversationId: string) =>
+  requireOwned(getConversation(conversationId), profileId, "conversation", conversationId, "Conversation not found");
+const requireRuntimeTurn = (profileId: string, turnId: string) =>
+  requireOwned(getRuntimeTurn(turnId), profileId, "runtime_turn", turnId, "Runtime turn not found");
 
 export const runtimeRouter = {
-  recentActivity: protectedProcedure
-    .route({
-      method: "GET",
-      path: "/runtime/recent-activity",
-      summary: "List recent runtime activity",
-      description:
-        "Return running turns, recently failed or aborted turns, and recent failed spans for the current profile.",
-      tags: ["Runtime"],
-    })
-    .input(runtimeRecentActivityQuerySchema)
-    .handler(async ({ input, context }) => {
-      const { profileId } = context;
-      const { limit } = input;
-
-      const [runningTurns, recentProblemTurns, recentFailedSpans] =
-        await Promise.all([
-          run(
-            listRecentRuntimeTurns(profileId, { statuses: ["running"], limit })
-          ),
-          run(
-            listRecentRuntimeTurns(profileId, {
-              statuses: ["failed", "aborted"],
-              limit,
-            })
-          ),
-          run(
-            listRecentRuntimeSpans({
-              profileId,
-              statuses: ["failed"],
-              limit,
-            })
-          ),
-        ]);
-
-      return { runningTurns, recentProblemTurns, recentFailedSpans };
-    }),
-
-  listTurns: protectedProcedure
-    .route({
-      method: "GET",
-      path: "/conversations/{conversationId}/turns",
-      summary: "List conversation turns",
-      description:
-        "Return the runtime turns recorded for one conversation owned by the current profile.",
-      tags: ["Runtime"],
-    })
-    .input(runtimeTurnListQuerySchema)
-    .handler(async ({ input, context }) => {
-      await requireConversation(context.profileId, input.conversationId);
-
-      return run(
-        listRuntimeTurnsByConversation(context.profileId, input.conversationId)
-      );
-    }),
-
-  getTurn: protectedProcedure
-    .route({
-      method: "GET",
-      path: "/runtime/turns/{turnId}",
-      summary: "Get a runtime turn",
-      description:
-        "Return one runtime turn owned by the current profile, or 404 when it does not exist.",
-      tags: ["Runtime"],
-    })
-    .input(runtimeTurnParamSchema)
-    .handler(({ input, context }) =>
-      requireRuntimeTurn(context.profileId, input.turnId)
+  recentActivity: procedureWithInput(
+    "runtime.recentActivity",
+    runtimeRoute(
+      "GET",
+      "/runtime/recent-activity",
+      "List recent runtime activity",
+      "Return running turns, recently failed or aborted turns, and recent failed spans for the current profile."
     ),
-
-  listTurnSpans: protectedProcedure
-    .route({
-      method: "GET",
-      path: "/runtime/turns/{turnId}/spans",
-      summary: "List runtime turn spans",
-      description:
-        "Return the ordered spans (model calls, tool calls, retrievals) recorded for one runtime turn.",
-      tags: ["Runtime"],
-    })
-    .input(runtimeTurnParamSchema)
-    .handler(async ({ input, context }) => {
-      await requireRuntimeTurn(context.profileId, input.turnId);
-
-      return run(listRuntimeSpansByTurn(input.turnId));
-    }),
+    runtimeRecentActivityQuerySchema,
+    (input, context) =>
+      Effect.gen(function* () {
+        const { profileId } = context;
+        const { limit } = input;
+        const [runningTurns, recentProblemTurns, recentFailedSpans] = yield* Effect.all(
+          [
+            listRecentRuntimeTurns(profileId, { statuses: ["running"], limit }),
+            listRecentRuntimeTurns(profileId, { statuses: ["failed", "aborted"], limit }),
+            listRecentRuntimeSpans({ profileId, statuses: ["failed"], limit }),
+          ],
+          { concurrency: "unbounded" }
+        );
+        return { runningTurns, recentProblemTurns, recentFailedSpans };
+      })
+  ),
+  listTurns: procedureWithInput(
+    "runtime.listTurns",
+    runtimeRoute(
+      "GET",
+      "/conversations/{conversationId}/turns",
+      "List conversation turns",
+      "Return the runtime turns recorded for one conversation owned by the current profile."
+    ),
+    runtimeTurnListQuerySchema,
+    (input, context) =>
+      requireConversation(context.profileId, input.conversationId).pipe(Effect.andThen(listRuntimeTurnsByConversation(context.profileId, input.conversationId)))
+  ),
+  getTurn: procedureWithInput(
+    "runtime.getTurn",
+    runtimeRoute(
+      "GET",
+      "/runtime/turns/{turnId}",
+      "Get a runtime turn",
+      "Return one runtime turn owned by the current profile, or 404 when it does not exist."
+    ),
+    runtimeTurnParamSchema,
+    (input, context) => requireRuntimeTurn(context.profileId, input.turnId)
+  ),
+  listTurnSpans: procedureWithInput(
+    "runtime.listTurnSpans",
+    runtimeRoute(
+      "GET",
+      "/runtime/turns/{turnId}/spans",
+      "List runtime turn spans",
+      "Return the ordered spans (model calls, tool calls, retrievals) recorded for one runtime turn."
+    ),
+    runtimeTurnParamSchema,
+    (input, context) => requireRuntimeTurn(context.profileId, input.turnId).pipe(Effect.andThen(listRuntimeSpansByTurn(input.turnId)))
+  ),
 };

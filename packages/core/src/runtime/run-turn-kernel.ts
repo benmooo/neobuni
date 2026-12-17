@@ -1,12 +1,4 @@
-import type {
-  EvidenceItem,
-  ExpressionContext,
-  ExpressionSignalDriver,
-  GoalPromptContext,
-  RetrievalReason,
-  SoulConfig,
-  TurnContext,
-} from "@neobuni/contracts";
+import type { EvidenceItem, ExpressionContext, ExpressionSignalDriver, GoalPromptContext, RetrievalReason, SoulConfig, TurnContext } from "@neobuni/contracts";
 
 import { buildMemoryFusionResult } from "../cognition/memory-fusion";
 import { buildRendererState, compileExpressionSet } from "../expression";
@@ -67,9 +59,7 @@ const runTurnKernel = (input: {
         : undefined,
   });
   const signalProfile = summarizeSignalSet(input.turnContext.signals);
-  const signalDrivers = signalProfile.topSignals.filter(
-    (signal) => signal.consumptionMode !== "observe"
-  ) as ExpressionSignalDriver[];
+  const signalDrivers = signalProfile.topSignals.filter((signal) => signal.consumptionMode !== "observe") as ExpressionSignalDriver[];
   const textExpressionContext: ExpressionContext = {
     userIntent: soulRuntime.appraisal.userIntent,
     emotionalLoad: soulRuntime.appraisal.emotionalLoad,

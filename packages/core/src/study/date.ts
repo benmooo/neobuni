@@ -19,19 +19,10 @@ const addLocalDays = (localDate: string, days: number): string => {
   return toLocalDate(parsed);
 };
 
-const dayOfWeek = (localDate: string): number =>
-  parseLocalDate(localDate).getUTCDay();
+const dayOfWeek = (localDate: string): number => parseLocalDate(localDate).getUTCDay();
 
-const diffLocalDays = (from: string, to: string): number =>
-  Math.round(
-    (parseLocalDate(to).getTime() - parseLocalDate(from).getTime()) / 86_400_000
-  );
+const diffLocalDays = (from: string, to: string): number => Math.round((parseLocalDate(to).getTime() - parseLocalDate(from).getTime()) / 86_400_000);
 
-/**
- * Local date-times use `YYYY-MM-DDTHH:mm(:ss)` without a timezone offset.
- * Comparing them lexicographically is safe because the format is fixed and
- * zero-padded, but normalizing through UTC keeps seconds optional.
- */
 const localDateTimeToEpoch = (value: string): number => {
   const withSeconds = value.length === 16 ? `${value}:00` : value;
   const parsed = Date.parse(`${withSeconds}Z`);
@@ -41,8 +32,7 @@ const localDateTimeToEpoch = (value: string): number => {
   return parsed;
 };
 
-const compareLocalDateTime = (left: string, right: string): number =>
-  localDateTimeToEpoch(left) - localDateTimeToEpoch(right);
+const compareLocalDateTime = (left: string, right: string): number => localDateTimeToEpoch(left) - localDateTimeToEpoch(right);
 
 const addMinutesToClock = (clock: string, minutes: number): string => {
   const [hours = 0, mins = 0] = clock.split(":").map(Number);
@@ -52,11 +42,9 @@ const addMinutesToClock = (clock: string, minutes: number): string => {
   return `${String(nextHours).padStart(2, "0")}:${String(nextMinutes).padStart(2, "0")}`;
 };
 
-const toLocalDateTime = (localDate: string, clock: string): string =>
-  `${localDate}T${clock}`;
+const toLocalDateTime = (localDate: string, clock: string): string => `${localDate}T${clock}`;
 
-const localDateOf = (localDateTime: string): string =>
-  localDateTime.slice(0, 10);
+const localDateOf = (localDateTime: string): string => localDateTime.slice(0, 10);
 
 export {
   addLocalDays,

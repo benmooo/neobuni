@@ -1,28 +1,7 @@
-import type {
-  Goal,
-  StudyCheck,
-  StudyGoalConfig,
-  StudyMastery,
-  StudyPlanNode,
-  StudyPlanView,
-  StudyProgress,
-  StudySession,
-} from "@neobuni/contracts";
-import {
-  computeStudyProgress,
-  localDateInTimeZone,
-  localDateTimeInTimeZone,
-  selectNextStudySession,
-} from "@neobuni/core";
-import {
-  getLatestStudyPlan,
-  getStudyGoalConfig,
-  listGoals,
-  listStudyChecks,
-  listStudyMastery,
-  listStudySessions,
-  runRepo,
-} from "@neobuni/db";
+import type { Goal, StudyCheck, StudyGoalConfig, StudyMastery, StudyPlanNode, StudyPlanView, StudyProgress, StudySession } from "@neobuni/contracts";
+import { computeStudyProgress, localDateInTimeZone, localDateTimeInTimeZone, selectNextStudySession } from "@neobuni/core";
+import { getLatestStudyPlan, getStudyGoalConfig, listGoals, listStudyChecks, listStudyMastery, listStudySessions } from "@neobuni/db";
+import { Effect } from "effect";
 
 interface StudySnapshot {
   checks: StudyCheck[];
@@ -38,31 +17,20 @@ interface StudySnapshot {
   sessions: StudySession[];
 }
 
-const loadStudySnapshot = async (input: {
-  now?: Date;
-  profileId: string;
-}): Promise<StudySnapshot | null> => {
-  const goals = await runRepo(listGoals(input.profileId, "active"));
+const loadStudySnapshot = Effect.fn("study.loadSnapshot")(function* (input: { now?: Date; profileId: string }) {
+  const goals = yield* listGoals(input.profileId, "active");
   for (const goal of goals) {
-    const config = await runRepo(getStudyGoalConfig(goal.id));
-    if (!config) {
+    const [config, plan] = yield* Effect.all([getStudyGoalConfig(goal.id), getLatestStudyPlan({ goalId: goal.id, status: "active" })], {
+      concurrency: "unbounded",
+    });
+    if (!(config && plan)) {
       continue;
     }
-    const plan = await runRepo(
-      getLatestStudyPlan({ goalId: goal.id, status: "active" })
-    );
-    if (!plan) {
-      continue;
-    }
-    const [allSessions, mastery, checks] = await Promise.all([
-      runRepo(listStudySessions(goal.id)),
-      runRepo(listStudyMastery(goal.id)),
-      runRepo(listStudyChecks(goal.id)),
-    ]);
+    const [allSessions, mastery, checks] = yield* Effect.all([listStudySessions(goal.id), listStudyMastery(goal.id), listStudyChecks(goal.id)], {
+      concurrency: "unbounded",
+    });
     const nodeIds = new Set(plan.nodes.map((node) => node.id));
-    const sessions = allSessions.filter((session) =>
-      nodeIds.has(session.planNodeId)
-    );
+    const sessions = allSessions.filter((session) => nodeIds.has(session.planNodeId));
     const now = input.now ?? new Date();
     const nowLocalDateTime = localDateTimeInTimeZone(now, config.timezone);
     const progress = computeStudyProgress({
@@ -76,21 +44,14 @@ const loadStudySnapshot = async (input: {
       sessions,
       targetAt: config.targetAt,
     });
-    const session = selectNextStudySession({
-      nowLocalDateTime,
-      sessions,
-    });
-    const node = session
-      ? (plan.nodes.find((item) => item.id === session.planNodeId) ?? null)
-      : null;
-
+    const session = selectNextStudySession({ nowLocalDateTime, sessions });
     return {
       checks,
       config,
       goal,
       localDate: localDateInTimeZone(now, config.timezone),
       mastery,
-      node,
+      node: session ? (plan.nodes.find((item) => item.id === session.planNodeId) ?? null) : null,
       nowLocalDateTime,
       plan,
       progress,
@@ -99,7 +60,7 @@ const loadStudySnapshot = async (input: {
     };
   }
   return null;
-};
+});
 
 export type { StudySnapshot };
 export { loadStudySnapshot };

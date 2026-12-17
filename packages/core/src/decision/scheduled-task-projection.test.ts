@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@effect/vitest";
 import { projectLegacyTaskRunAsAction } from "./scheduled-task-projection";
 
 const taskRun = {
@@ -27,9 +27,6 @@ describe("projectLegacyTaskRunAsAction", () => {
   });
 
   test("does not require reconciliation when no channel target exists", () => {
-    expect(
-      projectLegacyTaskRunAsAction({ ...taskRun, inputSnapshot: null })
-        .requiresExternalReconciliation
-    ).toBe(false);
+    expect(projectLegacyTaskRunAsAction({ ...taskRun, inputSnapshot: null }).requiresExternalReconciliation).toBe(false);
   });
 });

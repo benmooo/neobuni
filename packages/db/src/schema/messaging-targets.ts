@@ -1,9 +1,4 @@
-import {
-  integer,
-  sqliteTable,
-  text,
-  uniqueIndex,
-} from "drizzle-orm/sqlite-core";
+import { integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 import { profilesTable } from "./profiles";
 
@@ -27,13 +22,7 @@ const messagingTargetsTable = sqliteTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (table) => [
-    uniqueIndex("messaging_targets_profile_platform_alias_idx").on(
-      table.profileId,
-      table.platform,
-      table.alias
-    ),
-  ]
+  (table) => [uniqueIndex("messaging_targets_profile_platform_alias_idx").on(table.profileId, table.platform, table.alias)]
 );
 
 export { messagingTargetsTable };

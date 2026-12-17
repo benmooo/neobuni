@@ -39,7 +39,6 @@ import { buttonVariants } from "../../ui/button";
 import { Conversation, Turn } from "./conversation";
 import { Markdown } from "./markdown";
 
-/** the page a question is asked from, sent as a `data-client` part */
 export interface AIChatClientData {
   location: string;
   title: string;
@@ -47,15 +46,13 @@ export interface AIChatClientData {
 
 export interface AIChatOptions<Message extends UIMessage = UIMessage> {
   chat: UseChatHelpers<Message>;
-  /** under the title of a new chat */
+
   description?: ReactNode;
-  /** renders a part other than text, such as a tool call, keep it stable so settled messages skip re-rendering */
+
   renderPart?: (part: Message["parts"][number], live: boolean) => ReactNode;
   suggestions?: string[];
-  /** the message to send for a question, defaults to its text with `AIChatClientData` */
-  toMessage?: (
-    text: string
-  ) => Parameters<UseChatHelpers<Message>["sendMessage"]>[0];
+
+  toMessage?: (text: string) => Parameters<UseChatHelpers<Message>["sendMessage"]>[0];
 }
 
 interface ChatState extends AIChatOptions {
@@ -64,20 +61,13 @@ interface ChatState extends AIChatOptions {
   send: (text: string) => void;
 }
 
-// separate from the chat, so layouts reading `open` skip the updates of a streaming answer
 const OpenContext = createContext<{
   open: boolean;
   setOpen: (open: boolean) => void;
 } | null>(null);
 const ChatContext = createContext<ChatState | null>(null);
 
-/**
- * The chat state, `Ctrl + /` opens it and `Escape` closes it.
- */
-export function AIChatProvider<Message extends UIMessage>({
-  children,
-  ...options
-}: AIChatOptions<Message> & { children: ReactNode }) {
+export function AIChatProvider<Message extends UIMessage>({ children, ...options }: AIChatOptions<Message> & { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const openState = useMemo(() => ({ open, setOpen }), [open]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -129,7 +119,6 @@ export function AIChatProvider<Message extends UIMessage>({
   );
 }
 
-/** whether the chat is open */
 export function useAIChat() {
   return use(OpenContext)!;
 }
@@ -138,7 +127,6 @@ function useChatState() {
   return use(ChatContext)!;
 }
 
-/** the chat panel, for the `aiChat` option of docs layouts */
 export function AIChatPanel() {
   return (
     <div className="flex size-full flex-col">
@@ -158,10 +146,7 @@ export function AIChatHeader() {
 
   return (
     <div className="flex h-12 shrink-0 items-center gap-0.5 ps-3 pe-1.5">
-      <p
-        className="flex-1 truncate text-fd-muted-foreground text-sm motion-safe:animate-fd-roll-in"
-        key={title}
-      >
+      <p className="flex-1 truncate text-fd-muted-foreground text-sm motion-safe:animate-fd-roll-in" key={title}>
         {title}
       </p>
       {first && (
@@ -185,8 +170,7 @@ export function AIChatHeader() {
 }
 
 export function AIChatMessages({ className }: { className?: string }) {
-  const { chat, busy, renderPart, description, suggestions, send, inputRef } =
-    useChatState();
+  const { chat, busy, renderPart, description, suggestions, send, inputRef } = useChatState();
   const t = useTranslations({ note: "AI chat" });
   const last = chat.messages.at(-1);
   const turns: UIMessage[][] = [];
@@ -207,32 +191,13 @@ export function AIChatMessages({ className }: { className?: string }) {
     return (
       <Conversation className={className}>
         <div className="mt-auto flex flex-col">
-          <p className="font-medium text-lg tracking-tight motion-safe:animate-fd-roll-in">
-            {t("What do you want to know?")}
+          <p className="font-medium text-lg tracking-tight motion-safe:animate-fd-roll-in">{t("What do you want to know?")}</p>
+          <p className="mt-1 text-fd-muted-foreground text-sm motion-safe:animate-fd-roll-in" style={stagger()}>
+            {description ?? t("Answers come from the docs, AI can make mistakes.")}
           </p>
-          <p
-            className="mt-1 text-fd-muted-foreground text-sm motion-safe:animate-fd-roll-in"
-            style={stagger()}
-          >
-            {description ??
-              t("Answers come from the docs, AI can make mistakes.")}
-          </p>
-          <ul
-            aria-label={t("Suggestions", { note: "aria-label" })}
-            className="mt-4 flex flex-wrap gap-1.5"
-          >
-            {(
-              suggestions ?? [
-                t("Summarize this page"),
-                t("How do I get started?"),
-                t("What can I customize?"),
-              ]
-            ).map((question) => (
-              <li
-                className="motion-safe:animate-fd-roll-in"
-                key={question}
-                style={stagger(100)}
-              >
+          <ul aria-label={t("Suggestions", { note: "aria-label" })} className="mt-4 flex flex-wrap gap-1.5">
+            {(suggestions ?? [t("Summarize this page"), t("How do I get started?"), t("What can I customize?")]).map((question) => (
+              <li className="motion-safe:animate-fd-roll-in" key={question} style={stagger(100)}>
                 <button
                   className="flex h-7 items-center rounded-lg border px-3 text-[13px] text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-accent-foreground"
                   onClick={() => {
@@ -269,12 +234,7 @@ export function AIChatMessages({ className }: { className?: string }) {
               />
             ))}
             {latest && busy && isPending(last) && <Thinking />}
-            {latest && chat.error && (
-              <Failure
-                onRetry={() => chat.regenerate()}
-                reason={chat.error.message}
-              />
-            )}
+            {latest && chat.error && <Failure onRetry={() => chat.regenerate()} reason={chat.error.message} />}
           </Turn>
         );
       })}
@@ -285,7 +245,6 @@ export function AIChatMessages({ className }: { className?: string }) {
 const StorageKey = "__ai_search_input";
 const field = "col-start-1 row-start-1 px-1.5 py-1";
 
-/** the question form, its draft survives reloads */
 export function AIChatInput({ className }: { className?: string }) {
   const { open } = useAIChat();
   const { chat, busy, send, inputRef } = useChatState();
@@ -298,7 +257,6 @@ export function AIChatInput({ className }: { className?: string }) {
     localStorage.setItem(StorageKey, value);
   }
 
-  // read after hydration, as the server has no drafts
   useEffect(() => {
     const draft = localStorage.getItem(StorageKey);
     if (draft) {
@@ -318,7 +276,6 @@ export function AIChatInput({ className }: { className?: string }) {
         "flex items-end gap-1 rounded-lg border bg-fd-popover p-1.5 text-fd-popover-foreground shadow-black/5 shadow-lg transition-[border-color,box-shadow] duration-200 focus-within:border-fd-ring/40 focus-within:ring-4 focus-within:ring-fd-primary/5",
         className
       )}
-      // pressing the padding focuses the input
       onMouseDown={(e) => {
         if (e.target !== e.currentTarget) {
           return;
@@ -338,13 +295,9 @@ export function AIChatInput({ className }: { className?: string }) {
       <div className="grid flex-1 text-sm">
         <textarea
           aria-label={t("Message", { note: "aria-label" })}
-          className={cn(
-            field,
-            "resize-none bg-transparent placeholder:text-fd-muted-foreground focus-visible:outline-none"
-          )}
+          className={cn(field, "resize-none bg-transparent placeholder:text-fd-muted-foreground focus-visible:outline-none")}
           onChange={(e) => update(e.target.value)}
           onKeyDown={(e) => {
-            // keyCode 229: Safari fires `compositionend` before this keydown, `isComposing` is already false
             if (e.nativeEvent.isComposing || e.keyCode === 229) {
               return;
             }
@@ -353,31 +306,17 @@ export function AIChatInput({ className }: { className?: string }) {
               e.currentTarget.form?.requestSubmit();
             }
           }}
-          placeholder={
-            chat.messages.length > 0
-              ? t("Ask a follow-up")
-              : t("Ask a question")
-          }
+          placeholder={chat.messages.length > 0 ? t("Ask a follow-up") : t("Ask a question")}
           ref={inputRef}
           rows={1}
           value={input}
         />
-        <div
-          aria-hidden
-          className={cn(
-            field,
-            "wrap-break-word invisible max-h-40 overflow-hidden whitespace-pre-wrap"
-          )}
-        >
+        <div aria-hidden className={cn(field, "wrap-break-word invisible max-h-40 overflow-hidden whitespace-pre-wrap")}>
           {`${input}\n`}
         </div>
       </div>
       <button
-        aria-label={
-          busy
-            ? t("Stop", { note: "aria-label" })
-            : t("Send", { note: "aria-label" })
-        }
+        aria-label={busy ? t("Stop", { note: "aria-label" }) : t("Send", { note: "aria-label" })}
         className="flex size-7 shrink-0 items-center justify-center rounded-md bg-fd-primary text-fd-primary-foreground transition-[background-color,color,scale] duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring active:scale-90 disabled:bg-fd-accent disabled:text-fd-muted-foreground motion-reduce:transition-none"
         disabled={!(busy || text)}
         onClick={
@@ -390,17 +329,12 @@ export function AIChatInput({ className }: { className?: string }) {
         }
         type={busy ? "button" : "submit"}
       >
-        <IconSwap
-          from={<ArrowUpIcon className="size-4" strokeWidth={2.25} />}
-          swapped={busy}
-          to={<SquareIcon className="size-3 fill-current" />}
-        />
+        <IconSwap from={<ArrowUpIcon className="size-4" strokeWidth={2.25} />} swapped={busy} to={<SquareIcon className="size-3 fill-current" />} />
       </button>
     </form>
   );
 }
 
-/** a floating button that toggles the chat */
 export function AIChatTrigger({ className }: { className?: string }) {
   const { open, setOpen } = useAIChat();
   const t = useTranslations({ note: "AI chat" });
@@ -423,27 +357,16 @@ export function AIChatTrigger({ className }: { className?: string }) {
   );
 }
 
-export function AIChatSources({
-  sources,
-}: {
-  sources: { url: string; title?: string | null; label?: string | null }[];
-}) {
+export function AIChatSources({ sources }: { sources: { url: string; title?: string | null; label?: string | null }[] }) {
   const t = useTranslations({ note: "AI chat" });
   if (sources.length === 0) {
     return null;
   }
 
   return (
-    <ol
-      aria-label={t("Sources", { note: "aria-label" })}
-      className="flex flex-wrap gap-1.5"
-    >
+    <ol aria-label={t("Sources", { note: "aria-label" })} className="flex flex-wrap gap-1.5">
       {sources.map((source, i) => (
-        <li
-          className="motion-safe:animate-fd-roll-in"
-          key={i}
-          style={stagger()}
-        >
+        <li className="motion-safe:animate-fd-roll-in" key={i} style={stagger()}>
           <Link
             className="flex h-7 max-w-56 items-center gap-1.5 rounded-lg border bg-fd-card ps-1.5 pe-2 text-fd-muted-foreground text-xs transition-colors hover:bg-fd-accent hover:text-fd-accent-foreground"
             href={source.url}
@@ -459,7 +382,6 @@ export function AIChatSources({
   );
 }
 
-/** a call of the docs search tool, expandable to the found pages */
 export function AIChatSearch({
   part,
   live,
@@ -487,11 +409,7 @@ export function AIChatSearch({
         continue;
       }
       links.push(
-        <Link
-          className="truncate transition-colors hover:text-fd-accent-foreground"
-          href={doc.url}
-          key={doc.url}
-        >
+        <Link className="truncate transition-colors hover:text-fd-accent-foreground" href={doc.url} key={doc.url}>
           {doc.title}
         </Link>
       );
@@ -499,24 +417,11 @@ export function AIChatSearch({
   }
 
   return (
-    <Collapsible.Root
-      className="motion-safe:animate-fd-fade-in"
-      disabled={links.length === 0}
-    >
+    <Collapsible.Root className="motion-safe:animate-fd-fade-in" disabled={links.length === 0}>
       <Collapsible.Trigger className="group/trigger -ms-1 flex max-w-full items-center gap-2 rounded-md py-0.5 ps-1 pe-1.5 text-start text-fd-muted-foreground text-sm transition-colors not-data-disabled:hover:text-fd-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring">
-        <span className="flex w-4 shrink-0 justify-center [&_svg]:size-3.5">
-          {running ? <Spinner /> : <SearchIcon />}
-        </span>
-        <span
-          className={cn("shrink-0", running && "motion-safe:animate-pulse")}
-        >
-          {label}
-        </span>
-        {part.input?.query && (
-          <span className="truncate text-fd-muted-foreground/75">
-            “{part.input.query}”
-          </span>
-        )}
+        <span className="flex w-4 shrink-0 justify-center [&_svg]:size-3.5">{running ? <Spinner /> : <SearchIcon />}</span>
+        <span className={cn("shrink-0", running && "motion-safe:animate-pulse")}>{label}</span>
+        {part.input?.query && <span className="truncate text-fd-muted-foreground/75">“{part.input.query}”</span>}
         {done && (
           <span className="shrink-0 text-fd-muted-foreground/75 text-xs tabular-nums">
             {links.length === 1
@@ -529,15 +434,12 @@ export function AIChatSearch({
         <ChevronRightIcon className="size-3.5 shrink-0 opacity-50 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-data-disabled/trigger:hidden group-data-panel-open/trigger:rotate-90 motion-reduce:transition-none rtl:rotate-180" />
       </Collapsible.Trigger>
       <Collapsible.Panel className="h-(--collapsible-panel-height) overflow-hidden transition-[height,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] data-ending-style:h-0 data-starting-style:h-0 data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none">
-        <div className="ms-[7.5px] mt-1.5 flex flex-col gap-1 border-s ps-4 pb-1 text-fd-muted-foreground text-xs">
-          {links}
-        </div>
+        <div className="ms-[7.5px] mt-1.5 flex flex-col gap-1 border-s ps-4 pb-1 text-fd-muted-foreground text-xs">{links}</div>
       </Collapsible.Panel>
     </Collapsible.Root>
   );
 }
 
-/** memoized, as settled messages keep their identity while an answer streams */
 const Message = memo(function Message({
   message,
   live,
@@ -557,9 +459,7 @@ const Message = memo(function Message({
   if (message.role === "user") {
     return (
       <div className="flex justify-end motion-safe:animate-fd-roll-in">
-        <p className="wrap-break-word max-w-[85%] whitespace-pre-wrap rounded-xl bg-fd-secondary px-3 py-1.5 text-fd-secondary-foreground text-sm">
-          {text}
-        </p>
+        <p className="wrap-break-word max-w-[85%] whitespace-pre-wrap rounded-xl bg-fd-secondary px-3 py-1.5 text-fd-secondary-foreground text-sm">{text}</p>
       </div>
     );
   }
@@ -569,13 +469,7 @@ const Message = memo(function Message({
     if (part.type !== "text") {
       items.push(<Fragment key={i}>{renderPart?.(part, live)}</Fragment>);
     } else if (part.text) {
-      items.push(
-        <Markdown
-          key={i}
-          live={live && part.state === "streaming"}
-          text={part.text}
-        />
-      );
+      items.push(<Markdown key={i} live={live && part.state === "streaming"} text={part.text} />);
     }
   }
 
@@ -592,11 +486,7 @@ const Message = memo(function Message({
         >
           <CopyAction className={small} text={text} />
           {last && (
-            <Action
-              className={small}
-              label={t("Retry")}
-              onClick={() => void onRetry()}
-            >
+            <Action className={small} label={t("Retry")} onClick={() => void onRetry()}>
               <RefreshCwIcon />
             </Action>
           )}
@@ -608,7 +498,6 @@ const Message = memo(function Message({
 
 const small = "size-6 [&_svg]:size-3.5";
 
-/** nothing shows yet, or the model reads what a tool returned */
 function isPending(message: UIMessage | undefined) {
   const part = message?.role === "assistant" ? message.parts.at(-1) : undefined;
   if (part?.type === "text") {
@@ -620,7 +509,6 @@ function isPending(message: UIMessage | undefined) {
   return true;
 }
 
-/** shown a beat late, so quick answers never flash it */
 function Thinking() {
   const t = useTranslations({ note: "AI chat" });
 
@@ -644,44 +532,24 @@ function Failure({ reason, onRetry }: { reason: string; onRetry: () => void }) {
       className="flex items-center gap-3 rounded-lg bg-fd-error/5 py-2 ps-3 pe-2 text-sm ring-1 ring-fd-error/15 motion-safe:animate-fd-roll-in"
       role="alert"
     >
-      <span
-        aria-hidden
-        className="size-1.5 shrink-0 rounded-full bg-fd-error"
-      />
+      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-fd-error" />
       <div className="min-w-0 flex-1">
         <p>{t("Something went wrong.")}</p>
-        <p className="wrap-break-word line-clamp-2 text-fd-muted-foreground text-xs">
-          {reason}
-        </p>
+        <p className="wrap-break-word line-clamp-2 text-fd-muted-foreground text-xs">{reason}</p>
       </div>
-      <button
-        className={cn(
-          buttonVariants({ variant: "outline", size: "sm" }),
-          "shrink-0"
-        )}
-        onClick={onRetry}
-        type="button"
-      >
+      <button className={cn(buttonVariants({ variant: "outline", size: "sm" }), "shrink-0")} onClick={onRetry} type="button">
         {t("Try again")}
       </button>
     </div>
   );
 }
 
-function Action({
-  label,
-  className,
-  ...props
-}: Omit<ComponentProps<"button">, "aria-label"> & { label: string }) {
+function Action({ label, className, ...props }: Omit<ComponentProps<"button">, "aria-label"> & { label: string }) {
   return (
     <Tooltip.Root>
       <Tooltip.Trigger
         aria-label={label}
-        className={cn(
-          buttonVariants({ variant: "ghost" }),
-          "size-7 p-0 text-fd-muted-foreground [&_svg]:size-4",
-          className
-        )}
+        className={cn(buttonVariants({ variant: "ghost" }), "size-7 p-0 text-fd-muted-foreground [&_svg]:size-4", className)}
         {...props}
       />
       <Tooltip.Portal>
@@ -697,32 +565,17 @@ function Action({
 
 function CopyAction({ text, className }: { text: string; className?: string }) {
   const t = useTranslations({ note: "AI chat" });
-  const [checked, onClick] = useCopyButton(() =>
-    navigator.clipboard.writeText(text)
-  );
+  const [checked, onClick] = useCopyButton(() => navigator.clipboard.writeText(text));
 
   return (
-    <Action
-      className={className}
-      label={checked ? t("Copied") : t("Copy")}
-      onClick={onClick}
-    >
+    <Action className={className} label={checked ? t("Copied") : t("Copy")} onClick={onClick}>
       <IconSwap from={<CopyIcon />} swapped={checked} to={<CheckIcon />} />
     </Action>
   );
 }
 
-function IconSwap({
-  swapped,
-  from,
-  to,
-}: {
-  swapped: boolean;
-  from: ReactNode;
-  to: ReactNode;
-}) {
-  const layer =
-    "col-start-1 row-start-1 flex transition-[opacity,scale,filter] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
+function IconSwap({ swapped, from, to }: { swapped: boolean; from: ReactNode; to: ReactNode }) {
+  const layer = "col-start-1 row-start-1 flex transition-[opacity,scale,filter] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
   const hidden = "scale-50 opacity-0 blur-[2px]";
 
   return (
@@ -749,11 +602,7 @@ const orbit = [1.6, 1.35, 1.15, 1, 0.85, 0.72, 0.6].map((r, i) => {
 
 function Spinner() {
   return (
-    <svg
-      aria-hidden
-      className="size-4 shrink-0 text-fd-primary motion-safe:animate-spin motion-safe:[animation-duration:1.2s]"
-      viewBox="0 0 16 16"
-    >
+    <svg aria-hidden className="size-4 shrink-0 text-fd-primary motion-safe:animate-spin motion-safe:[animation-duration:1.2s]" viewBox="0 0 16 16">
       {orbit.map((dot, i) => (
         <circle key={i} {...dot} fill="currentColor" />
       ))}

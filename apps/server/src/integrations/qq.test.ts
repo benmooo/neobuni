@@ -1,242 +1,188 @@
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect, Layer } from "effect";
 
-import {
-  listQqTargets,
-  resetQqAccessTokenCacheForTest,
-  sendQqMessage,
-} from "./qq";
+import { HttpClient, type HttpClientShape } from "../effect/http";
+import { type QqIntegrationConfig, QqService } from "./qq";
+import { setupTestSchema, testDatabaseLayer } from "./test-support";
 
-const originalEnv = {
-  appId: process.env.NEOBUNI_QQ_APP_ID,
-  appSecret: process.env.NEOBUNI_QQ_APP_SECRET,
-  baseUrl: process.env.NEOBUNI_QQ_BASE_URL,
-  targetsJson: process.env.NEOBUNI_QQ_TARGETS_JSON,
+const baseConfig: QqIntegrationConfig = {
+  appId: "qq_app_123",
+  appSecret: "qq_secret_123",
+  baseUrl: "https://api.sgroup.qq.com",
+  targetsJson: JSON.stringify({
+    family_group: {
+      targetType: "group_openid",
+      targetId: "group_openid_123",
+    },
+    best_friend: {
+      targetType: "user_openid",
+      targetId: "user_openid_456",
+    },
+  }),
 };
 
-const originalFetch = globalThis.fetch;
+const makeLayer = (config: QqIntegrationConfig, request: HttpClientShape["request"]) =>
+  QqService.layerFromConfig(config).pipe(Layer.provide(HttpClient.layerTest({ request })), Layer.provideMerge(testDatabaseLayer()));
+
+const jsonResponse = (payload: unknown) =>
+  new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+
+const withCalls = (
+  handler: (url: string) => Response
+): {
+  calls: Array<{
+    url: string;
+    method: string;
+    body: string;
+    headers: Record<string, string>;
+  }>;
+  request: HttpClientShape["request"];
+} => {
+  const calls: Array<{
+    url: string;
+    method: string;
+    body: string;
+    headers: Record<string, string>;
+  }> = [];
+  return {
+    calls,
+    request: (input, init) => {
+      const url = String(input);
+      const headers = Object.fromEntries(Object.entries(init?.headers ?? {}).map(([key, value]) => [key, String(value)]));
+      calls.push({
+        url,
+        method: init?.method ?? "GET",
+        body: typeof init?.body === "string" ? init.body : "",
+        headers,
+      });
+      return Effect.succeed(handler(url));
+    },
+  };
+};
 
 describe("qq integration", () => {
-  beforeEach(() => {
-    process.env.NEOBUNI_QQ_APP_ID = "qq_app_123";
-    process.env.NEOBUNI_QQ_APP_SECRET = "qq_secret_123";
-    process.env.NEOBUNI_QQ_BASE_URL = "https://api.sgroup.qq.com";
-    process.env.NEOBUNI_QQ_TARGETS_JSON = JSON.stringify({
-      family_group: {
-        targetType: "group_openid",
-        targetId: "group_openid_123",
-      },
-      best_friend: {
-        targetType: "user_openid",
-        targetId: "user_openid_456",
-      },
-    });
-    resetQqAccessTokenCacheForTest();
-  });
-
-  afterEach(() => {
-    process.env.NEOBUNI_QQ_APP_ID = originalEnv.appId;
-    process.env.NEOBUNI_QQ_APP_SECRET = originalEnv.appSecret;
-    process.env.NEOBUNI_QQ_BASE_URL = originalEnv.baseUrl;
-    process.env.NEOBUNI_QQ_TARGETS_JSON = originalEnv.targetsJson;
-    globalThis.fetch = originalFetch;
-    resetQqAccessTokenCacheForTest();
-  });
-
-  test("fetches an access token and sends a group text message through the resolved alias", async () => {
-    const calls: Array<{
-      url: string;
-      method: string;
-      body: string;
-      headers: Record<string, string>;
-    }> = [];
-
-    globalThis.fetch = (async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? "GET";
-      const body = typeof init?.body === "string" ? init.body : "";
-      const headers = Object.fromEntries(
-        Object.entries(init?.headers ?? {}).map(([key, value]) => [
-          key,
-          String(value),
-        ])
-      );
-
-      calls.push({
-        url,
-        method,
-        body,
-        headers,
-      });
-
-      if (url === "https://bots.qq.com/app/getAppAccessToken") {
-        return new Response(
-          JSON.stringify({
-            access_token: "qq_access_token_123",
-            expires_in: 7200,
-          }),
-          {
-            status: 200,
-            headers: {
-              "Content-Type": "application/json",
-            },
-          }
-        );
-      }
-
-      return new Response(
-        JSON.stringify({
-          id: "qq_message_123",
-          timestamp: 1_716_000_000,
-        }),
-        {
-          status: 200,
-          headers: {
-            "Content-Type": "application/json",
-          },
-        }
-      );
-    }) as typeof fetch;
-
-    const result = await sendQqMessage("profile-qq-test-1", {
-      targetAlias: "family_group",
-      message: {
-        type: "text",
-        text: "今晚八点吃饭",
-      },
-    });
-
-    expect(result.delivered).toBe(true);
-    expect(result.messageId).toBe("qq_message_123");
-    expect(result.target.alias).toBe("family_group");
-    expect(result.target.targetType).toBe("group_openid");
-    expect(result.target.targetId).toBe("group_openid_123");
-    expect(result.deliveryMode).toBe("active");
-    expect(result.messageType).toBe("text");
-    expect(calls).toHaveLength(2);
-    expect(calls[0]?.url).toBe("https://bots.qq.com/app/getAppAccessToken");
-    expect(calls[1]?.url).toBe(
-      "https://api.sgroup.qq.com/v2/groups/group_openid_123/messages"
+  it.effect("sends a group text message through a resolved alias", () => {
+    const { calls, request } = withCalls((url) =>
+      url === "https://bots.qq.com/app/getAppAccessToken"
+        ? jsonResponse({ access_token: "qq_access_token_123", expires_in: 7200 })
+        : jsonResponse({ id: "qq_message_123", timestamp: 1_716_000_000 })
     );
-    expect(calls[1]?.headers.Authorization).toBe("QQBot qq_access_token_123");
-    expect(JSON.parse(calls[1]?.body ?? "{}")).toEqual({
-      content: "今晚八点吃饭",
-      msg_type: 0,
-    });
-  });
-
-  test("uses the only enabled target and includes passive reply context when provided", async () => {
-    process.env.NEOBUNI_QQ_TARGETS_JSON = JSON.stringify({
-      best_friend: {
-        targetType: "user_openid",
-        targetId: "user_openid_456",
-      },
-    });
-
-    const calls: Array<{
-      url: string;
-      method: string;
-      body: string;
-      headers: Record<string, string>;
-    }> = [];
-
-    globalThis.fetch = (async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? "GET";
-      const body = typeof init?.body === "string" ? init.body : "";
-      const headers = Object.fromEntries(
-        Object.entries(init?.headers ?? {}).map(([key, value]) => [
-          key,
-          String(value),
-        ])
-      );
-
-      calls.push({
-        url,
-        method,
-        body,
-        headers,
+    return Effect.gen(function* () {
+      yield* setupTestSchema;
+      const qq = yield* QqService;
+      const result = yield* qq.sendMessage("profile-qq-test-1", {
+        targetAlias: "family_group",
+        message: { type: "text", text: "今晚八点吃饭" },
       });
+      expect(result).toMatchObject({
+        delivered: true,
+        messageId: "qq_message_123",
+        deliveryMode: "active",
+        messageType: "text",
+        target: {
+          alias: "family_group",
+          targetType: "group_openid",
+          targetId: "group_openid_123",
+        },
+      });
+      expect(calls).toHaveLength(2);
+      expect(calls[0]?.url).toBe("https://bots.qq.com/app/getAppAccessToken");
+      expect(calls[1]?.url).toBe("https://api.sgroup.qq.com/v2/groups/group_openid_123/messages");
+      expect(calls[1]?.headers.Authorization).toBe("QQBot qq_access_token_123");
+      expect(JSON.parse(calls[1]?.body ?? "{}")).toEqual({
+        content: "今晚八点吃饭",
+        msg_type: 0,
+      });
+    }).pipe(Effect.provide(makeLayer(baseConfig, request)));
+  });
 
-      if (url === "https://bots.qq.com/app/getAppAccessToken") {
-        return new Response(
-          JSON.stringify({
-            access_token: "qq_access_token_456",
-            expires_in: 7200,
-          }),
-          {
-            status: 200,
-            headers: {
-              "Content-Type": "application/json",
-            },
-          }
-        );
-      }
-
-      return new Response(
-        JSON.stringify({
-          id: "qq_message_456",
-          timestamp: 1_716_000_100,
-        }),
-        {
-          status: 200,
-          headers: {
-            "Content-Type": "application/json",
-          },
-        }
-      );
-    }) as typeof fetch;
-
-    const result = await sendQqMessage("profile-qq-test-1", {
-      message: {
-        type: "text",
-        text: "收到，我来处理",
-      },
-      eventId: "event_123",
-      msgId: "msg_123",
-      msgSeq: 2,
-    });
-
-    expect(result.delivered).toBe(true);
-    expect(result.messageId).toBe("qq_message_456");
-    expect(result.target.alias).toBe("best_friend");
-    expect(result.target.targetType).toBe("user_openid");
-    expect(result.target.targetId).toBe("user_openid_456");
-    expect(result.deliveryMode).toBe("passive");
-    expect(calls).toHaveLength(2);
-    expect(calls[1]?.url).toBe(
-      "https://api.sgroup.qq.com/v2/users/user_openid_456/messages"
+  it.effect("uses the only enabled target with passive reply context", () => {
+    const { calls, request } = withCalls((url) =>
+      url === "https://bots.qq.com/app/getAppAccessToken"
+        ? jsonResponse({ access_token: "qq_access_token_456", expires_in: 7200 })
+        : jsonResponse({ id: "qq_message_456", timestamp: 1_716_000_100 })
     );
-    expect(JSON.parse(calls[1]?.body ?? "{}")).toEqual({
-      content: "收到，我来处理",
-      msg_type: 0,
-      event_id: "event_123",
-      msg_id: "msg_123",
-      msg_seq: 2,
-    });
+    return Effect.gen(function* () {
+      yield* setupTestSchema;
+      const qq = yield* QqService;
+      const result = yield* qq.sendMessage("profile-qq-test-1", {
+        message: { type: "text", text: "收到，我来处理" },
+        eventId: "event_123",
+        msgId: "msg_123",
+        msgSeq: 2,
+      });
+      expect(result).toMatchObject({
+        delivered: true,
+        messageId: "qq_message_456",
+        deliveryMode: "passive",
+        target: {
+          alias: "best_friend",
+          targetType: "user_openid",
+          targetId: "user_openid_456",
+        },
+      });
+      expect(calls[1]?.url).toBe("https://api.sgroup.qq.com/v2/users/user_openid_456/messages");
+      expect(JSON.parse(calls[1]?.body ?? "{}")).toEqual({
+        content: "收到，我来处理",
+        msg_type: 0,
+        event_id: "event_123",
+        msg_id: "msg_123",
+        msg_seq: 2,
+      });
+    }).pipe(
+      Effect.provide(
+        makeLayer(
+          {
+            ...baseConfig,
+            targetsJson: JSON.stringify({
+              best_friend: {
+                targetType: "user_openid",
+                targetId: "user_openid_456",
+              },
+            }),
+          },
+          request
+        )
+      )
+    );
   });
 
-  test("lists enabled qq targets with masked ids", async () => {
-    process.env.NEOBUNI_QQ_TARGETS_JSON = JSON.stringify({
-      family_group: {
-        targetType: "group_openid",
-        targetId: "group_openid_123456",
-      },
-      disabled_target: {
-        targetType: "user_openid",
-        targetId: "user_openid_999999",
-        enabled: false,
-      },
-    });
-
-    const result = await listQqTargets("profile-qq-test-1");
-
-    expect(result).toEqual([
-      {
-        alias: "family_group",
-        label: null,
-        targetType: "group_openid",
-        targetIdPreview: "grou...3456",
-      },
-    ]);
-  });
+  it.effect("lists enabled targets with masked ids", () =>
+    Effect.gen(function* () {
+      yield* setupTestSchema;
+      const qq = yield* QqService;
+      const result = yield* qq.listTargets("profile-qq-test-1");
+      expect(result).toEqual([
+        {
+          alias: "family_group",
+          label: null,
+          targetType: "group_openid",
+          targetIdPreview: "grou...3456",
+        },
+      ]);
+    }).pipe(
+      Effect.provide(
+        makeLayer(
+          {
+            ...baseConfig,
+            targetsJson: JSON.stringify({
+              family_group: {
+                targetType: "group_openid",
+                targetId: "group_openid_123456",
+              },
+              disabled_target: {
+                targetType: "user_openid",
+                targetId: "user_openid_999999",
+                enabled: false,
+              },
+            }),
+          },
+          () => Effect.die("unexpected HTTP request")
+        )
+      )
+    )
+  );
 });

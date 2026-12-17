@@ -1,138 +1,99 @@
-import { toolDefinition } from "@tanstack/ai";
-import { z } from "zod";
+import * as m from "../study";
+import * as k from "./schema-kit";
 
-import { studyCheckResultSchema } from "../study";
-
-const studyTodayToolInputSchema = z.object({});
-const studyTodayPrimarySchema = z.object({
-  how: z.string().nullable(),
-  minutes: z.number().int().positive(),
-  scheduledFor: z.string(),
-  title: z.string(),
-  what: z.string().nullable(),
+const primarySchema = k.struct({
+  how: k.nul(k.str),
+  minutes: k.posInt,
+  scheduledFor: k.str,
+  title: k.str,
+  what: k.nul(k.str),
 });
-const studyTodayOutputSchema = z.object({
-  coverage: z.number().min(0).max(1).nullable(),
-  daysRemaining: z.number().int().nonnegative().nullable(),
-  goalId: z.string().nullable(),
-  goalTitle: z.string().nullable(),
-  primary: studyTodayPrimarySchema.nullable(),
-  readiness: z.number().min(0).max(1).nullable(),
-  streakDays: z.number().int().nonnegative().nullable(),
+export const studyTodayToolInputSchema = k.struct({});
+export const studyTodayOutputSchema = k.struct({
+  coverage: k.nul(k.unit),
+  daysRemaining: k.nul(k.int(0)),
+  goalId: k.nul(k.str),
+  goalTitle: k.nul(k.str),
+  primary: k.nul(primarySchema),
+  readiness: k.nul(k.unit),
+  streakDays: k.nul(k.int(0)),
 });
-
-const studyProgressToolInputSchema = z.object({});
-const studyProgressPaperSchema = z.object({
-  coverage: z.number().min(0).max(1),
-  mastery: z.number().min(0).max(1),
-  paper: z.string().min(1),
-  readiness: z.number().min(0).max(1),
+export const studyProgressToolInputSchema = k.struct({});
+const paperSchema = k.struct({
+  coverage: k.unit,
+  mastery: k.unit,
+  paper: k.plain(),
+  readiness: k.unit,
 });
-const studyProgressOutputSchema = z.object({
-  coverage: z.number().min(0).max(1).nullable(),
-  daysRemaining: z.number().int().nonnegative().nullable(),
-  goalId: z.string().nullable(),
-  goalTitle: z.string().nullable(),
-  mastery: z.number().min(0).max(1).nullable(),
-  minutesPerDayNeeded: z.number().nonnegative().nullable(),
-  overallReadiness: z.number().min(0).max(1).nullable(),
-  perPaper: z.array(studyProgressPaperSchema),
-  projectedCoverage: z.number().min(0).max(1).nullable(),
-  weakestPaper: z.string().nullable(),
+export const studyProgressOutputSchema = k.struct({
+  coverage: k.nul(k.unit),
+  daysRemaining: k.nul(k.int(0)),
+  goalId: k.nul(k.str),
+  goalTitle: k.nul(k.str),
+  mastery: k.nul(k.unit),
+  minutesPerDayNeeded: k.nul(k.num(0)),
+  overallReadiness: k.nul(k.unit),
+  perPaper: k.list(paperSchema),
+  projectedCoverage: k.nul(k.unit),
+  weakestPaper: k.nul(k.str),
 });
-
-const studyQuizToolInputSchema = z.object({});
-const studyQuizReasonSchema = z.enum([
-  "no_active_goal",
-  "no_session_due",
-  "no_checks",
-]);
-const studyQuizQuestionSchema = z.object({
-  id: z.string().min(1),
-  kind: z.enum(["recall", "mcq", "case", "essay"]),
-  prompt: z.string().min(1),
+export const studyQuizToolInputSchema = k.struct({});
+const quizReasonSchema = k.csv("no_active_goal,no_session_due,no_checks");
+export const studyQuizQuestionSchema = k.struct({
+  id: k.plain(),
+  kind: k.csv("recall,mcq,case,essay"),
+  prompt: k.plain(),
 });
-const studyQuizOutputSchema = z.object({
-  available: z.boolean(),
-  goalId: z.string().nullable(),
-  lessonTitle: z.string().nullable(),
-  objective: z.string().nullable(),
-  questions: z.array(studyQuizQuestionSchema),
-  reason: studyQuizReasonSchema.nullable(),
+export const studyQuizOutputSchema = k.struct({
+  available: k.bool,
+  goalId: k.nul(k.str),
+  lessonTitle: k.nul(k.str),
+  objective: k.nul(k.str),
+  questions: k.list(studyQuizQuestionSchema),
+  reason: k.nul(quizReasonSchema),
 });
-
-const studyQuizSubmitToolInputSchema = z.object({
-  answers: z
-    .array(
-      z.object({
-        answer: z.string().trim().min(1).max(40_000),
-        promptId: z.string().min(1),
-      })
-    )
-    .min(1)
-    .max(10),
+export const studyQuizSubmitToolInputSchema = k.struct({
+  answers: k.list(
+    k.struct({
+      answer: k.t(40_000),
+      promptId: k.plain(),
+    }),
+    { min: 1, max: 10 }
+  ),
 });
-const studyQuizSubmitReasonSchema = z.enum([
-  ...studyQuizReasonSchema.options,
-  "unknown_prompt",
-]);
-const studyQuizSubmitOutputSchema = z.object({
-  submitted: z.boolean(),
-  reason: studyQuizSubmitReasonSchema.nullable(),
-  result: studyCheckResultSchema.nullable(),
+const submitReasonSchema = k.csv("no_active_goal,no_session_due,no_checks,unknown_prompt");
+export const studyQuizSubmitOutputSchema = k.struct({
+  submitted: k.bool,
+  reason: k.nul(submitReasonSchema),
+  result: k.nul(m.studyCheckResultSchema),
 });
-
-const studyTodayDef = toolDefinition({
+export const studyTodayDef = k.tool({
   name: "study_today",
-  description:
-    "Return today's study step for the active study goal: what to learn, how to learn it, the planned minutes, and the current readiness.",
+  description: "Return today's study step for the active study goal: what to learn, how to learn it, the planned minutes, and the current readiness.",
   inputSchema: studyTodayToolInputSchema,
   outputSchema: studyTodayOutputSchema,
 });
-
-const studyProgressDef = toolDefinition({
+export const studyProgressDef = k.tool({
   name: "study_progress",
-  description:
-    "Return study progress for the active study goal: coverage, mastery, per-paper readiness, the weakest paper, pace forecast, and days remaining.",
+  description: "Return study progress for the active study goal: coverage, mastery, per-paper readiness, the weakest paper, pace forecast, and days remaining.",
   inputSchema: studyProgressToolInputSchema,
   outputSchema: studyProgressOutputSchema,
 });
-
-const studyQuizDef = toolDefinition({
+export const studyQuizDef = k.tool({
   name: "study_quiz",
   description:
     "Return the check questions for today's study lesson so you can quiz the learner. Ask every question, one at a time if needed, and collect the answers before calling study_quiz_submit. Rubrics and answer keys are never returned.",
   inputSchema: studyQuizToolInputSchema,
   outputSchema: studyQuizOutputSchema,
 });
-
-const studyQuizSubmitDef = toolDefinition({
+export const studyQuizSubmitDef = k.tool({
   name: "study_quiz_submit",
   description:
     "Grade the learner's answers for today's study lesson and persist the result: writes the check rows, updates mastery, completes the session, and schedules the next review. Use only promptId values returned by study_quiz. Questions the learner did not answer count as unattempted.",
   inputSchema: studyQuizSubmitToolInputSchema,
   outputSchema: studyQuizSubmitOutputSchema,
 });
-
-export {
-  studyProgressDef,
-  studyProgressOutputSchema,
-  studyProgressToolInputSchema,
-  studyQuizDef,
-  studyQuizOutputSchema,
-  studyQuizQuestionSchema,
-  studyQuizSubmitDef,
-  studyQuizSubmitOutputSchema,
-  studyQuizSubmitToolInputSchema,
-  studyQuizToolInputSchema,
-  studyTodayDef,
-  studyTodayOutputSchema,
-  studyTodayToolInputSchema,
-};
-
-export type StudyProgressToolOutput = z.infer<typeof studyProgressOutputSchema>;
-export type StudyQuizSubmitToolOutput = z.infer<
-  typeof studyQuizSubmitOutputSchema
->;
-export type StudyQuizToolOutput = z.infer<typeof studyQuizOutputSchema>;
-export type StudyTodayToolOutput = z.infer<typeof studyTodayOutputSchema>;
+export type StudyProgressToolOutput = k.Infer<typeof studyProgressOutputSchema>;
+export type StudyQuizSubmitToolOutput = k.Infer<typeof studyQuizSubmitOutputSchema>;
+export type StudyQuizToolOutput = k.Infer<typeof studyQuizOutputSchema>;
+export type StudyTodayToolOutput = k.Infer<typeof studyTodayOutputSchema>;

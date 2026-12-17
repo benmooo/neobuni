@@ -4,12 +4,7 @@ type SignalStrengthBand = "weak" | "medium" | "strong";
 
 type SignalConsumptionMode = "observe" | "context_hint" | "decision_input";
 
-type SignalCategory =
-  | "text"
-  | "memory"
-  | "schedule"
-  | "behavioral"
-  | "environmental";
+type SignalCategory = "text" | "memory" | "schedule" | "behavioral" | "environmental";
 
 interface SignalProfile {
   categoryCounts: Record<SignalCategory, number>;
@@ -36,8 +31,7 @@ const consumptionRank: Record<SignalConsumptionMode, number> = {
   decision_input: 2,
 };
 
-const getSignalStrengthBand = (score: number): SignalStrengthBand =>
-  score >= 0.7 ? "strong" : score >= 0.4 ? "medium" : "weak";
+const getSignalStrengthBand = (score: number): SignalStrengthBand => (score >= 0.7 ? "strong" : score >= 0.4 ? "medium" : "weak");
 
 const getSignalCategory = (signal: Signal): SignalCategory => {
   if ("memoryIds" in signal) {
@@ -98,10 +92,7 @@ const getSignalConsumptionMode = (signal: Signal): SignalConsumptionMode => {
     return "observe";
   }
 
-  if (
-    thresholds.decisionInputAt !== undefined &&
-    signal.score >= thresholds.decisionInputAt
-  ) {
+  if (thresholds.decisionInputAt !== undefined && signal.score >= thresholds.decisionInputAt) {
     return "decision_input";
   }
 
@@ -111,10 +102,7 @@ const getSignalConsumptionMode = (signal: Signal): SignalConsumptionMode => {
 const readSignalConsumptionMode = (signal: Signal): SignalConsumptionMode => {
   const metadataValue = signal.metadata.consumptionMode;
 
-  return isString(metadataValue) &&
-    (metadataValue === "observe" ||
-      metadataValue === "context_hint" ||
-      metadataValue === "decision_input")
+  return isString(metadataValue) && (metadataValue === "observe" || metadataValue === "context_hint" || metadataValue === "decision_input")
     ? metadataValue
     : getSignalConsumptionMode(signal);
 };
@@ -122,20 +110,13 @@ const readSignalConsumptionMode = (signal: Signal): SignalConsumptionMode => {
 const readSignalStrengthBand = (signal: Signal): SignalStrengthBand => {
   const metadataValue = signal.metadata.strengthBand;
 
-  return isString(metadataValue) &&
-    (metadataValue === "weak" ||
-      metadataValue === "medium" ||
-      metadataValue === "strong")
+  return isString(metadataValue) && (metadataValue === "weak" || metadataValue === "medium" || metadataValue === "strong")
     ? metadataValue
     : getSignalStrengthBand(signal.score);
 };
 
-const hasMinimumConsumptionMode = (
-  signal: Signal,
-  minimum: SignalConsumptionMode
-) =>
-  consumptionRank[readSignalConsumptionMode(signal)] >=
-  consumptionRank[minimum];
+const hasMinimumConsumptionMode = (signal: Signal, minimum: SignalConsumptionMode) =>
+  consumptionRank[readSignalConsumptionMode(signal)] >= consumptionRank[minimum];
 
 const annotateSignalQuality = <T extends Signal>(signal: T): T => {
   const strengthBand = getSignalStrengthBand(signal.score);
@@ -178,20 +159,12 @@ const summarizeSignalSet = (signalSet: SignalSet): SignalProfile => {
 
       return {
         totalSignalCount: acc.totalSignalCount + 1,
-        weakSignalCount:
-          acc.weakSignalCount + (strengthBand === "weak" ? 1 : 0),
-        mediumSignalCount:
-          acc.mediumSignalCount + (strengthBand === "medium" ? 1 : 0),
-        strongSignalCount:
-          acc.strongSignalCount + (strengthBand === "strong" ? 1 : 0),
-        observeSignalCount:
-          acc.observeSignalCount + (consumptionMode === "observe" ? 1 : 0),
-        contextHintSignalCount:
-          acc.contextHintSignalCount +
-          (consumptionMode === "context_hint" ? 1 : 0),
-        decisionSignalCount:
-          acc.decisionSignalCount +
-          (consumptionMode === "decision_input" ? 1 : 0),
+        weakSignalCount: acc.weakSignalCount + (strengthBand === "weak" ? 1 : 0),
+        mediumSignalCount: acc.mediumSignalCount + (strengthBand === "medium" ? 1 : 0),
+        strongSignalCount: acc.strongSignalCount + (strengthBand === "strong" ? 1 : 0),
+        observeSignalCount: acc.observeSignalCount + (consumptionMode === "observe" ? 1 : 0),
+        contextHintSignalCount: acc.contextHintSignalCount + (consumptionMode === "context_hint" ? 1 : 0),
+        decisionSignalCount: acc.decisionSignalCount + (consumptionMode === "decision_input" ? 1 : 0),
         categoryCounts: {
           ...acc.categoryCounts,
           [category]: acc.categoryCounts[category] + 1,

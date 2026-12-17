@@ -1,66 +1,79 @@
-import { z } from "zod";
-
 import { memorySliceSchema } from "../cognition-layer/memory-system";
 import { isoDateTimeSchema } from "../platform/common/base";
+import { array, type Infer, isoDateTimeString, literals, nullable, Schema, standardSchema, trimmedString } from "../schema";
 import { signalSetSchema } from "./signal";
 import { runtimeTurnStatusSchema } from "./turn";
 
-const turnInputSchema = z.object({
-  profileId: z.string().trim().min(1),
-  conversationId: z.string().trim().min(1),
-  latestUserText: z.string(),
-  timezone: z.string().trim().min(1).nullable(),
-  now: z.string().datetime(),
-});
+const memoryRecallStrategySchema = literals(["pre_recall", "tool_fallback", "skip"]);
 
-const previousRuntimeStateSchema = z.object({
-  protectiveLevel: z.number().int().min(0).max(3).nullable(),
-  primaryStance: z.string().nullable(),
-  memoryRecallStrategy: z
-    .enum(["pre_recall", "tool_fallback", "skip"])
-    .nullable(),
-});
+const protectiveLevelSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(3));
 
-const scheduleSignalInputSchema = z.object({
-  id: z.string().trim().min(1),
-  type: z.enum(["reminder", "alarm", "monitor"]),
-  title: z.string().trim().min(1),
-  triggerAt: isoDateTimeSchema.nullable(),
-  timezone: z.string().trim().min(1),
-  status: z.enum(["active", "paused", "completed", "cancelled"]),
-});
+const turnInputSchema = standardSchema(
+  Schema.Struct({
+    profileId: trimmedString({ min: 1 }),
+    conversationId: trimmedString({ min: 1 }),
+    latestUserText: Schema.String,
+    timezone: nullable(trimmedString({ min: 1 })),
+    now: isoDateTimeString,
+  })
+);
 
-const runtimeTurnSignalInputSchema = z.object({
-  id: z.string().trim().min(1),
-  status: runtimeTurnStatusSchema,
-  protectiveLevel: z.number().int().min(0).max(3).nullable(),
-  primaryStance: z.string().nullable(),
-  memoryRecallStrategy: z
-    .enum(["pre_recall", "tool_fallback", "skip"])
-    .nullable(),
-  toolCallCount: z.number().int().nonnegative(),
-  startedAt: isoDateTimeSchema,
-});
+const previousRuntimeStateSchema = standardSchema(
+  Schema.Struct({
+    protectiveLevel: nullable(protectiveLevelSchema),
+    primaryStance: nullable(Schema.String),
+    memoryRecallStrategy: nullable(memoryRecallStrategySchema),
+  })
+);
 
-const signalContextEnvironmentSchema = z.object({
-  effectiveTimezone: z.string().trim().min(1),
-});
+const scheduleSignalInputSchema = standardSchema(
+  Schema.Struct({
+    id: trimmedString({ min: 1 }),
+    type: literals(["reminder", "alarm", "monitor"]),
+    title: trimmedString({ min: 1 }),
+    triggerAt: nullable(isoDateTimeSchema),
+    timezone: trimmedString({ min: 1 }),
+    status: literals(["active", "paused", "completed", "cancelled"]),
+  })
+);
 
-const signalContextSchema = z.object({
-  schedules: z.array(scheduleSignalInputSchema),
-  recentRuntimeTurns: z.array(runtimeTurnSignalInputSchema),
-  environment: signalContextEnvironmentSchema,
-});
+const runtimeTurnSignalInputSchema = standardSchema(
+  Schema.Struct({
+    id: trimmedString({ min: 1 }),
+    status: runtimeTurnStatusSchema,
+    protectiveLevel: nullable(protectiveLevelSchema),
+    primaryStance: nullable(Schema.String),
+    memoryRecallStrategy: nullable(memoryRecallStrategySchema),
+    toolCallCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    startedAt: isoDateTimeSchema,
+  })
+);
 
-const turnContextSchema = z.object({
-  input: turnInputSchema,
-  recentUserTexts: z.array(z.string()),
-  signals: signalSetSchema,
-  signalContext: signalContextSchema,
-  unresolvedSlices: z.array(memorySliceSchema),
-  recentSlices: z.array(memorySliceSchema),
-  previousRuntimeState: previousRuntimeStateSchema.nullable(),
-});
+const signalContextEnvironmentSchema = standardSchema(
+  Schema.Struct({
+    effectiveTimezone: trimmedString({ min: 1 }),
+  })
+);
+
+const signalContextSchema = standardSchema(
+  Schema.Struct({
+    schedules: array(scheduleSignalInputSchema),
+    recentRuntimeTurns: array(runtimeTurnSignalInputSchema),
+    environment: signalContextEnvironmentSchema,
+  })
+);
+
+const turnContextSchema = standardSchema(
+  Schema.Struct({
+    input: turnInputSchema,
+    recentUserTexts: array(Schema.String),
+    signals: signalSetSchema,
+    signalContext: signalContextSchema,
+    unresolvedSlices: array(memorySliceSchema),
+    recentSlices: array(memorySliceSchema),
+    previousRuntimeState: nullable(previousRuntimeStateSchema),
+  })
+);
 
 export {
   previousRuntimeStateSchema,
@@ -72,14 +85,10 @@ export {
   turnInputSchema,
 };
 
-export type PreviousRuntimeState = z.infer<typeof previousRuntimeStateSchema>;
-export type RuntimeTurnSignalInput = z.infer<
-  typeof runtimeTurnSignalInputSchema
->;
-export type ScheduleSignalInput = z.infer<typeof scheduleSignalInputSchema>;
-export type SignalContext = z.infer<typeof signalContextSchema>;
-export type SignalContextEnvironment = z.infer<
-  typeof signalContextEnvironmentSchema
->;
-export type TurnContext = z.infer<typeof turnContextSchema>;
-export type TurnInput = z.infer<typeof turnInputSchema>;
+export type PreviousRuntimeState = Infer<typeof previousRuntimeStateSchema>;
+export type RuntimeTurnSignalInput = Infer<typeof runtimeTurnSignalInputSchema>;
+export type ScheduleSignalInput = Infer<typeof scheduleSignalInputSchema>;
+export type SignalContext = Infer<typeof signalContextSchema>;
+export type SignalContextEnvironment = Infer<typeof signalContextEnvironmentSchema>;
+export type TurnContext = Infer<typeof turnContextSchema>;
+export type TurnInput = Infer<typeof turnInputSchema>;

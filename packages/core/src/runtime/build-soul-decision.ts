@@ -1,14 +1,6 @@
-import type {
-  PreviousRuntimeState,
-  ResponseSpec,
-  SignalSet,
-  SoulConfig,
-} from "@neobuni/contracts";
+import type { PreviousRuntimeState, ResponseSpec, SignalSet, SoulConfig } from "@neobuni/contracts";
 
-import {
-  buildSoulRuntimeState,
-  type SoulRuntimeState,
-} from "../soul/soul-runtime";
+import { buildSoulRuntimeState, type SoulRuntimeState } from "../soul/soul-runtime";
 
 interface RuntimeMemory {
   content: string;
@@ -36,10 +28,8 @@ const buildSoulDecision = (input: {
     signals: input.signals,
     memories: input.memories,
     previousProtectiveState:
-      input.previousRuntimeState?.protectiveLevel !== null &&
-      input.previousRuntimeState?.protectiveLevel !== undefined
+      input.previousRuntimeState?.protectiveLevel !== null && input.previousRuntimeState?.protectiveLevel !== undefined
         ? {
-            // Prior runtime state is persisted as a bounded integer.
             level: input.previousRuntimeState.protectiveLevel as 0 | 1 | 2 | 3,
             stableTurnsSinceLastEscalation: 0,
             lastEscalationReasons: [],

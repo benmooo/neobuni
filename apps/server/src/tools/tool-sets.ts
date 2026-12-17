@@ -80,9 +80,6 @@ const createExecutionTools = (context: ServerToolContext) => [
   createUpdateScheduleTool(context),
 ];
 
-const createChatToolSet = (context: ServerToolContext) => [
-  ...createMemoryTools(context),
-  ...createExecutionTools(context),
-];
+const createChatToolSet = (context: ServerToolContext) => [...createMemoryTools(context), ...createExecutionTools(context)];
 
 export { createChatToolSet, createExecutionTools, createMemoryTools };

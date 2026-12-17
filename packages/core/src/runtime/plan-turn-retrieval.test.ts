@@ -1,5 +1,5 @@
+import { describe, expect, test } from "@effect/vitest";
 import type { TurnContext } from "@neobuni/contracts";
-import { describe, expect, test } from "vitest";
 
 import { buildTurnContext } from "./build-turn-context";
 import { planTurnRetrieval } from "./plan-turn-retrieval";
@@ -35,10 +35,7 @@ describe("planTurnRetrieval", () => {
   test("prefetches temporal but skips graph for a personal task follow-up without an explicit relationship query", () => {
     const turnContext = buildBaseTurnContext({
       latestUserText: "你还记得我上次说过的健身计划吗？",
-      recentUserTexts: [
-        "你还记得我上次说过的健身计划吗？",
-        "我最近一直想重新开始锻炼。",
-      ],
+      recentUserTexts: ["你还记得我上次说过的健身计划吗？", "我最近一直想重新开始锻炼。"],
       unresolvedSlices: [
         {
           id: "memory-task-1",

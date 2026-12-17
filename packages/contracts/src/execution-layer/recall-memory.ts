@@ -1,33 +1,27 @@
-import { toolDefinition } from "@tanstack/ai";
-import { z } from "zod";
-
-const recallMemoryInputSchema = z.object({
-  query: z.string().trim().min(1),
-  keywords: z.array(z.string().trim().min(1)).max(8).optional(),
-  limit: z.number().int().min(1).max(8).optional(),
+import * as k from "./schema-kit";
+export const recallMemoryInputSchema = k.struct({
+  query: k.t(),
+  keywords: k.opt(k.list(k.t(), { max: 8 })),
+  limit: k.opt(k.int(1, 8)),
 });
-
-const recallMemoryDef = toolDefinition({
+export const recallMemoryDef = k.tool({
   name: "recall_memory",
-  description:
-    "Search the user's long-term memory for relevant personal context when needed.",
+  description: "Search the user's long-term memory for relevant personal context when needed.",
   inputSchema: recallMemoryInputSchema,
-  outputSchema: z.object({
-    recalled: z.boolean(),
-    query: z.string(),
-    keywords: z.array(z.string()),
-    memories: z.array(
-      z.object({
-        id: z.string(),
-        content: z.string(),
-        type: z.string(),
-        keywords: z.array(z.string()),
-        importance: z.number(),
-        similarity: z.number(),
+  outputSchema: k.struct({
+    recalled: k.bool,
+    query: k.str,
+    keywords: k.list(k.str),
+    memories: k.list(
+      k.struct({
+        id: k.str,
+        content: k.str,
+        type: k.str,
+        keywords: k.list(k.str),
+        importance: k.number,
+        similarity: k.number,
       })
     ),
-    error: z.string().optional(),
+    error: k.opt(k.str),
   }),
 });
-
-export { recallMemoryDef, recallMemoryInputSchema };

@@ -1,37 +1,15 @@
-import {
-  createMemory as createMemoryFx,
-  getDigestAnchor as getDigestAnchorFx,
-  listMessages as listMessagesFx,
-  runRepo,
-  upsertDigestAnchor as upsertDigestAnchorFx,
-} from "@neobuni/db";
-
-const createMemory = (...args: Parameters<typeof createMemoryFx>) =>
-  runRepo(createMemoryFx(...args));
-const getDigestAnchor = (...args: Parameters<typeof getDigestAnchorFx>) =>
-  runRepo(getDigestAnchorFx(...args));
-const listMessages = (...args: Parameters<typeof listMessagesFx>) =>
-  runRepo(listMessagesFx(...args));
-const upsertDigestAnchor = (...args: Parameters<typeof upsertDigestAnchorFx>) =>
-  runRepo(upsertDigestAnchorFx(...args));
+import { createMemory, getDigestAnchor, listMessages, upsertDigestAnchor } from "@neobuni/db";
+import { Effect } from "effect";
 
 import { projectMemoriesToGraph } from "../memory/graph-projector";
-import {
-  type RecalledMemory,
-  recallMemories,
-} from "../memory/temporal-memory-store";
+import { type RecalledMemory, recallMemories } from "../memory/temporal-memory-store";
 import { embedAndStoreMemory } from "./embedding-service";
-import {
-  extractMemories,
-  type OpenAICompatibleConfig,
-  runInstantDigestLLM,
-} from "./memory-reasoning-service";
+import { extractMemories, type OpenAICompatibleConfig, runInstantDigestLLM } from "./memory-reasoning-service";
 
 interface DigestResult {
   memoriesCreated: number;
   messagesProcessed: number;
 }
-
 interface InstantDigestOutput {
   keywords: string[];
   memories: RecalledMemory[];
@@ -40,129 +18,88 @@ interface InstantDigestOutput {
 
 const BATCH_SIZE = 20;
 
-const formatMessagesForExtraction = (
-  messages: Array<{ role: string; content: string; createdAt: string }>
-): string =>
-  messages
-    .map(
-      (m) =>
-        `[${m.createdAt}] ${m.role === "user" ? "User" : "AI"}: ${m.content}`
-    )
-    .join("\n");
-
-const runManualDigest = async (
+const runManualDigest = Effect.fn("digest.runManualDigest")(function* (
   profileId: string,
   conversationId: string,
   reasoningConfig: OpenAICompatibleConfig,
   embeddingConfig: OpenAICompatibleConfig
-): Promise<DigestResult> => {
-  const anchor = await getDigestAnchor(profileId, conversationId);
-  const allMessages = await listMessages(conversationId);
-
-  const messagesToProcess = anchor
-    ? allMessages.filter((m) => m.createdAt > anchor.lastMessageTs)
-    : allMessages;
-
+) {
+  const anchor = yield* getDigestAnchor(profileId, conversationId);
+  const allMessages = yield* listMessages(conversationId);
+  const messagesToProcess = anchor ? allMessages.filter((message) => message.createdAt > anchor.lastMessageTs) : allMessages;
   if (messagesToProcess.length === 0) {
-    return { memoriesCreated: 0, messagesProcessed: 0 };
+    return { memoriesCreated: 0, messagesProcessed: 0 } satisfies DigestResult;
   }
-
-  let totalCreated = 0;
-  const createdMemories: Array<{
-    id: string;
-    content: string;
-    type: "event" | "thought" | "preference" | "fact" | "task";
-    keywords: string[];
-    unresolved: boolean;
-    sourceStartTs: string | null;
-    sourceEndTs: string | null;
-  }> = [];
-
-  for (let i = 0; i < messagesToProcess.length; i += BATCH_SIZE) {
-    const batch = messagesToProcess.slice(i, i + BATCH_SIZE);
-    const text = formatMessagesForExtraction(batch);
-    const extracted = await extractMemories(reasoningConfig, text);
-
-    const firstTs = batch[0]?.createdAt ?? null;
-    const lastTs = batch.at(-1)?.createdAt ?? null;
-
-    for (const mem of extracted) {
-      const created = await createMemory(profileId, {
-        content: mem.content,
-        type: mem.type,
-        keywords: mem.keywords,
-        importance: mem.importance,
-        sourceStartTs: firstTs,
-        sourceEndTs: lastTs,
-        unresolved: mem.unresolved,
-      });
-
-      try {
-        await embedAndStoreMemory(embeddingConfig, created.id, created.content);
-      } catch (err) {
-        console.warn(`Failed to embed memory ${created.id}:`, err);
+  const batches: (typeof messagesToProcess)[] = [];
+  for (let index = 0; index < messagesToProcess.length; index += BATCH_SIZE) {
+    batches.push(messagesToProcess.slice(index, index + BATCH_SIZE));
+  }
+  const createdMemories = yield* Effect.forEach(batches, (batch) =>
+    Effect.gen(function* () {
+      const extracted = yield* extractMemories(
+        reasoningConfig,
+        batch.map((message) => `[${message.createdAt}] ${message.role === "user" ? "User" : "AI"}: ${message.content}`).join("\n")
+      );
+      const firstTs = batch[0]?.createdAt ?? null;
+      const lastTs = batch.at(-1)?.createdAt ?? null;
+      const createdBatch: Array<{
+        id: string;
+        content: string;
+        type: "event" | "thought" | "preference" | "fact" | "task";
+        keywords: string[];
+        unresolved: boolean;
+        sourceStartTs: string | null;
+        sourceEndTs: string | null;
+      }> = [];
+      for (const memory of extracted) {
+        const created = yield* createMemory(profileId, {
+          content: memory.content,
+          type: memory.type,
+          keywords: memory.keywords,
+          importance: memory.importance,
+          sourceStartTs: firstTs,
+          sourceEndTs: lastTs,
+          unresolved: memory.unresolved,
+        });
+        yield* embedAndStoreMemory(embeddingConfig, created.id, created.content).pipe(
+          Effect.catch((error) => Effect.logWarning(`Failed to embed memory ${created.id}`, error))
+        );
+        createdBatch.push({
+          id: created.id,
+          content: created.content,
+          type: created.type,
+          keywords: created.keywords,
+          unresolved: created.unresolved,
+          sourceStartTs: created.sourceStartTs,
+          sourceEndTs: created.sourceEndTs,
+        });
       }
-
-      createdMemories.push({
-        id: created.id,
-        content: created.content,
-        type: created.type,
-        keywords: created.keywords,
-        unresolved: created.unresolved,
-        sourceStartTs: created.sourceStartTs,
-        sourceEndTs: created.sourceEndTs,
-      });
-      totalCreated++;
-    }
+      return createdBatch;
+    })
+  ).pipe(Effect.map((groups) => groups.flat()));
+  yield* projectMemoriesToGraph(profileId, createdMemories).pipe(
+    Effect.catch((error) => Effect.logWarning("Failed to project digest memories into graph", error))
+  );
+  const lastMessage = messagesToProcess.at(-1);
+  if (lastMessage) {
+    yield* upsertDigestAnchor(profileId, conversationId, lastMessage.id, lastMessage.createdAt);
   }
+  return { memoriesCreated: createdMemories.length, messagesProcessed: messagesToProcess.length } satisfies DigestResult;
+});
 
-  try {
-    await projectMemoriesToGraph(profileId, createdMemories);
-  } catch (error) {
-    console.warn("Failed to project digest memories into graph:", error);
-  }
-
-  const lastMsg = messagesToProcess.at(-1);
-  if (lastMsg) {
-    await upsertDigestAnchor(
-      profileId,
-      conversationId,
-      lastMsg.id,
-      lastMsg.createdAt
-    );
-  }
-
-  return {
-    memoriesCreated: totalCreated,
-    messagesProcessed: messagesToProcess.length,
-  };
-};
-
-const runInstantDigest = async (
+const runInstantDigest = Effect.fn("digest.runInstantDigest")(function* (
   profileId: string,
   userMessage: string,
   reasoningConfig: OpenAICompatibleConfig,
   embeddingConfig: OpenAICompatibleConfig
-): Promise<InstantDigestOutput> => {
-  const result = await runInstantDigestLLM(reasoningConfig, userMessage);
-
+) {
+  const result = yield* runInstantDigestLLM(reasoningConfig, userMessage);
   if (!result.shouldRecall) {
-    return { shouldRecall: false, keywords: [], memories: [] };
+    return { shouldRecall: false, keywords: [], memories: [] } satisfies InstantDigestOutput;
   }
-
-  const memories = await recallMemories({
-    profileId,
-    query: userMessage,
-    queryKeywords: result.keywords,
-    embeddingConfig,
-  });
-
-  return {
-    shouldRecall: true,
-    keywords: result.keywords,
-    memories,
-  };
-};
+  const memories = yield* recallMemories({ profileId, query: userMessage, queryKeywords: result.keywords, embeddingConfig });
+  return { shouldRecall: true, keywords: result.keywords, memories } satisfies InstantDigestOutput;
+});
 
 export type { DigestResult, InstantDigestOutput };
 export { runInstantDigest, runManualDigest };

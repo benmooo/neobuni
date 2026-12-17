@@ -3,10 +3,7 @@ import type { ComponentProps, CSSProperties } from "react";
 
 const gridSize = 5;
 const center = (gridSize - 1) / 2;
-const dotIndexes = Array.from(
-  { length: gridSize * gridSize },
-  (_, index) => index
-);
+const dotIndexes = Array.from({ length: gridSize * gridSize }, (_, index) => index);
 
 type DotMatrixState = "connecting" | "working";
 
@@ -16,16 +13,11 @@ interface DotAnimation {
   lowOpacity: number;
 }
 
-const getDotAnimation = (
-  state: DotMatrixState,
-  row: number,
-  column: number
-): DotAnimation =>
+const getDotAnimation = (state: DotMatrixState, row: number, column: number): DotAnimation =>
   state === "connecting"
     ? {
         duration: 1.4,
-        delay:
-          -Math.max(Math.abs(row - center), Math.abs(column - center)) * 0.18,
+        delay: -Math.max(Math.abs(row - center), Math.abs(column - center)) * 0.18,
         lowOpacity: 0.15,
       }
     : {
@@ -39,36 +31,16 @@ type DotMatrixProps = Omit<ComponentProps<"span">, "children"> & {
   label?: string;
 };
 
-const dotMatrixCss =
-  "@keyframes buni-dot-matrix-blink{0%,100%{opacity:var(--buni-dot-matrix-high-opacity)}50%{opacity:var(--buni-dot-matrix-low-opacity)}}";
+const dotMatrixCss = "@keyframes buni-dot-matrix-blink{0%,100%{opacity:var(--buni-dot-matrix-high-opacity)}50%{opacity:var(--buni-dot-matrix-low-opacity)}}";
 
-function DotMatrix({
-  className,
-  state = "working",
-  label,
-  ...props
-}: DotMatrixProps) {
+function DotMatrix({ className, state = "working", label, ...props }: DotMatrixProps) {
   return (
-    <span
-      className={cn(
-        "inline-block size-4 shrink-0 text-muted-foreground",
-        className
-      )}
-      data-slot="dot-matrix"
-      data-state={state}
-      role="status"
-      {...props}
-    >
+    <span className={cn("inline-block size-4 shrink-0 text-muted-foreground", className)} data-slot="dot-matrix" data-state={state} role="status" {...props}>
       <span className="sr-only">{label ?? state}</span>
       <style href="buni-dot-matrix" precedence="low">
         {dotMatrixCss}
       </style>
-      <svg
-        aria-hidden
-        className="size-full"
-        fill="currentColor"
-        viewBox="0 0 20 20"
-      >
+      <svg aria-hidden className="size-full" fill="currentColor" viewBox="0 0 20 20">
         {dotIndexes.map((index) => {
           const row = Math.floor(index / gridSize);
           const column = index % gridSize;

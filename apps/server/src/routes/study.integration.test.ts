@@ -1,23 +1,14 @@
-import {
-  getClient,
-  listStudyChecks,
-  listStudyMastery,
-  listStudySessions,
-  runRepo,
-} from "@neobuni/db";
-import {
-  executeStatements,
-  setupTestDatabase,
-  type TestDatabase,
-} from "@neobuni/db/testing/test-database";
+import { describe, expect, layer } from "@effect/vitest";
+import type { Context } from "@neobuni/api/context";
+import { Database, listStudyChecks, listStudyMastery, listStudySessions } from "@neobuni/db";
+import { resetTables, seedTestProfile, testDatabaseLayer } from "@neobuni/db/testing/test-database";
 import { call } from "@orpc/server";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { Effect, Layer } from "effect";
 
-import { createTestContext } from "./test-support";
+import { ProviderService } from "../providers/ProviderService";
+import { studyRouter } from "../routers/study";
 
-const { studyRouter } = await import("../routers/study");
-
-let testDatabase: TestDatabase;
+const testLayer = Layer.mergeAll(ProviderService.layerTest({}), testDatabaseLayer("study-router-integration"));
 
 const config = {
   channels: [],
@@ -35,104 +26,97 @@ const config = {
   timezone: "Asia/Shanghai",
 };
 
-beforeAll(async () => {
-  testDatabase = await setupTestDatabase("study-router");
-  const client = getClient();
-  const now = Date.now();
-  await client.execute({
-    sql: "INSERT INTO `user` (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)",
-    args: ["user-1", "Test", "study-router@example.com", now, now],
-  });
-  await client.execute({
-    sql: "INSERT INTO profiles (id, owner_user_id, name, kind, timezone, created_at, updated_at) VALUES (?, ?, ?, 'personal', ?, ?, ?)",
-    args: [
-      "profile-1",
-      "user-1",
-      "Study Router",
-      "Asia/Shanghai",
-      "2026-10-21T00:00:00.000Z",
-      "2026-10-21T00:00:00.000Z",
-    ],
-  });
-});
+const reset = () =>
+  resetTables(
+    "study_checks",
+    "study_mastery",
+    "study_sessions",
+    "study_plan_nodes",
+    "study_plans",
+    "study_goal_configs",
+    "goals",
+    "events",
+    "knowledge_chunks",
+    "knowledge_documents",
+    "provider_configs",
+    "profiles",
+    "`user`"
+  );
 
-afterAll(async () => {
-  await executeStatements([
-    "DELETE FROM study_checks",
-    "DELETE FROM study_mastery",
-    "DELETE FROM study_sessions",
-    "DELETE FROM study_plan_nodes",
-    "DELETE FROM study_plans",
-    "DELETE FROM study_goal_configs",
-    "DELETE FROM goals",
-    "DELETE FROM profiles",
-    "DELETE FROM `user`",
-  ]);
-  testDatabase.cleanup();
+const makeContext = (database: Database["Service"], provider: ProviderService["Service"]): Context => ({
+  profile: { id: "profile-1" } as never,
+  profileId: "profile-1",
+  runtime: {
+    runPromise: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      Effect.runPromise(effect.pipe(Effect.provideService(Database, database), Effect.provideService(ProviderService, provider)) as Effect.Effect<A, E, never>),
+  },
+  session: {
+    session: { id: "session-1" },
+    user: { id: "user-1" },
+  } as never,
+  userId: "user-1",
 });
 
 describe("study router end to end", () => {
-  test("creates, schedules, checks and reviews a study goal", async () => {
-    const context = createTestContext();
-    const started = await call(
-      studyRouter.goals.start,
-      {
-        autonomyMode: "collaborate",
-        config,
-        desiredOutcome: "Pass all three papers",
-        title: "系统架构设计师",
-      },
-      { context }
+  layer(testLayer)("study journey", (it) => {
+    it.effect("creates, schedules, checks and reviews a study goal", () =>
+      Effect.gen(function* () {
+        yield* reset();
+        yield* seedTestProfile({
+          createdAt: "2026-10-21T00:00:00.000Z",
+          email: "study-router@example.com",
+          profileName: "Study Router",
+          updatedAt: "2026-10-21T00:00:00.000Z",
+        });
+        const database = yield* Database;
+        const provider = yield* ProviderService;
+        const context = makeContext(database, provider);
+        const started = yield* Effect.promise(() =>
+          call(
+            studyRouter.goals.start,
+            {
+              autonomyMode: "collaborate",
+              config,
+              desiredOutcome: "Pass all three papers",
+              title: "系统架构设计师",
+            },
+            { context }
+          )
+        );
+        expect(started.goal.id).toBeTruthy();
+        expect(started.plan.status).toBe("active");
+        expect(started.sessions.length).toBeGreaterThan(100);
+
+        const today = yield* Effect.promise(() => call(studyRouter.today, { goalId: started.goal.id }, { context }));
+        expect(today.upcoming.length).toBeGreaterThan(0);
+        expect(today.progress.coverage).toBe(0);
+
+        const primary = today.primary ?? today.upcoming[0] ?? null;
+        if (!primary) {
+          throw new Error("Expected a session");
+        }
+        const answers = primary.node.checkSpecs.map((spec) => ({
+          answer: "This is a sufficiently detailed answer that explains the idea, gives a concrete example, and names one trade-off.",
+          promptId: spec.id,
+        }));
+        const graded = yield* Effect.promise(() => call(studyRouter.checks.submit, { answers, sessionId: primary.session.id }, { context }));
+        expect(graded.passed).toBe(true);
+        expect(graded.items).toHaveLength(primary.node.checkSpecs.length);
+        expect(graded.mastery).toBeGreaterThan(0);
+        expect(graded.nextReviewAt).not.toBeNull();
+
+        const checks = yield* listStudyChecks(started.goal.id);
+        expect(checks).toHaveLength(primary.node.checkSpecs.length);
+        const mastery = yield* listStudyMastery(started.goal.id);
+        expect(mastery).toHaveLength(1);
+        const sessions = yield* listStudySessions(started.goal.id);
+        expect(sessions.some((session) => session.status === "completed")).toBe(true);
+        expect(sessions.length).toBeGreaterThan(started.sessions.length);
+
+        const after = yield* Effect.promise(() => call(studyRouter.today, { goalId: started.goal.id }, { context }));
+        expect(after.progress.coverage).toBeGreaterThan(0);
+        expect(after.primary?.session.id).not.toBe(primary.session.id);
+      })
     );
-
-    expect(started.goal.id).toBeTruthy();
-    expect(started.plan.status).toBe("active");
-    expect(started.sessions.length).toBeGreaterThan(100);
-
-    const today = await call(
-      studyRouter.today,
-      { goalId: started.goal.id },
-      { context }
-    );
-    expect(today.upcoming.length).toBeGreaterThan(0);
-    expect(today.progress.coverage).toBe(0);
-
-    const primary = today.primary ?? today.upcoming[0] ?? null;
-    if (!primary) {
-      throw new Error("Expected a session");
-    }
-    const answers = primary.node.checkSpecs.map((spec) => ({
-      answer:
-        "This is a sufficiently detailed answer that explains the idea, gives a concrete example, and names one trade-off.",
-      promptId: spec.id,
-    }));
-    const graded = await call(
-      studyRouter.checks.submit,
-      { answers, sessionId: primary.session.id },
-      { context }
-    );
-
-    expect(graded.passed).toBe(true);
-    expect(graded.items).toHaveLength(primary.node.checkSpecs.length);
-    expect(graded.mastery).toBeGreaterThan(0);
-    expect(graded.nextReviewAt).not.toBeNull();
-
-    const checks = await runRepo(listStudyChecks(started.goal.id));
-    expect(checks).toHaveLength(primary.node.checkSpecs.length);
-    const mastery = await runRepo(listStudyMastery(started.goal.id));
-    expect(mastery).toHaveLength(1);
-    const sessions = await runRepo(listStudySessions(started.goal.id));
-    expect(sessions.some((session) => session.status === "completed")).toBe(
-      true
-    );
-    expect(sessions.length).toBeGreaterThan(started.sessions.length);
-
-    const after = await call(
-      studyRouter.today,
-      { goalId: started.goal.id },
-      { context }
-    );
-    expect(after.progress.coverage).toBeGreaterThan(0);
-    expect(after.primary?.session.id).not.toBe(primary.session.id);
   });
 });

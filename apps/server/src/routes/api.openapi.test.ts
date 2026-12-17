@@ -1,42 +1,19 @@
+import { describe, expect, test } from "@effect/vitest";
 import { OpenAPIGenerator } from "@orpc/openapi";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
-import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";
-import { describe, expect, test } from "vitest";
 
+import { EffectSchemaToJsonSchemaConverter } from "../effect/schema-converter";
 import { router } from "../router";
 
-/**
- * The whole oRPC router is published over the OpenAPI handler mounted at
- * `/api-reference`.
- *
- * `expectedRoutes` is the contract. oRPC derives `POST /<namespace>/<name>` when
- * a procedure has no `.route(...)`, which is neither RESTful nor stable. Adding
- * a procedure therefore means picking a method, path, and tag here as well;
- * otherwise this test fails.
- */
-
 const generator = new OpenAPIGenerator({
-  schemaConverters: [new ZodToJsonSchemaConverter()],
+  schemaConverters: [new EffectSchemaToJsonSchemaConverter()],
 });
 
-const httpMethods = [
-  "get",
-  "put",
-  "post",
-  "delete",
-  "patch",
-  "options",
-  "head",
-  "trace",
-] as const;
+const httpMethods = ["get", "put", "post", "delete", "patch", "options", "head", "trace"] as const;
 
 const expectedRoutes = [
   ["DELETE", "/conversations/{conversationId}", "Conversations"],
-  [
-    "DELETE",
-    "/conversations/{conversationId}/messages/{messageId}",
-    "Messages",
-  ],
+  ["DELETE", "/conversations/{conversationId}/messages/{messageId}", "Messages"],
   ["DELETE", "/knowledge/{documentId}", "Knowledge"],
   ["DELETE", "/memories/{memoryId}", "Memories"],
   ["DELETE", "/schedules/{scheduleId}", "Schedules"],
@@ -172,23 +149,17 @@ const readOperations = (document: Document) =>
     })
   );
 
-const format = (method: string, path: string, tag: string | null) =>
-  `${method} ${path} ${tag ?? "(no tag)"}`;
+const format = (method: string, path: string, tag: string | null) => `${method} ${path} ${tag ?? "(no tag)"}`;
 
-const pathParametersOf = (path: string) =>
-  [...path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1]).sort();
+const pathParametersOf = (path: string) => [...path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1]).sort();
 
 describe("router OpenAPI document", () => {
   test("publishes every procedure on a dedicated REST route", async () => {
     const actual = readOperations(await generate())
-      .map(({ method, operation, path }) =>
-        format(method.toUpperCase(), path, operation.tags?.[0] ?? null)
-      )
+      .map(({ method, operation, path }) => format(method.toUpperCase(), path, operation.tags?.[0] ?? null))
       .sort();
 
-    const expected = expectedRoutes.map(([method, path, tag]) =>
-      format(method, path, tag)
-    );
+    const expected = expectedRoutes.map(([method, path, tag]) => format(method, path, tag));
 
     expect(actual).toEqual(expected.sort());
   });
@@ -208,9 +179,7 @@ describe("router OpenAPI document", () => {
   });
 
   test("gives every operation a unique operation id", async () => {
-    const operationIds = readOperations(await generate()).map(
-      ({ operation }) => operation.operationId
-    );
+    const operationIds = readOperations(await generate()).map(({ operation }) => operation.operationId);
 
     expect(new Set(operationIds).size).toBe(operationIds.length);
   });
@@ -220,21 +189,12 @@ describe("router OpenAPI document", () => {
 
     for (const { method, operation, path } of operations) {
       const label = format(method.toUpperCase(), path, null);
-      const declared = (operation.parameters ?? []).flatMap((parameter) =>
-        parameter && "in" in parameter && parameter.in === "path"
-          ? [parameter]
-          : []
-      );
+      const declared = (operation.parameters ?? []).flatMap((parameter) => (parameter && "in" in parameter && parameter.in === "path" ? [parameter] : []));
 
-      expect(
-        declared.map((parameter) => parameter.name).sort(),
-        `${label} path parameters`
-      ).toEqual(pathParametersOf(path));
+      expect(declared.map((parameter) => parameter.name).sort(), `${label} path parameters`).toEqual(pathParametersOf(path));
 
       for (const parameter of declared) {
-        expect(parameter.required, `${label} ${parameter.name} required`).toBe(
-          true
-        );
+        expect(parameter.required, `${label} ${parameter.name} required`).toBe(true);
       }
     }
   });
@@ -250,8 +210,6 @@ describe("router OpenAPI document", () => {
         new Request(`http://localhost/api-reference${url}`, {
           method: method.toUpperCase(),
         }),
-        // The session-based context is irrelevant: route matching happens
-        // before authentication, so unauthenticated calls still match.
         {
           context: { profileId: "probe-profile" } as never,
           prefix: "/api-reference",

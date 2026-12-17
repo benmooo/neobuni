@@ -1,31 +1,32 @@
-import { z } from "zod";
+import { defaulted, isoDateTimeString, literals, nullableOptional, record, Schema, standardSchema, trimmedString } from "../schema";
 
-const messageRoleSchema = z.enum(["system", "user", "assistant", "tool"]);
-const messageKindSchema = z.enum(["text", "generated", "event", "tool_result"]);
+const messageRoleSchema = standardSchema(literals(["system", "user", "assistant", "tool"]));
+const messageKindSchema = standardSchema(literals(["text", "generated", "event", "tool_result"]));
 
-const messageCreateSchema = z.object({
+const messageCreateFields = {
   role: messageRoleSchema,
-  kind: messageKindSchema.default("text"),
-  content: z.string().trim().min(1).max(20_000),
-  metadata: z.record(z.string(), z.unknown()).default({}),
-});
+  kind: defaulted(messageKindSchema, "text"),
+  content: trimmedString({ min: 1, max: 20_000 }),
+  metadata: defaulted(record(Schema.Unknown), {}),
+} satisfies Schema.Struct.Fields;
 
-const messageUpdateSchema = z.object({
-  content: z.string().trim().min(1).max(20_000),
-  metadata: z.record(z.string(), z.unknown()).default({}),
-});
+const messageCreateSchema = standardSchema(Schema.Struct(messageCreateFields));
 
-const messageSchema = messageCreateSchema.extend({
-  id: z.string(),
-  conversationId: z.string(),
-  turnId: z.string().nullable().optional(),
-  createdAt: z.string().datetime(),
-});
+const messageUpdateSchema = standardSchema(
+  Schema.Struct({
+    content: trimmedString({ min: 1, max: 20_000 }),
+    metadata: defaulted(record(Schema.Unknown), {}),
+  })
+);
 
-export {
-  messageCreateSchema,
-  messageKindSchema,
-  messageRoleSchema,
-  messageSchema,
-  messageUpdateSchema,
-};
+const messageSchema = standardSchema(
+  Schema.Struct({
+    ...messageCreateFields,
+    id: Schema.String,
+    conversationId: Schema.String,
+    turnId: nullableOptional(Schema.String),
+    createdAt: isoDateTimeString,
+  })
+);
+
+export { messageCreateSchema, messageKindSchema, messageRoleSchema, messageSchema, messageUpdateSchema };

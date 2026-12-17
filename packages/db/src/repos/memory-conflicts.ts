@@ -1,11 +1,25 @@
 import { makeMemoryConflict } from "@neobuni/core";
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
-import { db, fromPromise } from "../client";
+import { runQuery, runQueryFirstMap, runWrite } from "../repo-helpers";
 import { memoryConflictsTable } from "../schema";
+import { arrayOf, decodeValue, encodeJson, jsonRecordSchema, nullableJsonRecordSchema, parseJson } from "../schema-codec";
 
 const createMemoryConflictRecord = makeMemoryConflict();
+const memoryConflictStatusSchema = Schema.Literals(["open", "resolved", "cancelled"]);
+const memoryConflictOperationSchema = Schema.Literals(["save", "update"]);
+const memoryConflictKindSchema = Schema.Literals(["semantic_overlap", "task_overlap"]);
+const proposedMemorySchema = Schema.Struct({
+  content: Schema.String,
+  importance: Schema.Number,
+  keywords: arrayOf(Schema.String),
+  memoryClass: Schema.Literals(["episodic", "semantic", "task"]),
+  status: Schema.Literals(["active", "done", "superseded", "archived"]),
+  type: Schema.Literals(["event", "thought", "preference", "fact", "task"]),
+  unresolved: Schema.Boolean,
+});
+const nullableProposalSchema = Schema.NullOr(proposedMemorySchema);
 
 type MemoryConflictStatus = "open" | "resolved" | "cancelled";
 type MemoryConflictOperation = "save" | "update";
@@ -21,37 +35,25 @@ interface ProposedMemory {
   unresolved: boolean;
 }
 
-const parseJson = <T>(value: string | null): T | null => {
-  if (!value) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return null;
-  }
-};
-
 const toMemoryConflict = (row: typeof memoryConflictsTable.$inferSelect) => ({
   id: row.id,
   profileId: row.profileId,
   conversationId: row.conversationId,
   turnId: row.turnId,
-  operation: row.operation as MemoryConflictOperation,
-  kind: row.conflictKind as MemoryConflictKind,
-  status: row.status as MemoryConflictStatus,
+  operation: decodeValue(memoryConflictOperationSchema, row.operation),
+  kind: decodeValue(memoryConflictKindSchema, row.conflictKind),
+  status: decodeValue(memoryConflictStatusSchema, row.status),
   reason: row.reason,
   existingMemoryId: row.existingMemoryId,
   subjectMemoryId: row.subjectMemoryId,
-  proposedMemory: parseJson<ProposedMemory>(row.proposalJson),
-  resolution: parseJson<Record<string, unknown>>(row.resolutionJson),
+  proposedMemory: parseJson(nullableProposalSchema, row.proposalJson, null),
+  resolution: parseJson(nullableJsonRecordSchema, row.resolutionJson, null),
   resolvedAt: row.resolvedAt,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
 });
 
-const createMemoryConflict = Effect.fnUntraced(function* (input: {
+const createMemoryConflict = (input: {
   profileId: string;
   conversationId?: string | null;
   turnId?: string | null;
@@ -61,38 +63,35 @@ const createMemoryConflict = Effect.fnUntraced(function* (input: {
   existingMemoryId: string;
   subjectMemoryId?: string | null;
   proposedMemory: ProposedMemory;
-}) {
-  const record = createMemoryConflictRecord({
-    profileId: input.profileId,
-    conversationId: input.conversationId ?? null,
-    turnId: input.turnId ?? null,
-    operation: input.operation,
-    conflictKind: input.kind,
-    reason: input.reason,
-    existingMemoryId: input.existingMemoryId,
-    subjectMemoryId: input.subjectMemoryId ?? null,
-    proposalJson: JSON.stringify(input.proposedMemory),
+}) =>
+  Effect.gen(function* () {
+    const proposalJson = encodeJson(proposedMemorySchema, input.proposedMemory);
+    const record = {
+      ...createMemoryConflictRecord({
+        profileId: input.profileId,
+        conversationId: input.conversationId ?? null,
+        turnId: input.turnId ?? null,
+        operation: input.operation,
+        conflictKind: input.kind,
+        reason: input.reason,
+        existingMemoryId: input.existingMemoryId,
+        subjectMemoryId: input.subjectMemoryId ?? null,
+        proposalJson,
+      }),
+      proposalJson,
+    };
+    yield* runWrite("createMemoryConflict", (db) => db.insert(memoryConflictsTable).values(record));
+    return toMemoryConflict(record);
   });
 
-  yield* fromPromise("createMemoryConflict", () =>
-    db.insert(memoryConflictsTable).values(record)
-  );
-
-  return toMemoryConflict(record);
-});
-
-const findMatchingOpenMemoryConflict = Effect.fnUntraced(function* (input: {
+const findMatchingOpenMemoryConflict = (input: {
   profileId: string;
   operation: MemoryConflictOperation;
   existingMemoryId: string;
   subjectMemoryId?: string | null;
   proposedMemory: ProposedMemory;
-}) {
-  const subjectMemoryFilter =
-    input.subjectMemoryId === null || input.subjectMemoryId === undefined
-      ? isNull(memoryConflictsTable.subjectMemoryId)
-      : eq(memoryConflictsTable.subjectMemoryId, input.subjectMemoryId);
-  const rows = yield* fromPromise("findMatchingOpenMemoryConflict", () =>
+}) =>
+  runQuery("findMatchingOpenMemoryConflict", (db) =>
     db
       .select()
       .from(memoryConflictsTable)
@@ -102,64 +101,49 @@ const findMatchingOpenMemoryConflict = Effect.fnUntraced(function* (input: {
           eq(memoryConflictsTable.status, "open"),
           eq(memoryConflictsTable.operation, input.operation),
           eq(memoryConflictsTable.existingMemoryId, input.existingMemoryId),
-          subjectMemoryFilter
+          input.subjectMemoryId === null || input.subjectMemoryId === undefined
+            ? isNull(memoryConflictsTable.subjectMemoryId)
+            : eq(memoryConflictsTable.subjectMemoryId, input.subjectMemoryId)
         )
       )
       .orderBy(desc(memoryConflictsTable.createdAt))
+  ).pipe(
+    Effect.map((rows) => {
+      const proposalJson = encodeJson(proposedMemorySchema, input.proposedMemory);
+      const match = rows.find((row) => row.proposalJson === proposalJson);
+      return match ? toMemoryConflict(match) : null;
+    })
   );
 
-  const proposalJson = JSON.stringify(input.proposedMemory);
-  const match = rows.find((row) => row.proposalJson === proposalJson);
-
-  return match ? toMemoryConflict(match) : null;
-});
-
-const getMemoryConflict = Effect.fnUntraced(function* (conflictId: string) {
-  const row = yield* fromPromise("getMemoryConflict", () =>
-    db
-      .select()
-      .from(memoryConflictsTable)
-      .where(eq(memoryConflictsTable.id, conflictId))
-      .limit(1)
-      .then((rows) => rows[0] ?? null)
+const getMemoryConflict = (conflictId: string) =>
+  runQueryFirstMap(
+    "getMemoryConflict",
+    (db) => db.select().from(memoryConflictsTable).where(eq(memoryConflictsTable.id, conflictId)).limit(1),
+    toMemoryConflict
   );
 
-  return row ? toMemoryConflict(row) : null;
-});
-
-const updateMemoryConflict = Effect.fnUntraced(function* (
+const updateMemoryConflict = (
   conflictId: string,
   patch: Partial<{
     status: MemoryConflictStatus;
     resolution: Record<string, unknown> | null;
     resolvedAt: string | null;
   }>
-) {
-  const now = new Date().toISOString();
-
-  yield* fromPromise("updateMemoryConflict", () =>
-    db
-      .update(memoryConflictsTable)
-      .set({
-        status: patch.status,
-        resolutionJson:
-          patch.resolution === undefined
-            ? undefined
-            : patch.resolution === null
-              ? null
-              : JSON.stringify(patch.resolution),
-        resolvedAt: patch.resolvedAt,
-        updatedAt: now,
-      })
-      .where(eq(memoryConflictsTable.id, conflictId))
+) =>
+  runQueryFirstMap(
+    "updateMemoryConflict",
+    (db) =>
+      db
+        .update(memoryConflictsTable)
+        .set({
+          status: patch.status,
+          resolutionJson: patch.resolution === undefined ? undefined : patch.resolution === null ? null : encodeJson(jsonRecordSchema, patch.resolution),
+          resolvedAt: patch.resolvedAt,
+          updatedAt: new Date().toISOString(),
+        })
+        .where(eq(memoryConflictsTable.id, conflictId))
+        .returning(),
+    toMemoryConflict
   );
 
-  return yield* getMemoryConflict(conflictId);
-});
-
-export {
-  createMemoryConflict,
-  findMatchingOpenMemoryConflict,
-  getMemoryConflict,
-  updateMemoryConflict,
-};
+export { createMemoryConflict, findMatchingOpenMemoryConflict, getMemoryConflict, updateMemoryConflict };

@@ -1,94 +1,49 @@
 import type { FeishuReceiveIdType } from "@neobuni/contracts";
-import { feishuReceiveIdTypeSchema } from "@neobuni/contracts";
-import { z } from "zod";
+import { feishuReceiveIdTypeSchema, isoDateTimeString, optional, Schema, trimmedString } from "@neobuni/contracts";
+import { Option } from "effect";
 
-const isoDateTimeSchema = z.string().datetime();
-const nonEmptyStringSchema = z.string().trim().min(1);
-
-const scheduleChatDeliveryStateSchema = z.object({
-  messageId: nonEmptyStringSchema.optional(),
-  deliveredAt: isoDateTimeSchema.optional(),
+const nonEmptyStringSchema = trimmedString({ min: 1 });
+const scheduleChatDeliveryStateSchema = Schema.Struct({
+  messageId: optional(nonEmptyStringSchema),
+  deliveredAt: optional(isoDateTimeString),
 });
-
-const scheduleFeishuDeliveryStateSchema = z.object({
-  targetAlias: nonEmptyStringSchema.nullable().optional(),
-  receiveIdType: feishuReceiveIdTypeSchema.optional(),
-  receiveId: nonEmptyStringSchema.optional(),
-  messageId: nonEmptyStringSchema.nullable().optional(),
-  deliveredAt: isoDateTimeSchema.optional(),
+const scheduleFeishuDeliveryStateSchema = Schema.Struct({
+  targetAlias: optional(Schema.NullOr(nonEmptyStringSchema)),
+  receiveIdType: optional(feishuReceiveIdTypeSchema),
+  receiveId: optional(nonEmptyStringSchema),
+  messageId: optional(Schema.NullOr(nonEmptyStringSchema)),
+  deliveredAt: optional(isoDateTimeString),
 });
-
-const scheduleDeliveryStateSchema = z.object({
-  chat: scheduleChatDeliveryStateSchema.optional(),
-  feishu: scheduleFeishuDeliveryStateSchema.optional(),
+const scheduleDeliveryStateSchema = Schema.Struct({
+  chat: optional(scheduleChatDeliveryStateSchema),
+  feishu: optional(scheduleFeishuDeliveryStateSchema),
 });
+type ScheduleChatDeliveryState = typeof scheduleChatDeliveryStateSchema.Type;
+type ScheduleFeishuDeliveryState = typeof scheduleFeishuDeliveryStateSchema.Type;
+type ScheduleDeliveryState = typeof scheduleDeliveryStateSchema.Type;
 
-type ScheduleChatDeliveryState = z.infer<
-  typeof scheduleChatDeliveryStateSchema
->;
-type ScheduleFeishuDeliveryState = z.infer<
-  typeof scheduleFeishuDeliveryStateSchema
->;
-type ScheduleDeliveryState = z.infer<typeof scheduleDeliveryStateSchema>;
-
+const decodeNonEmpty = Schema.decodeUnknownOption(nonEmptyStringSchema);
+const decodeDeliveryState = Schema.decodeUnknownOption(scheduleDeliveryStateSchema);
 const asRecord = (value: unknown): Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-
-const readScheduleDeliveryState = (
-  metadata: Record<string, unknown>
-): ScheduleDeliveryState => {
-  const parsed = scheduleDeliveryStateSchema.safeParse(metadata.delivery);
-  return parsed.success ? parsed.data : {};
-};
-
-const readConversationId = (metadata: Record<string, unknown>) => {
-  const parsed = nonEmptyStringSchema.safeParse(metadata.conversationId);
-  return parsed.success ? parsed.data : null;
-};
-
-const readLocalDisplay = (metadata: Record<string, unknown>) => {
-  const parsed = nonEmptyStringSchema.safeParse(metadata.localDisplay);
-  return parsed.success ? parsed.data : null;
-};
-
-const readFeishuTargetAlias = (metadata: Record<string, unknown>) => {
-  const parsed = nonEmptyStringSchema.safeParse(metadata.feishuTargetAlias);
-  return parsed.success ? parsed.data : null;
-};
-
-const withChatDeliveryState = (
-  metadata: Record<string, unknown>,
-  chat: ScheduleChatDeliveryState
-) => ({
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+const readString = (value: unknown) => Option.getOrElse(decodeNonEmpty(value), () => null);
+const readScheduleDeliveryState = (metadata: Record<string, unknown>): ScheduleDeliveryState =>
+  Option.getOrElse(decodeDeliveryState(metadata.delivery), () => ({}));
+const readConversationId = (metadata: Record<string, unknown>) => readString(metadata.conversationId);
+const readLocalDisplay = (metadata: Record<string, unknown>) => readString(metadata.localDisplay);
+const readFeishuTargetAlias = (metadata: Record<string, unknown>) => readString(metadata.feishuTargetAlias);
+const withChatDeliveryState = (metadata: Record<string, unknown>, chat: ScheduleChatDeliveryState) => ({
   ...metadata,
-  delivery: {
-    ...readScheduleDeliveryState(metadata),
-    chat,
-  },
+  delivery: { ...readScheduleDeliveryState(metadata), chat },
 });
-
-const withFeishuDeliveryState = (
-  metadata: Record<string, unknown>,
-  feishu: ScheduleFeishuDeliveryState
-) => ({
+const withFeishuDeliveryState = (metadata: Record<string, unknown>, feishu: ScheduleFeishuDeliveryState) => ({
   ...metadata,
-  delivery: {
-    ...readScheduleDeliveryState(metadata),
-    feishu,
-  },
+  delivery: { ...readScheduleDeliveryState(metadata), feishu },
 });
-
-const clearScheduleDeliveryState = (metadata: Record<string, unknown>) => {
-  const next = {
-    ...metadata,
-  };
-
-  next.delivery = undefined;
-
-  return next;
-};
+const clearScheduleDeliveryState = (metadata: Record<string, unknown>) => ({
+  ...metadata,
+  delivery: undefined,
+});
 
 interface ReminderFeishuTarget {
   receiveId?: string;
@@ -98,55 +53,27 @@ interface ReminderFeishuTarget {
 
 const resolveReminderFeishuTarget = (input: {
   metadata: Record<string, unknown>;
-  availableTargets: Array<{
-    alias: string;
-    receiveIdType: FeishuReceiveIdType;
-  }>;
+  availableTargets: Array<{ alias: string; receiveIdType: FeishuReceiveIdType }>;
 }): ReminderFeishuTarget | null => {
   const deliveryState = readScheduleDeliveryState(input.metadata);
-  const explicitAlias =
-    readFeishuTargetAlias(input.metadata) ?? deliveryState.feishu?.targetAlias;
+  const explicitAlias = readFeishuTargetAlias(input.metadata) ?? deliveryState.feishu?.targetAlias;
   const explicitReceiveIdType = deliveryState.feishu?.receiveIdType;
   const explicitReceiveId = deliveryState.feishu?.receiveId;
-
   if (explicitAlias) {
-    const target = input.availableTargets.find(
-      (item) => item.alias === explicitAlias
-    );
-
-    return target
-      ? {
-          targetAlias: explicitAlias,
-          receiveIdType: target.receiveIdType,
-        }
-      : null;
+    const target = input.availableTargets.find((item) => item.alias === explicitAlias);
+    return target ? { targetAlias: explicitAlias, receiveIdType: target.receiveIdType } : null;
   }
-
   if (explicitReceiveIdType && explicitReceiveId) {
-    return {
-      targetAlias: null,
-      receiveIdType: explicitReceiveIdType,
-      receiveId: explicitReceiveId,
-    };
+    return { targetAlias: null, receiveIdType: explicitReceiveIdType, receiveId: explicitReceiveId };
   }
-
   if (input.availableTargets.length === 1) {
-    const target = input.availableTargets[0]!;
-    return {
-      targetAlias: target.alias,
-      receiveIdType: target.receiveIdType,
-    };
+    const [target] = input.availableTargets;
+    return target ? { targetAlias: target.alias, receiveIdType: target.receiveIdType } : null;
   }
-
   return null;
 };
 
-export type {
-  ReminderFeishuTarget,
-  ScheduleChatDeliveryState,
-  ScheduleDeliveryState,
-  ScheduleFeishuDeliveryState,
-};
+export type { ReminderFeishuTarget, ScheduleChatDeliveryState, ScheduleDeliveryState, ScheduleFeishuDeliveryState };
 export {
   asRecord,
   clearScheduleDeliveryState,

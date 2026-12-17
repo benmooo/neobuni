@@ -1,11 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@effect/vitest";
 
-import {
-  adaptBehavioralSignals,
-  adaptEnvironmentalSignals,
-  adaptScheduleSignals,
-  summarizeSignalSet,
-} from "./index";
+import { adaptBehavioralSignals, adaptEnvironmentalSignals, adaptScheduleSignals, summarizeSignalSet } from "./index";
 
 describe("signal policy quality tuning", () => {
   test("schedule adapter emits quality metadata and decision-ready pressure signals", () => {
@@ -31,19 +26,13 @@ describe("signal policy quality tuning", () => {
       ],
     });
 
-    const timePressure = signals.find(
-      (signal) => signal.kind === "time_pressure"
-    );
-    const missedCommitment = signals.find(
-      (signal) => signal.kind === "missed_commitment"
-    );
+    const timePressure = signals.find((signal) => signal.kind === "time_pressure");
+    const missedCommitment = signals.find((signal) => signal.kind === "missed_commitment");
 
     expect(timePressure?.metadata.consumptionMode).toBe("decision_input");
     expect(timePressure?.metadata.strengthBand).toBe("strong");
     expect(timePressure?.metadata.nearestScheduleId).toBe("schedule-1");
-    expect(missedCommitment?.metadata.oldestOverdueScheduleId).toBe(
-      "schedule-2"
-    );
+    expect(missedCommitment?.metadata.oldestOverdueScheduleId).toBe("schedule-2");
   });
 
   test("environmental time context stays a context hint instead of a decision input", () => {

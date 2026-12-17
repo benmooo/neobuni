@@ -10,13 +10,10 @@ const runtimeSpansTable = sqliteTable("runtime_spans", {
       onDelete: "cascade",
       onUpdate: "cascade",
     }),
-  conversationId: text("conversation_id").references(
-    () => conversationsTable.id,
-    {
-      onDelete: "cascade",
-      onUpdate: "cascade",
-    }
-  ),
+  conversationId: text("conversation_id").references(() => conversationsTable.id, {
+    onDelete: "cascade",
+    onUpdate: "cascade",
+  }),
   stage: text("stage").notNull(),
   seq: integer("seq").notNull(),
   status: text("status").notNull(),

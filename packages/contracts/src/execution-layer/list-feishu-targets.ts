@@ -1,36 +1,21 @@
-import { toolDefinition } from "@tanstack/ai";
-import { z } from "zod";
-
-import { feishuReceiveIdTypeSchema } from "./send-feishu-message";
-
-const listFeishuTargetsInputSchema = z.object({});
-
-const listFeishuTargetsOutputSchema = z.object({
-  count: z.number().int().nonnegative(),
-  items: z.array(
-    z.object({
-      alias: z.string().trim().min(1),
-      label: z.string().trim().min(1).nullable(),
-      receiveIdType: feishuReceiveIdTypeSchema,
-      receiveIdPreview: z.string().trim().min(1),
+import * as k from "./schema-kit";
+import * as m from "./send-feishu-message";
+export const listFeishuTargetsInputSchema = k.struct({});
+export const listFeishuTargetsOutputSchema = k.struct({
+  count: k.int(0),
+  items: k.list(
+    k.struct({
+      alias: k.t(),
+      label: k.nul(k.t()),
+      receiveIdType: m.feishuReceiveIdTypeSchema,
+      receiveIdPreview: k.t(),
     })
   ),
 });
-
-const listFeishuTargetsDef = toolDefinition({
+export const listFeishuTargetsDef = k.tool({
   name: "list_feishu_targets",
-  description:
-    "List configured Feishu target aliases that Buni can send messages to through the current Feishu integration.",
+  description: "List configured Feishu target aliases that Buni can send messages to through the current Feishu integration.",
   inputSchema: listFeishuTargetsInputSchema,
   outputSchema: listFeishuTargetsOutputSchema,
 });
-
-export {
-  listFeishuTargetsDef,
-  listFeishuTargetsInputSchema,
-  listFeishuTargetsOutputSchema,
-};
-
-export type ListFeishuTargetsOutput = z.infer<
-  typeof listFeishuTargetsOutputSchema
->;
+export type ListFeishuTargetsOutput = k.Infer<typeof listFeishuTargetsOutputSchema>;

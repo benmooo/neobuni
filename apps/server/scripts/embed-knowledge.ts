@@ -1,51 +1,36 @@
-/**
- * Backfill vector embeddings for knowledge chunks that do not have one.
- *
- * `ingest-textbook.ts` only writes chunks and the FTS index. Textbook retrieval
- * prefers vector search, and its keyword fallback is unreliable for Chinese, so
- * a freshly ingested book produces no excerpts until this runs.
- *
- * Usage:
- *   DATABASE_URL=file:/abs/path/.data/neobuni.db \
- *   PROFILE_ID=... \
- *   bun run apps/server/scripts/embed-knowledge.ts
- */
-import {
-  getClient,
-  getMemoryEmbeddingProviderConfig,
-  runRepo,
-  upsertKnowledgeChunkEmbedding,
-} from "@neobuni/db";
+import { Database, fromPromise, getMemoryEmbeddingProviderConfig, upsertKnowledgeChunkEmbedding } from "@neobuni/db";
+import { Effect, Layer, ManagedRuntime } from "effect";
 
 import { embedQueryForSearch } from "../src/digest/embedding-service";
 import { toOpenAICompatibleConfig } from "../src/digest/memory-provider-config";
+import { HttpClient } from "../src/effect/http";
+import { ProviderService } from "../src/providers/ProviderService";
 
 const CONCURRENCY = 4;
 const LIMIT = 1000;
 
-const main = async () => {
-  const profileId = process.env.PROFILE_ID ?? "";
+const profileId = process.env.PROFILE_ID?.trim() ?? "";
+const databaseConfig = {
+  authToken: process.env.DATABASE_AUTH_TOKEN,
+  url: process.env.DATABASE_URL ?? `file:${process.cwd()}/.data/neobuni.db`,
+};
 
-  if (!profileId) {
-    throw new Error("usage: PROFILE_ID=... bun run embed-knowledge.ts");
-  }
+if (!profileId) {
+  throw new Error("usage: PROFILE_ID=... bun run embed-knowledge.ts");
+}
 
-  const embeddingConfig = toOpenAICompatibleConfig(
-    await runRepo(getMemoryEmbeddingProviderConfig(profileId))
-  );
+const main = Effect.gen(function* () {
+  const embeddingConfig = toOpenAICompatibleConfig(yield* getMemoryEmbeddingProviderConfig(profileId));
   if (!embeddingConfig) {
-    throw new Error(
-      `No memory_embedding provider configured for profile ${profileId}`
-    );
+    return yield* Effect.fail(new Error(`No memory_embedding provider configured for profile ${profileId}`));
   }
 
-  // The dev server keeps its own connection open, so concurrent writes need to
-  // wait instead of failing with SQLITE_BUSY.
-  await getClient().execute("PRAGMA busy_timeout = 15000");
-
-  const { rows } = await getClient().execute({
-    args: [profileId, LIMIT],
-    sql: `SELECT c.id AS id, c.content AS content
+  const database = yield* Database;
+  yield* fromPromise("embedKnowledgeBusyTimeout", () => database.client.execute("PRAGMA busy_timeout = 15000"));
+  const { rows } = yield* fromPromise("embedKnowledgeChunks", () =>
+    database.client.execute({
+      args: [profileId, LIMIT],
+      sql: `SELECT c.id AS id, c.content AS content
           FROM knowledge_chunks c
           JOIN knowledge_documents d ON d.id = c.document_id
           LEFT JOIN vec_knowledge_chunks v ON v.chunk_id = c.id
@@ -53,37 +38,42 @@ const main = async () => {
             AND (d.profile_id = ? OR d.scope = 'global')
           ORDER BY c.created_at, c.chunk_index
           LIMIT ?`,
-  });
+    })
+  );
 
   console.log(`chunks to embed: ${rows.length}`);
 
   let cursor = 0;
   let done = 0;
-  const worker = async () => {
+  const worker = Effect.gen(function* () {
     while (cursor < rows.length) {
       const row = rows[cursor];
       cursor += 1;
       if (!row) {
         continue;
       }
-
-      const embedding = await embedQueryForSearch(
-        embeddingConfig,
-        String(row.content ?? "")
-      );
-      await runRepo(
-        upsertKnowledgeChunkEmbedding(String(row.id ?? ""), embedding)
-      );
-
+      const embedding = yield* embedQueryForSearch(embeddingConfig, String(row.content ?? ""));
+      yield* upsertKnowledgeChunkEmbedding(String(row.id ?? ""), embedding);
       done += 1;
       if (done % 25 === 0) {
         console.log(`  embedded ${done}/${rows.length}`);
       }
     }
-  };
+  });
 
-  await Promise.all(Array.from({ length: CONCURRENCY }, async () => worker()));
+  yield* Effect.forEach(
+    Array.from({ length: CONCURRENCY }, () => worker),
+    (run) => run,
+    { concurrency: "unbounded", discard: true }
+  );
   console.log(`done: ${done} chunks embedded`);
-};
+});
 
-await main();
+const infra = Layer.merge(Database.layerFromConfig(databaseConfig), HttpClient.layer);
+const runtime = ManagedRuntime.make(Layer.merge(infra, ProviderService.layer.pipe(Layer.provide(infra))));
+
+try {
+  await runtime.runPromise(main);
+} finally {
+  await runtime.dispose();
+}

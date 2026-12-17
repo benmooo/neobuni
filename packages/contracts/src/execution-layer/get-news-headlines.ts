@@ -1,41 +1,23 @@
-import { toolDefinition } from "@tanstack/ai";
-import { z } from "zod";
-
-import {
-  newsHeadlineSchema,
-  newsProviderSchema,
-  newsSourceIdSchema,
-} from "./news-shared";
-
-const getNewsHeadlinesInputSchema = z.object({
-  sourceId: newsSourceIdSchema,
-  count: z.number().int().min(1).max(20).optional(),
+import * as news from "./news-shared";
+import * as k from "./schema-kit";
+export const getNewsHeadlinesInputSchema = k.struct({
+  sourceId: news.newsSourceIdSchema,
+  count: k.opt(k.int(1, 20)),
 });
-
-const getNewsHeadlinesOutputSchema = z.object({
-  provider: newsProviderSchema,
-  sourceId: newsSourceIdSchema,
-  sourceName: z.string().trim().min(1).max(120),
-  updatedTime: z.string().datetime().nullable(),
-  count: z.number().int().nonnegative(),
-  items: z.array(newsHeadlineSchema),
+export const getNewsHeadlinesOutputSchema = k.struct({
+  provider: news.newsProviderSchema,
+  sourceId: news.newsSourceIdSchema,
+  sourceName: k.t(120),
+  updatedTime: k.nul(k.iso),
+  count: k.int(0),
+  items: k.list(news.newsHeadlineSchema),
 });
-
-const getNewsHeadlinesDef = toolDefinition({
+export const getNewsHeadlinesDef = k.tool({
   name: "get_news_headlines",
   description:
     "Fetch the latest hot headlines from one concrete NewsNow source. Use this when the user already provides the canonical sourceId, such as 'sspai' or 'hackernews', or after resolve_news_source has resolved a named site to a canonical sourceId.",
   inputSchema: getNewsHeadlinesInputSchema,
   outputSchema: getNewsHeadlinesOutputSchema,
 });
-
-export {
-  getNewsHeadlinesDef,
-  getNewsHeadlinesInputSchema,
-  getNewsHeadlinesOutputSchema,
-};
-
-export type GetNewsHeadlinesInput = z.infer<typeof getNewsHeadlinesInputSchema>;
-export type GetNewsHeadlinesOutput = z.infer<
-  typeof getNewsHeadlinesOutputSchema
->;
+export type GetNewsHeadlinesInput = k.Infer<typeof getNewsHeadlinesInputSchema>;
+export type GetNewsHeadlinesOutput = k.Infer<typeof getNewsHeadlinesOutputSchema>;

@@ -1,10 +1,5 @@
-import type {
-  StudyCheck,
-  StudyMastery,
-  StudyPlanNode,
-  StudySession,
-} from "@neobuni/contracts";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@effect/vitest";
+import type { StudyCheck, StudyMastery, StudyPlanNode, StudySession } from "@neobuni/contracts";
 
 import { computeStudyProgress } from "./progress";
 
@@ -32,11 +27,7 @@ const checkSpecs = [
   },
 ];
 
-const lesson = (input: {
-  id: string;
-  paper: StudyPlanNode["paper"];
-  weight?: number;
-}): StudyPlanNode => ({
+const lesson = (input: { id: string; paper: StudyPlanNode["paper"]; weight?: number }): StudyPlanNode => ({
   id: input.id,
   planId: "plan-1",
   parentId: "topic-1",
@@ -55,13 +46,7 @@ const lesson = (input: {
   checkSpecs,
 });
 
-const session = (input: {
-  id: string;
-  planNodeId: string;
-  scheduledFor: string;
-  status: StudySession["status"];
-  actualMinutes?: number;
-}): StudySession => ({
+const session = (input: { id: string; planNodeId: string; scheduledFor: string; status: StudySession["status"]; actualMinutes?: number }): StudySession => ({
   id: input.id,
   profileId: "profile-1",
   goalId: "goal-1",
@@ -79,10 +64,7 @@ const session = (input: {
   updatedAt: "2026-10-25T00:00:00.000Z",
 });
 
-const mastery = (input: {
-  planNodeId: string;
-  score: number;
-}): StudyMastery => ({
+const mastery = (input: { planNodeId: string; score: number }): StudyMastery => ({
   goalId: "goal-1",
   planNodeId: input.planNodeId,
   score: input.score,
@@ -94,10 +76,7 @@ const mastery = (input: {
   updatedAt: "2026-10-25T00:00:00.000Z",
 });
 
-const mockCheck = (input: {
-  planNodeId: string;
-  score: number;
-}): StudyCheck => ({
+const mockCheck = (input: { planNodeId: string; score: number }): StudyCheck => ({
   id: "check-mock",
   profileId: "profile-1",
   goalId: "goal-1",
@@ -115,11 +94,7 @@ const mockCheck = (input: {
   createdAt: "2026-10-26T00:00:00.000Z",
 });
 
-const nodes = [
-  lesson({ id: "comprehensive-1", paper: "comprehensive" }),
-  lesson({ id: "case-1", paper: "case" }),
-  lesson({ id: "essay-1", paper: "essay" }),
-];
+const nodes = [lesson({ id: "comprehensive-1", paper: "comprehensive" }), lesson({ id: "case-1", paper: "case" }), lesson({ id: "essay-1", paper: "essay" })];
 
 describe("computeStudyProgress", () => {
   test("uses the weakest paper as overall readiness", () => {

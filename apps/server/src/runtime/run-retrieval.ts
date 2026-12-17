@@ -1,11 +1,31 @@
 import type { TurnContext } from "@neobuni/contracts";
 import { planTurnRetrieval, type RetrievedEvidence } from "@neobuni/core";
+import type { Database } from "@neobuni/db";
+import { Effect } from "effect";
+
 import { recallGraphMemory } from "../memory/graph-memory-store";
 import { recallKnowledge } from "../memory/knowledge-store";
 import { recallMemories } from "../memory/temporal-memory-store";
-import { serializeError } from "./runtime-observer";
+import { type RuntimeObserver, serializeError } from "./runtime-observer";
 
-const runRetrieval = async (input: {
+const summarizeItems = (
+  items?: ReadonlyArray<{
+    id: string;
+    kind: unknown;
+    score: number;
+    retrievalReason: unknown;
+    provenance: unknown;
+  }>
+) =>
+  (items ?? []).map(({ id, kind, score, retrievalReason, provenance }) => ({
+    id,
+    kind,
+    score,
+    retrievalReason,
+    provenance,
+  }));
+
+const runRetrieval = Effect.fn("runRetrieval")(function* (input: {
   profileId: string;
   turnContext: TurnContext;
   allowMemoryRecall?: boolean;
@@ -14,34 +34,11 @@ const runRetrieval = async (input: {
     model: string;
     baseUrl?: string | undefined;
   } | null;
-  observer: {
-    recordPreRecall: (
-      strategy: "pre_recall" | "tool_fallback" | "skip"
-    ) => void;
-    startSpan: (
-      stage:
-        | "retrieval_signals"
-        | "retrieval_plan"
-        | "temporal_recall"
-        | "graph_recall"
-        | "knowledge_recall",
-      payload?: Record<string, unknown> | null
-    ) => Promise<{ id: string }>;
-    completeSpan: (
-      spanId: string,
-      output?: Record<string, unknown> | null
-    ) => Promise<unknown>;
-    failSpan: (spanId: string, error?: unknown) => Promise<unknown>;
-    skipStage: (
-      stage: "temporal_recall" | "graph_recall" | "knowledge_recall",
-      payload?: Record<string, unknown> | null,
-      output?: Record<string, unknown> | null
-    ) => Promise<unknown>;
-  };
-}) => {
+  observer: RuntimeObserver;
+}) {
+  const observer = input.observer;
   const allowMemoryRecall = input.allowMemoryRecall ?? true;
-  const { retrievalSignals, retrievalPlan: heuristicRetrievalPlan } =
-    planTurnRetrieval(input.turnContext);
+  const { retrievalSignals, retrievalPlan: heuristicRetrievalPlan } = planTurnRetrieval(input.turnContext);
   const retrievalPlan = heuristicRetrievalPlan;
   const temporalMode = retrievalPlan.activation.temporal.mode;
   const temporalStrategy = allowMemoryRecall
@@ -51,238 +48,158 @@ const runRetrieval = async (input: {
         ? "tool_fallback"
         : "skip"
     : "skip";
+  observer.recordPreRecall(temporalStrategy);
 
-  input.observer.recordPreRecall(temporalStrategy);
+  const traced = <A, E, R, B>(
+    stage: "temporal_recall" | "graph_recall" | "knowledge_recall",
+    payload: Record<string, unknown>,
+    query: unknown,
+    effect: Effect.Effect<A, E, R>,
+    options: { complete: (value: A) => Record<string, unknown>; fallback: B }
+  ): Effect.Effect<A | B, unknown, R | Database> =>
+    Effect.gen(function* () {
+      const span = yield* observer.startSpan(stage, payload);
+      return yield* effect.pipe(
+        Effect.tap((value) => observer.completeSpan(span.id, options.complete(value))),
+        Effect.catch((error) => observer.failSpan(span.id, { query, error: serializeError(error) }).pipe(Effect.as(options.fallback)))
+      );
+    });
 
-  const retrievalSignalsSpan = await input.observer.startSpan(
+  yield* observer.stage(
     "retrieval_signals",
     {
       contentLength: input.turnContext.input.latestUserText.length,
       recentUserTextCount: input.turnContext.recentUserTexts.length,
+    },
+    {
+      signals: retrievalSignals,
+      temporalActivation: retrievalPlan.activation.temporal,
+      heuristicTemporalActivation: heuristicRetrievalPlan.activation.temporal,
+      temporalQuery: retrievalPlan.queries.temporal,
+      toolFallbackAvailable: Boolean(input.embeddingConfig),
+      allowMemoryRecall,
     }
   );
-  await input.observer.completeSpan(retrievalSignalsSpan.id, {
-    signals: retrievalSignals,
-    temporalActivation: retrievalPlan.activation.temporal,
-    heuristicTemporalActivation: heuristicRetrievalPlan.activation.temporal,
-    temporalQuery: retrievalPlan.queries.temporal,
-    toolFallbackAvailable: Boolean(input.embeddingConfig),
-    allowMemoryRecall,
-  });
+  yield* observer.stage("retrieval_plan", { temporalMode, storeCount: retrievalPlan.stores.length }, retrievalPlan);
 
-  const retrievalPlanSpan = await input.observer.startSpan("retrieval_plan", {
-    temporalMode,
-    storeCount: retrievalPlan.stores.length,
-  });
-  await input.observer.completeSpan(retrievalPlanSpan.id, retrievalPlan);
-
-  const temporalPromise = (async () => {
+  const temporalQuery = retrievalPlan.queries.temporal;
+  const temporal = Effect.gen(function* () {
     if (!allowMemoryRecall) {
-      await input.observer.skipStage(
-        "temporal_recall",
-        {
-          strategy: temporalStrategy,
-          query: retrievalPlan.queries.temporal,
-        },
-        {
-          reason: "surface_policy_disabled",
-          memoryCount: 0,
-        }
-      );
+      yield* observer.skipStage("temporal_recall", { strategy: temporalStrategy, query: temporalQuery }, { reason: "surface_policy_disabled", memoryCount: 0 });
       return [];
     }
-
-    if (
-      input.embeddingConfig &&
-      retrievalPlan.queries.temporal &&
-      input.turnContext.input.latestUserText
-    ) {
-      const temporalRecallSpan = await input.observer.startSpan(
+    if (input.embeddingConfig && temporalQuery && input.turnContext.input.latestUserText) {
+      return yield* traced(
         "temporal_recall",
+        { strategy: temporalStrategy, query: temporalQuery },
+        temporalQuery,
+        recallMemories({
+          profileId: input.profileId,
+          query: temporalQuery.query,
+          queryKeywords: temporalQuery.keywords,
+          embeddingConfig: input.embeddingConfig,
+          limit: temporalQuery.limit,
+        }),
         {
-          strategy: temporalStrategy,
-          query: retrievalPlan.queries.temporal,
+          complete: (memories) => ({
+            query: temporalQuery,
+            memoryCount: memories.length,
+            memories: memories.map((memory) => ({
+              id: memory.id,
+              type: memory.type,
+              contentPreview: memory.content.length <= 120 ? memory.content : `${memory.content.slice(0, 120)}...`,
+              keywords: memory.keywords,
+              similarity: memory.similarity ?? null,
+              sourceTier: memory.sourceTier ?? null,
+            })),
+          }),
+          fallback: [],
         }
       );
-      try {
-        const temporalMemories = await recallMemories({
-          profileId: input.profileId,
-          query: retrievalPlan.queries.temporal.query,
-          queryKeywords: retrievalPlan.queries.temporal.keywords,
-          embeddingConfig: input.embeddingConfig,
-          limit: retrievalPlan.queries.temporal.limit,
-        });
-        await input.observer.completeSpan(temporalRecallSpan.id, {
-          query: retrievalPlan.queries.temporal,
-          memoryCount: temporalMemories.length,
-          memories: temporalMemories.map((memory) => ({
-            id: memory.id,
-            type: memory.type,
-            contentPreview:
-              memory.content.length <= 120
-                ? memory.content
-                : `${memory.content.slice(0, 120)}...`,
-            keywords: memory.keywords,
-            similarity: memory.similarity ?? null,
-            sourceTier: memory.sourceTier ?? null,
-          })),
-        });
-        return temporalMemories;
-      } catch (error) {
-        await input.observer.failSpan(temporalRecallSpan.id, {
-          query: retrievalPlan.queries.temporal,
-          error: serializeError(error),
-        });
-        return [];
-      }
     }
-
-    await input.observer.skipStage(
+    yield* observer.skipStage(
       "temporal_recall",
+      { strategy: temporalStrategy, query: temporalQuery },
       {
-        strategy: temporalStrategy,
-        query: retrievalPlan.queries.temporal,
-      },
-      {
-        reason: input.embeddingConfig
-          ? temporalMode === "defer_to_tool"
-            ? "deferred_to_tool"
-            : "activation_skipped"
-          : "missing_memory_embedding_provider",
+        reason: input.embeddingConfig ? (temporalMode === "defer_to_tool" ? "deferred_to_tool" : "activation_skipped") : "missing_memory_embedding_provider",
         memoryCount: 0,
       }
     );
     return [];
-  })();
+  });
 
-  const graphPromise = (async () => {
+  const graphQuery = retrievalPlan.queries.graph;
+  const graph = Effect.gen(function* () {
     if (!allowMemoryRecall) {
-      await input.observer.skipStage(
-        "graph_recall",
-        {
-          query: retrievalPlan.queries.graph,
-        },
-        {
-          reason: "surface_policy_disabled",
-          returnedItemCount: 0,
-        }
-      );
+      yield* observer.skipStage("graph_recall", { query: graphQuery }, { reason: "surface_policy_disabled", returnedItemCount: 0 });
       return;
     }
-
-    if (retrievalPlan.queries.graph) {
-      const graphRecallSpan = await input.observer.startSpan("graph_recall", {
-        query: retrievalPlan.queries.graph,
+    if (graphQuery) {
+      const result = yield* traced("graph_recall", { query: graphQuery }, graphQuery, recallGraphMemory({ profileId: input.profileId, plan: retrievalPlan }), {
+        complete: (value) => ({
+          seedNodeCount: value?.stats.seedNodeCount ?? 0,
+          traversedEdgeCount: value?.stats.traversedEdgeCount ?? 0,
+          returnedItemCount: value?.stats.returnedItemCount ?? 0,
+          returnedItems: summarizeItems(value?.items),
+        }),
+        fallback: undefined,
       });
-      try {
-        const result = await recallGraphMemory({
-          profileId: input.profileId,
-          plan: retrievalPlan,
-        });
-        await input.observer.completeSpan(graphRecallSpan.id, {
-          seedNodeCount: result?.stats.seedNodeCount ?? 0,
-          traversedEdgeCount: result?.stats.traversedEdgeCount ?? 0,
-          returnedItemCount: result?.stats.returnedItemCount ?? 0,
-          returnedItems:
-            result?.items.map((item) => ({
-              id: item.id,
-              kind: item.kind,
-              score: item.score,
-              retrievalReason: item.retrievalReason,
-              provenance: item.provenance,
-            })) ?? [],
-        });
-        return result?.items;
-      } catch (error) {
-        await input.observer.failSpan(graphRecallSpan.id, {
-          query: retrievalPlan.queries.graph,
-          error: serializeError(error),
-        });
-        return;
-      }
+      return result?.items;
     }
+    yield* observer.skipStage("graph_recall", { query: graphQuery }, { reason: "activation_skipped", returnedItemCount: 0 });
+  });
 
-    await input.observer.skipStage(
-      "graph_recall",
-      {
-        query: retrievalPlan.queries.graph,
-      },
-      {
-        reason: "activation_skipped",
-        returnedItemCount: 0,
-      }
-    );
-  })();
-
-  const knowledgePromise = (async () => {
+  const knowledgeQuery = retrievalPlan.queries.knowledge;
+  const knowledge = Effect.gen(function* () {
     if (!allowMemoryRecall) {
-      await input.observer.skipStage(
+      yield* observer.skipStage(
         "knowledge_recall",
         {
-          query: retrievalPlan.queries.knowledge,
+          query: knowledgeQuery,
           hasEmbeddingConfig: Boolean(input.embeddingConfig),
         },
-        {
-          reason: "surface_policy_disabled",
-          returnedItemCount: 0,
-        }
+        { reason: "surface_policy_disabled", returnedItemCount: 0 }
       );
       return;
     }
-
-    if (retrievalPlan.queries.knowledge) {
-      const knowledgeRecallSpan = await input.observer.startSpan(
+    if (knowledgeQuery) {
+      const result = yield* traced(
         "knowledge_recall",
         {
-          query: retrievalPlan.queries.knowledge,
+          query: knowledgeQuery,
           hasEmbeddingConfig: Boolean(input.embeddingConfig),
-        }
-      );
-      try {
-        const result = await recallKnowledge({
+        },
+        knowledgeQuery,
+        recallKnowledge({
           profileId: input.profileId,
           plan: retrievalPlan,
           embeddingConfig: input.embeddingConfig,
-        });
-        await input.observer.completeSpan(knowledgeRecallSpan.id, {
-          keywordHitCount: result?.stats.keywordHitCount ?? 0,
-          vectorHitCount: result?.stats.vectorHitCount ?? 0,
-          returnedItemCount: result?.stats.returnedItemCount ?? 0,
-          returnedItems:
-            result?.items.map((item) => ({
-              id: item.id,
-              kind: item.kind,
-              score: item.score,
-              retrievalReason: item.retrievalReason,
-              provenance: item.provenance,
-            })) ?? [],
-        });
-        return result?.items;
-      } catch (error) {
-        await input.observer.failSpan(knowledgeRecallSpan.id, {
-          query: retrievalPlan.queries.knowledge,
-          error: serializeError(error),
-        });
-        return;
-      }
+        }),
+        {
+          complete: (value) => ({
+            keywordHitCount: value?.stats.keywordHitCount ?? 0,
+            vectorHitCount: value?.stats.vectorHitCount ?? 0,
+            returnedItemCount: value?.stats.returnedItemCount ?? 0,
+            returnedItems: summarizeItems(value?.items),
+          }),
+          fallback: undefined,
+        }
+      );
+      return result?.items;
     }
-
-    await input.observer.skipStage(
+    yield* observer.skipStage(
       "knowledge_recall",
       {
-        query: retrievalPlan.queries.knowledge,
+        query: knowledgeQuery,
         hasEmbeddingConfig: Boolean(input.embeddingConfig),
       },
-      {
-        reason: "activation_skipped",
-        returnedItemCount: 0,
-      }
+      { reason: "activation_skipped", returnedItemCount: 0 }
     );
-  })();
+  });
 
-  const [temporalMemories, graphEvidence, knowledgeEvidence] =
-    await Promise.all([temporalPromise, graphPromise, knowledgePromise]);
-
+  const [temporalMemories, graphEvidence, knowledgeEvidence] = yield* Effect.all([temporal, graph, knowledge], {
+    concurrency: "unbounded",
+  });
   return {
     retrievalSignals,
     retrievalPlan,
@@ -293,6 +210,6 @@ const runRetrieval = async (input: {
       retrievalReason: retrievalPlan.reasons[0] ?? "hybrid",
     } satisfies RetrievedEvidence,
   };
-};
+});
 
 export { runRetrieval };

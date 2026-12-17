@@ -1,17 +1,6 @@
-import type {
-  MemorySlice,
-  RuntimeTurnSignalInput,
-  ScheduleSignalInput,
-  SignalSet,
-} from "@neobuni/contracts";
+import type { MemorySlice, RuntimeTurnSignalInput, ScheduleSignalInput, SignalSet } from "@neobuni/contracts";
 
-import {
-  adaptBehavioralSignals,
-  adaptEnvironmentalSignals,
-  adaptMemorySignals,
-  adaptScheduleSignals,
-  adaptTextSignals,
-} from "../perception";
+import { adaptBehavioralSignals, adaptEnvironmentalSignals, adaptMemorySignals, adaptScheduleSignals, adaptTextSignals } from "../perception";
 
 const buildSignalSet = (input: {
   latestUserText: string;

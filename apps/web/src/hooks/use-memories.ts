@@ -32,13 +32,7 @@ function useCreateMemory() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: {
-      content: string;
-      type: MemoryType;
-      keywords: string[];
-      importance: number;
-      unresolved: boolean;
-    }) => api.memories.create(input),
+    mutationFn: (input: { content: string; type: MemoryType; keywords: string[]; importance: number; unresolved: boolean }) => api.memories.create(input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
@@ -49,17 +43,8 @@ function useUpdateMemory() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      id,
-      ...input
-    }: {
-      id: string;
-      content?: string;
-      type?: MemoryType;
-      keywords?: string[];
-      importance?: number;
-      unresolved?: boolean;
-    }) => api.memories.update({ memoryId: id, ...input }),
+    mutationFn: ({ id, ...input }: { id: string; content?: string; type?: MemoryType; keywords?: string[]; importance?: number; unresolved?: boolean }) =>
+      api.memories.update({ memoryId: id, ...input }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
@@ -81,8 +66,7 @@ function useDigestMemories() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (conversationId: string) =>
-      api.memories.digest({ conversationId }),
+    mutationFn: (conversationId: string) => api.memories.digest({ conversationId }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
@@ -101,11 +85,4 @@ function useReindexMemories() {
 }
 
 export type { MemoryType };
-export {
-  useCreateMemory,
-  useDeleteMemory,
-  useDigestMemories,
-  useMemoryList,
-  useReindexMemories,
-  useUpdateMemory,
-};
+export { useCreateMemory, useDeleteMemory, useDigestMemories, useMemoryList, useReindexMemories, useUpdateMemory };

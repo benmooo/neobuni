@@ -1,5 +1,5 @@
+import { describe, expect, test } from "@effect/vitest";
 import type { StudyCheckSpec, StudyPlanNode } from "@neobuni/contracts";
-import { describe, expect, test } from "vitest";
 
 import { isStudyPlanValid, validateStudyPlan } from "./validation";
 
@@ -47,9 +47,7 @@ const makeLesson = (overrides: Partial<StudyPlanNode> = {}): StudyPlanNode => ({
   ...overrides,
 });
 
-const makePlan = (
-  lessons: Partial<StudyPlanNode>[] = [{}]
-): StudyPlanNode[] => [
+const makePlan = (lessons: Partial<StudyPlanNode>[] = [{}]): StudyPlanNode[] => [
   makeLesson({
     id: "phase-1",
     kind: "phase",
@@ -109,9 +107,7 @@ describe("validateStudyPlan", () => {
       nodes: makePlan([{ estimatedMinutes: 60 }]),
     });
 
-    expect(diagnostics).toContainEqual(
-      expect.objectContaining({ code: "lesson_too_long", severity: "error" })
-    );
+    expect(diagnostics).toContainEqual(expect.objectContaining({ code: "lesson_too_long", severity: "error" }));
     expect(isStudyPlanValid(diagnostics)).toBe(false);
   });
 
@@ -120,9 +116,7 @@ describe("validateStudyPlan", () => {
       nodes: makePlan([{ checkSpecs: checkSpecs.slice(0, 1) }]),
     });
 
-    expect(diagnostics).toContainEqual(
-      expect.objectContaining({ code: "missing_checks" })
-    );
+    expect(diagnostics).toContainEqual(expect.objectContaining({ code: "missing_checks" }));
   });
 
   test("rejects missing syllabus coverage", () => {
@@ -131,9 +125,7 @@ describe("validateStudyPlan", () => {
       requiredSyllabusRefs: ["architecture.quality", "architecture.security"],
     });
 
-    expect(diagnostics).toContainEqual(
-      expect.objectContaining({ code: "missing_syllabus_coverage" })
-    );
+    expect(diagnostics).toContainEqual(expect.objectContaining({ code: "missing_syllabus_coverage" }));
   });
 
   test("rejects prerequisite cycles", () => {
@@ -144,9 +136,7 @@ describe("validateStudyPlan", () => {
       ]),
     });
 
-    expect(diagnostics).toContainEqual(
-      expect.objectContaining({ code: "prerequisite_cycle" })
-    );
+    expect(diagnostics).toContainEqual(expect.objectContaining({ code: "prerequisite_cycle" }));
   });
 
   test("rejects a plan over the time budget", () => {
@@ -155,8 +145,6 @@ describe("validateStudyPlan", () => {
       availableMinutes: 60,
     });
 
-    expect(diagnostics).toContainEqual(
-      expect.objectContaining({ code: "over_time_budget" })
-    );
+    expect(diagnostics).toContainEqual(expect.objectContaining({ code: "over_time_budget" }));
   });
 });

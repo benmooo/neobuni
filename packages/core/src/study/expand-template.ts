@@ -1,9 +1,4 @@
-import type {
-  StudyPlanDiagnostic,
-  StudyPlanNode,
-  StudySyllabusTemplate,
-  StudyTemplateTopic,
-} from "@neobuni/contracts";
+import type { StudyPlanDiagnostic, StudyPlanNode, StudySyllabusTemplate, StudyTemplateTopic } from "@neobuni/contracts";
 
 import { studyTemplateSyllabusRefs } from "./templates";
 import { validateStudyPlan } from "./validation";
@@ -22,16 +17,11 @@ interface BuildStudyPlanDraftResult {
   totalMinutes: number;
 }
 
-const splitTopicMinutes = (
-  totalMinutes: number,
-  maxLessonMinutes: number
-): number[] => {
+const splitTopicMinutes = (totalMinutes: number, maxLessonMinutes: number): number[] => {
   const count = Math.max(1, Math.ceil(totalMinutes / maxLessonMinutes));
   const base = Math.floor(totalMinutes / count);
   const remainder = totalMinutes - base * count;
-  return Array.from({ length: count }, (_, index) =>
-    index < remainder ? base + 1 : base
-  );
+  return Array.from({ length: count }, (_, index) => (index < remainder ? base + 1 : base));
 };
 
 const partLabel = (part: number, count: number): string => {
@@ -50,11 +40,7 @@ const partLabel = (part: number, count: number): string => {
   return `深化 ${part}/${count}`;
 };
 
-const lessonObjective = (
-  topic: StudyTemplateTopic,
-  part: number,
-  count: number
-): string => {
+const lessonObjective = (topic: StudyTemplateTopic, part: number, count: number): string => {
   if (count === 1) {
     return topic.learningGoal;
   }
@@ -67,44 +53,21 @@ const lessonObjective = (
   return `能迁移：${topic.learningGoal}`;
 };
 
-const lessonWhat = (
-  topic: StudyTemplateTopic,
-  part: number,
-  count: number
-): string => {
+const lessonWhat = (topic: StudyTemplateTopic, part: number, count: number): string => {
   const label = partLabel(part, count);
-  const suffix =
-    topic.keywords.length > 0 ? ` 关键词：${topic.keywords.join("、")}。` : "";
+  const suffix = topic.keywords.length > 0 ? ` 关键词：${topic.keywords.join("、")}。` : "";
   return `${topic.title}${label ? `（${label}）` : ""}：${topic.learningGoal}。${suffix}`.trim();
 };
 
-const lessonHow = (
-  topic: StudyTemplateTopic,
-  part: number,
-  count: number
-): string => {
-  const action =
-    topic.how[(part - 1) % topic.how.length] ??
-    "先读一遍本主题的核心概念，再画一张结构图";
-  const closing =
-    part === count
-      ? "完成后立即做 3 道检查题，答不上的点写进错题本。"
-      : "完成后用 1 分钟复述本课要点，再进入下一节。";
+const lessonHow = (topic: StudyTemplateTopic, part: number, count: number): string => {
+  const action = topic.how[(part - 1) % topic.how.length] ?? "先读一遍本主题的核心概念，再画一张结构图";
+  const closing = part === count ? "完成后立即做 3 道检查题，答不上的点写进错题本。" : "完成后用 1 分钟复述本课要点，再进入下一节。";
   return `${action}。${closing}`;
 };
 
-const lessonCheckSpecs = (
-  topic: StudyTemplateTopic,
-  lessonId: string,
-  part: number,
-  count: number
-) => {
-  const applyIdea =
-    topic.checkIdeas[(part - 1) % topic.checkIdeas.length] ??
-    "结合一个真实系统说明本主题如何落地";
-  const transferIdea =
-    topic.checkIdeas[part % topic.checkIdeas.length] ??
-    "如果约束变化，你会如何调整方案";
+const lessonCheckSpecs = (topic: StudyTemplateTopic, lessonId: string, part: number, count: number) => {
+  const applyIdea = topic.checkIdeas[(part - 1) % topic.checkIdeas.length] ?? "结合一个真实系统说明本主题如何落地";
+  const transferIdea = topic.checkIdeas[part % topic.checkIdeas.length] ?? "如果约束变化，你会如何调整方案";
 
   return [
     {
@@ -134,9 +97,7 @@ const lessonCheckSpecs = (
   ];
 };
 
-const buildStudyPlanDraft = (
-  input: BuildStudyPlanDraftInput
-): BuildStudyPlanDraftResult => {
+const buildStudyPlanDraft = (input: BuildStudyPlanDraftInput): BuildStudyPlanDraftResult => {
   const maxLessonMinutes = input.maxLessonMinutes ?? 45;
   const nodes: StudyPlanNode[] = [];
   const idOf = (stableId: string) => `${input.planId}:${stableId}`;

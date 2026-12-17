@@ -1,34 +1,21 @@
-import { toolDefinition } from "@tanstack/ai";
-import { z } from "zod";
-
-import { qqTargetTypeSchema } from "./send-qq-message";
-
-const listQqTargetsInputSchema = z.object({});
-
-const listQqTargetsOutputSchema = z.object({
-  count: z.number().int().nonnegative(),
-  items: z.array(
-    z.object({
-      alias: z.string().trim().min(1),
-      label: z.string().trim().min(1).nullable(),
-      targetType: qqTargetTypeSchema,
-      targetIdPreview: z.string().trim().min(1),
+import * as k from "./schema-kit";
+import * as m from "./send-qq-message";
+export const listQqTargetsInputSchema = k.struct({});
+export const listQqTargetsOutputSchema = k.struct({
+  count: k.int(0),
+  items: k.list(
+    k.struct({
+      alias: k.t(),
+      label: k.nul(k.t()),
+      targetType: m.qqTargetTypeSchema,
+      targetIdPreview: k.t(),
     })
   ),
 });
-
-const listQqTargetsDef = toolDefinition({
+export const listQqTargetsDef = k.tool({
   name: "list_qq_targets",
-  description:
-    "List configured QQ target aliases that Buni can send messages to through the current QQ bot integration.",
+  description: "List configured QQ target aliases that Buni can send messages to through the current QQ bot integration.",
   inputSchema: listQqTargetsInputSchema,
   outputSchema: listQqTargetsOutputSchema,
 });
-
-export {
-  listQqTargetsDef,
-  listQqTargetsInputSchema,
-  listQqTargetsOutputSchema,
-};
-
-export type ListQqTargetsOutput = z.infer<typeof listQqTargetsOutputSchema>;
+export type ListQqTargetsOutput = k.Infer<typeof listQqTargetsOutputSchema>;

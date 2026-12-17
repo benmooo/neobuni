@@ -4,28 +4,16 @@ import { Separator } from "@neobuni/ui/components/separator";
 import { cn } from "@neobuni/ui/lib/utils";
 import type { ReactNode } from "react";
 
-const authPrimaryActionClassName = cn(
-  buttonVariants({ variant: "default", size: "lg" }),
-  "h-12 w-full"
-);
+const authPrimaryActionClassName = cn(buttonVariants({ variant: "default", size: "lg" }), "h-12 w-full");
 
-const authSecondaryActionClassName = cn(
-  buttonVariants({ variant: "outline", size: "lg" }),
-  "h-12 w-full"
-);
+const authSecondaryActionClassName = cn(buttonVariants({ variant: "outline", size: "lg" }), "h-12 w-full");
 
 const authInlineLinkClassName = buttonVariants({
   variant: "link",
   size: "default",
 });
 
-function AuthNotice({
-  children,
-  tone = "default",
-}: {
-  children: ReactNode;
-  tone?: "default" | "destructive";
-}) {
+function AuthNotice({ children, tone = "default" }: { children: ReactNode; tone?: "default" | "destructive" }) {
   return (
     <Alert variant={tone}>
       <AlertDescription>{children}</AlertDescription>
@@ -33,13 +21,7 @@ function AuthNotice({
   );
 }
 
-function AuthFooter({
-  prompt,
-  children,
-}: {
-  prompt?: ReactNode;
-  children: ReactNode;
-}) {
+function AuthFooter({ prompt, children }: { prompt?: ReactNode; children: ReactNode }) {
   return (
     <div className="space-y-4">
       <Separator />
@@ -51,10 +33,4 @@ function AuthFooter({
   );
 }
 
-export {
-  AuthFooter,
-  AuthNotice,
-  authInlineLinkClassName,
-  authPrimaryActionClassName,
-  authSecondaryActionClassName,
-};
+export { AuthFooter, AuthNotice, authInlineLinkClassName, authPrimaryActionClassName, authSecondaryActionClassName };

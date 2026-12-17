@@ -1,27 +1,15 @@
 "use client";
 import { useChat } from "@ai-sdk/react";
-import {
-  DefaultChatTransport,
-  type InferUITool,
-  type Tool,
-  type UIMessage,
-} from "ai";
+import { DefaultChatTransport, type InferUITool, type Tool, type UIMessage } from "ai";
 import type { ReactNode } from "react";
 
 import { type AIChatClientData, AIChatProvider, AIChatSearch } from "./chat";
 
 export { AIChatPanel, AIChatTrigger, useAIChat } from "./chat";
 
-export type SearchTool = Tool<
-  { query: string; limit: number },
-  { doc?: { url: string; title: string } | null }[]
->;
+export type SearchTool = Tool<{ query: string; limit: number }, { doc?: { url: string; title: string } | null }[]>;
 
-export type ChatUIMessage = UIMessage<
-  never,
-  { client: AIChatClientData },
-  { search: InferUITool<SearchTool> }
->;
+export type ChatUIMessage = UIMessage<never, { client: AIChatClientData }, { search: InferUITool<SearchTool> }>;
 
 export function AIChat({ children }: { children: ReactNode }) {
   const chat = useChat<ChatUIMessage>({

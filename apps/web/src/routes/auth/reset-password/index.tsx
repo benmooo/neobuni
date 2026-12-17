@@ -4,39 +4,32 @@ import { Spinner } from "@neobuni/ui/components/spinner";
 import { useForm } from "@tanstack/react-form";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { z } from "zod";
 
 import { AuthField } from "@/components/auth/AuthField";
-import {
-  AuthFooter,
-  AuthNotice,
-  authInlineLinkClassName,
-  authPrimaryActionClassName,
-} from "@/components/auth/auth-ui";
+import { AuthFooter, AuthNotice, authInlineLinkClassName, authPrimaryActionClassName } from "@/components/auth/auth-ui";
 import { authClient } from "@/lib/auth-client";
 import { getAuthErrorMessage } from "@/lib/auth-flow";
-import {
-  blurThenChangeValidation,
-  readValidationMessage,
-} from "@/lib/form-errors";
+import { readValidationMessage, schemaValidation } from "@/lib/form-errors";
+import { boundedString, checkIssues, optional, Schema, toFormSchema } from "@/lib/schema";
 
-const resetPasswordSearchSchema = z.object({
-  token: z.string().optional(),
-  error: z.string().optional(),
+const resetPasswordSearchSchema = Schema.Struct({
+  token: optional(Schema.String),
+  error: optional(Schema.String),
 });
 
-const resetPasswordSchema = z
-  .object({
-    password: z.string().min(8, "密码至少需要 8 位。"),
-    confirmPassword: z.string().min(1, "请再次输入密码。"),
-  })
-  .refine((value) => value.password === value.confirmPassword, {
-    message: "两次输入的密码不一致。",
-    path: ["confirmPassword"],
-  });
+const resetPasswordSchema = checkIssues(
+  Schema.Struct({
+    password: boundedString({ min: 8, message: "密码至少需要 8 位。" }),
+    confirmPassword: boundedString({
+      min: 1,
+      message: "请再次输入密码。",
+    }),
+  }),
+  (value) => (value.password === value.confirmPassword ? [] : [{ path: ["confirmPassword"], issue: "两次输入的密码不一致。" }])
+);
 
 export const Route = createFileRoute("/auth/reset-password/")({
-  validateSearch: resetPasswordSearchSchema,
+  validateSearch: toFormSchema(resetPasswordSearchSchema),
   component: ResetPasswordPage,
 });
 
@@ -58,7 +51,7 @@ function ResetPasswordPage() {
       password: "",
       confirmPassword: "",
     },
-    ...blurThenChangeValidation(resetPasswordSchema),
+    ...schemaValidation(resetPasswordSchema),
     onSubmit: async ({ value }) => {
       if (!search.token) {
         setSubmitError("缺少重置 token，请重新申请一次重置邮件。");
@@ -73,9 +66,7 @@ function ResetPasswordPage() {
       });
 
       if (result.error) {
-        setSubmitError(
-          getAuthErrorMessage(result.error, "密码重置失败，请稍后重试。")
-        );
+        setSubmitError(getAuthErrorMessage(result.error, "密码重置失败，请稍后重试。"));
         return;
       }
 
@@ -87,33 +78,20 @@ function ResetPasswordPage() {
     return (
       <div className="flex h-full flex-col justify-between gap-8">
         <div className="space-y-4">
-          <p className="text-[0.72rem] text-muted-foreground uppercase tracking-[0.3em]">
-            Reset password
-          </p>
+          <p className="text-[0.72rem] text-muted-foreground uppercase tracking-[0.3em]">Reset password</p>
           <div className="space-y-2">
-            <h2 className="font-semibold text-3xl text-foreground tracking-[-0.04em]">
-              新密码已经生效。
-            </h2>
-            <p className="max-w-sm text-muted-foreground text-sm leading-6">
-              现在你可以回到登录页，用新的密码进入 Buni。
-            </p>
+            <h2 className="font-semibold text-3xl text-foreground tracking-[-0.04em]">新密码已经生效。</h2>
+            <p className="max-w-sm text-muted-foreground text-sm leading-6">现在你可以回到登录页，用新的密码进入 Buni。</p>
           </div>
         </div>
 
         <div className="space-y-4">
-          <Link
-            className={authPrimaryActionClassName}
-            search={{ reset: "1" }}
-            to="/auth/sign-in"
-          >
+          <Link className={authPrimaryActionClassName} search={{ reset: "1" }} to="/auth/sign-in">
             返回登录
           </Link>
 
           <AuthFooter>
-            <Link
-              className={authInlineLinkClassName}
-              to="/auth/forgot-password"
-            >
+            <Link className={authInlineLinkClassName} to="/auth/forgot-password">
               重新申请重置邮件
             </Link>
           </AuthFooter>
@@ -126,24 +104,15 @@ function ResetPasswordPage() {
     return (
       <div className="flex h-full flex-col justify-between gap-8">
         <div className="space-y-4">
-          <p className="text-[0.72rem] text-muted-foreground uppercase tracking-[0.3em]">
-            Reset password
-          </p>
+          <p className="text-[0.72rem] text-muted-foreground uppercase tracking-[0.3em]">Reset password</p>
           <div className="space-y-2">
-            <h2 className="font-semibold text-3xl text-foreground tracking-[-0.04em]">
-              这个重置链接不可用了。
-            </h2>
-            <p className="max-w-sm text-muted-foreground text-sm leading-6">
-              {getResetPasswordErrorMessage(search.error)}
-            </p>
+            <h2 className="font-semibold text-3xl text-foreground tracking-[-0.04em]">这个重置链接不可用了。</h2>
+            <p className="max-w-sm text-muted-foreground text-sm leading-6">{getResetPasswordErrorMessage(search.error)}</p>
           </div>
         </div>
 
         <div className="space-y-4">
-          <Link
-            className={authPrimaryActionClassName}
-            to="/auth/forgot-password"
-          >
+          <Link className={authPrimaryActionClassName} to="/auth/forgot-password">
             重新发送重置邮件
           </Link>
 
@@ -163,17 +132,10 @@ function ResetPasswordPage() {
   return (
     <div className="flex h-full flex-col justify-between gap-8">
       <div className="space-y-3">
-        <p className="text-[0.72rem] text-muted-foreground uppercase tracking-[0.3em]">
-          Reset password
-        </p>
+        <p className="text-[0.72rem] text-muted-foreground uppercase tracking-[0.3em]">Reset password</p>
         <div className="space-y-2">
-          <h2 className="font-semibold text-3xl text-foreground tracking-[-0.04em]">
-            设置一个新的密码。
-          </h2>
-          <p className="max-w-sm text-muted-foreground text-sm leading-6">
-            这次修改只影响当前账号的登录密码，不会重置你的 profile、Soul
-            或记忆。
-          </p>
+          <h2 className="font-semibold text-3xl text-foreground tracking-[-0.04em]">设置一个新的密码。</h2>
+          <p className="max-w-sm text-muted-foreground text-sm leading-6">这次修改只影响当前账号的登录密码，不会重置你的 profile、Soul 或记忆。</p>
         </div>
       </div>
 
@@ -188,11 +150,7 @@ function ResetPasswordPage() {
         <form.Field name="password">
           {(field) => (
             <AuthField
-              error={
-                field.state.meta.isTouched
-                  ? readValidationMessage(field.state.meta.errors)
-                  : null
-              }
+              error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null}
               hint="8+ chars"
               htmlFor={field.name}
               label="新密码"
@@ -213,15 +171,7 @@ function ResetPasswordPage() {
 
         <form.Field name="confirmPassword">
           {(field) => (
-            <AuthField
-              error={
-                field.state.meta.isTouched
-                  ? readValidationMessage(field.state.meta.errors)
-                  : null
-              }
-              htmlFor={field.name}
-              label="确认密码"
-            >
+            <AuthField error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} htmlFor={field.name} label="确认密码">
               <Input
                 autoComplete="new-password"
                 className="h-12"
@@ -236,19 +186,11 @@ function ResetPasswordPage() {
           )}
         </form.Field>
 
-        {submitError ? (
-          <AuthNotice tone="destructive">{submitError}</AuthNotice>
-        ) : null}
+        {submitError ? <AuthNotice tone="destructive">{submitError}</AuthNotice> : null}
 
-        <form.Subscribe
-          selector={(state) => [state.canSubmit, state.isSubmitting]}
-        >
+        <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
           {([canSubmit, isSubmitting]) => (
-            <Button
-              className={authPrimaryActionClassName}
-              disabled={!canSubmit}
-              type="submit"
-            >
+            <Button className={authPrimaryActionClassName} disabled={!canSubmit} type="submit">
               {isSubmitting ? <Spinner className="size-4" /> : "更新密码"}
             </Button>
           )}

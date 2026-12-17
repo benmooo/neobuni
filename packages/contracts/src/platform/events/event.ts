@@ -1,11 +1,13 @@
-import { z } from "zod";
+import { isoDateTimeString, record, Schema, standardSchema } from "../../schema";
 
-const eventSchema = z.object({
-  id: z.string(),
-  profileId: z.string(),
-  type: z.string().min(1).max(120),
-  payload: z.record(z.string(), z.unknown()),
-  createdAt: z.string().datetime(),
-});
+const eventSchema = standardSchema(
+  Schema.Struct({
+    id: Schema.String,
+    profileId: Schema.String,
+    type: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+    payload: record(Schema.Unknown),
+    createdAt: isoDateTimeString,
+  })
+);
 
 export { eventSchema };

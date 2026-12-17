@@ -12,12 +12,12 @@
   "dependencies": {
     "@better-auth/core": "1.7.7",
     "@better-auth/drizzle-adapter": "1.7.7",
+    "@neobuni/contracts": "workspace:*",
     "@neobuni/db": "workspace:*",
     "better-auth": "catalog:",
     "drizzle-orm": "catalog:",
     "effect": "4.0.5",
-    "resend": "^6.12.2",
-    "zod": "catalog:"
+    "resend": "^6.12.2"
   },
   "devDependencies": {
     "@neobuni/config": "workspace:*",

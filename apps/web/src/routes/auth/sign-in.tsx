@@ -3,40 +3,27 @@ import { Input } from "@neobuni/ui/components/input";
 import { toast } from "@neobuni/ui/components/sonner";
 import { Spinner } from "@neobuni/ui/components/spinner";
 import { useForm } from "@tanstack/react-form";
-import {
-  createFileRoute,
-  Link,
-  redirect,
-  useNavigate,
-} from "@tanstack/react-router";
-import { z } from "zod";
+import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 
 import { AuthField } from "@/components/auth/AuthField";
-import {
-  AuthFooter,
-  AuthNotice,
-  authInlineLinkClassName,
-  authPrimaryActionClassName,
-} from "@/components/auth/auth-ui";
+import { AuthFooter, AuthNotice, authInlineLinkClassName, authPrimaryActionClassName } from "@/components/auth/auth-ui";
 import { authClient } from "@/lib/auth-client";
 import { resolveSignInFailureToast } from "@/lib/auth-flow";
-import {
-  blurThenChangeValidation,
-  readValidationMessage,
-} from "@/lib/form-errors";
+import { readValidationMessage, schemaValidation } from "@/lib/form-errors";
+import { boundedString, emailSchema, optional, Schema, toFormSchema } from "@/lib/schema";
 
-const signInSchema = z.object({
-  email: z.email("请输入有效的邮箱地址。"),
-  password: z.string().min(1, "请输入密码。"),
+const signInSchema = Schema.Struct({
+  email: emailSchema(),
+  password: boundedString({ min: 1, message: "请输入密码。" }),
 });
 
-const signInSearchSchema = z.object({
-  registered: z.string().optional(),
-  reset: z.string().optional(),
+const signInSearchSchema = Schema.Struct({
+  registered: optional(Schema.String),
+  reset: optional(Schema.String),
 });
 
 export const Route = createFileRoute("/auth/sign-in")({
-  validateSearch: signInSearchSchema,
+  validateSearch: toFormSchema(signInSearchSchema),
   beforeLoad: async () => {
     const session = await authClient.getSession();
 
@@ -56,7 +43,7 @@ function SignInPage() {
       email: "",
       password: "",
     },
-    ...blurThenChangeValidation(signInSchema),
+    ...schemaValidation(signInSchema),
     onSubmit: async ({ value }) => {
       const result = await authClient.signIn.email(value);
 
@@ -74,26 +61,16 @@ function SignInPage() {
   return (
     <div className="flex h-full flex-col justify-between gap-8">
       <div className="space-y-3">
-        <p className="text-[0.72rem] text-muted-foreground uppercase tracking-[0.3em]">
-          Sign in
-        </p>
+        <p className="text-[0.72rem] text-muted-foreground uppercase tracking-[0.3em]">Sign in</p>
         <div className="space-y-2">
-          <h2 className="font-semibold text-3xl text-foreground tracking-[-0.04em]">
-            回到你的 Buni。
-          </h2>
-          <p className="max-w-sm text-muted-foreground text-sm leading-6">
-            进入你自己的记忆与关系上下文，不共享，不混淆。
-          </p>
+          <h2 className="font-semibold text-3xl text-foreground tracking-[-0.04em]">回到你的 Buni。</h2>
+          <p className="max-w-sm text-muted-foreground text-sm leading-6">进入你自己的记忆与关系上下文，不共享，不混淆。</p>
         </div>
       </div>
 
-      {search.registered ? (
-        <AuthNotice>账号已经创建完成，现在可以直接登录。</AuthNotice>
-      ) : null}
+      {search.registered ? <AuthNotice>账号已经创建完成，现在可以直接登录。</AuthNotice> : null}
 
-      {search.reset ? (
-        <AuthNotice>密码已经更新完成，请使用新密码登录。</AuthNotice>
-      ) : null}
+      {search.reset ? <AuthNotice>密码已经更新完成，请使用新密码登录。</AuthNotice> : null}
 
       <form
         className="space-y-5"
@@ -105,15 +82,7 @@ function SignInPage() {
       >
         <form.Field name="email">
           {(field) => (
-            <AuthField
-              error={
-                field.state.meta.isTouched
-                  ? readValidationMessage(field.state.meta.errors)
-                  : null
-              }
-              htmlFor={field.name}
-              label="邮箱"
-            >
+            <AuthField error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} htmlFor={field.name} label="邮箱">
               <Input
                 autoComplete="email"
                 className="h-12"
@@ -131,11 +100,7 @@ function SignInPage() {
         <form.Field name="password">
           {(field) => (
             <AuthField
-              error={
-                field.state.meta.isTouched
-                  ? readValidationMessage(field.state.meta.errors)
-                  : null
-              }
+              error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null}
               hint="private"
               htmlFor={field.name}
               label="密码"
@@ -160,15 +125,9 @@ function SignInPage() {
           </Link>
         </div>
 
-        <form.Subscribe
-          selector={(state) => [state.canSubmit, state.isSubmitting]}
-        >
+        <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
           {([canSubmit, isSubmitting]) => (
-            <Button
-              className={authPrimaryActionClassName}
-              disabled={!canSubmit}
-              type="submit"
-            >
+            <Button className={authPrimaryActionClassName} disabled={!canSubmit} type="submit">
               {isSubmitting ? <Spinner className="size-4" /> : "登录"}
             </Button>
           )}

@@ -1,8 +1,4 @@
-import type {
-  EvidenceItem,
-  RetrievalReason,
-  TemporalMemorySourceTier,
-} from "@neobuni/contracts";
+import type { EvidenceItem, RetrievalReason, TemporalMemorySourceTier } from "@neobuni/contracts";
 
 interface TemporalRecalledMemory {
   content: string;
@@ -31,10 +27,7 @@ const toTemporalEvidenceKind = (memoryType: string): EvidenceItem["kind"] => {
   return "memory";
 };
 
-const toTemporalEvidenceScore = (
-  memory: TemporalRecalledMemory,
-  fallbackSourceTier: TemporalMemorySourceTier
-) => {
+const toTemporalEvidenceScore = (memory: TemporalRecalledMemory, fallbackSourceTier: TemporalMemorySourceTier) => {
   if (typeof memory.similarity === "number" && memory.similarity > 0) {
     return memory.similarity;
   }
@@ -50,10 +43,7 @@ const toTemporalEvidenceScore = (
   return 0.3;
 };
 
-const buildEvidenceItemsFromTemporalMemories = (input: {
-  memories: TemporalRecalledMemory[];
-  retrievalReason: RetrievalReason;
-}): EvidenceItem[] =>
+const buildEvidenceItemsFromTemporalMemories = (input: { memories: TemporalRecalledMemory[]; retrievalReason: RetrievalReason }): EvidenceItem[] =>
   input.memories.map((memory, index) => {
     const sourceTier = memory.sourceTier ?? "vector_hit";
 
@@ -64,10 +54,7 @@ const buildEvidenceItemsFromTemporalMemories = (input: {
       title: null,
       content: memory.content,
       score: toTemporalEvidenceScore(memory, sourceTier),
-      confidence:
-        typeof memory.similarity === "number" && memory.similarity > 0
-          ? memory.similarity
-          : null,
+      confidence: typeof memory.similarity === "number" && memory.similarity > 0 ? memory.similarity : null,
       recency: null,
       retrievalReason: input.retrievalReason,
       provenance: {
@@ -86,16 +73,8 @@ const buildEvidenceItemsFromTemporalMemories = (input: {
     };
   });
 
-const fuseEvidenceItems = (input: {
-  temporal?: EvidenceItem[];
-  graph?: EvidenceItem[];
-  knowledge?: EvidenceItem[];
-}): EvidenceItem[] => {
-  const ranked = [
-    ...(input.temporal ?? []),
-    ...(input.graph ?? []),
-    ...(input.knowledge ?? []),
-  ].sort((left, right) => right.score - left.score);
+const fuseEvidenceItems = (input: { temporal?: EvidenceItem[]; graph?: EvidenceItem[]; knowledge?: EvidenceItem[] }): EvidenceItem[] => {
+  const ranked = [...(input.temporal ?? []), ...(input.graph ?? []), ...(input.knowledge ?? [])].sort((left, right) => right.score - left.score);
 
   const selected = new Set<string>();
 

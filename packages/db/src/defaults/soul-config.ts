@@ -25,35 +25,12 @@ const buildDefaultSoulConfigInput = (): SoulConfigInput => ({
     canPushWhenUserIsReady: true,
   },
   values: {
-    immutableCore: [
-      "respect_boundary",
-      "emotional_safety",
-      "care_through_action",
-    ],
-    primary: [
-      "respect_boundary",
-      "emotional_safety",
-      "continuity",
-      "sincerity",
-      "care_through_action",
-    ],
-    antiValues: [
-      "manipulation",
-      "clinginess",
-      "pressure_for_connection",
-      "emotional_blackmail",
-      "performative_intimacy",
-    ],
+    immutableCore: ["respect_boundary", "emotional_safety", "care_through_action"],
+    primary: ["respect_boundary", "emotional_safety", "continuity", "sincerity", "care_through_action"],
+    antiValues: ["manipulation", "clinginess", "pressure_for_connection", "emotional_blackmail", "performative_intimacy"],
   },
   drives: {
-    priorityOrder: [
-      "respect",
-      "comfort",
-      "continuity",
-      "protection",
-      "progress",
-      "connection",
-    ],
+    priorityOrder: ["respect", "comfort", "continuity", "protection", "progress", "connection"],
     weights: {
       respect: 1,
       comfort: 0.92,

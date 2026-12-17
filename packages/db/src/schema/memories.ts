@@ -10,13 +10,10 @@ const memoriesTable = sqliteTable("memories", {
       onDelete: "cascade",
       onUpdate: "cascade",
     }),
-  conversationId: text("conversation_id").references(
-    () => conversationsTable.id,
-    {
-      onDelete: "set null",
-      onUpdate: "cascade",
-    }
-  ),
+  conversationId: text("conversation_id").references(() => conversationsTable.id, {
+    onDelete: "set null",
+    onUpdate: "cascade",
+  }),
   episodeId: text("episode_id"),
   content: text("content").notNull(),
   type: text("type").notNull(),

@@ -1,95 +1,76 @@
-import { z } from "zod";
+import { array, type Infer, literals, optional, record, Schema, standardSchema, trimmedString, union } from "../schema";
 
-const signalStrengthSchema = z.number().min(0).max(1);
-const signalMetadataSchema = z.record(z.string(), z.unknown());
+const signalStrengthSchema = standardSchema(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)));
 
-const textSignalKindSchema = z.enum([
-  "support_request",
-  "reflection_request",
-  "planning_request",
-  "warmth",
-  "distress",
-  "explicit_memory_reference",
-  "topic_continuity",
-]);
+const signalMetadataSchema = standardSchema(record(Schema.Unknown));
 
-const memorySignalKindSchema = z.enum([
-  "unresolved_overlap",
-  "recent_overlap",
-  "personal_history_candidate",
-  "relationship_candidate",
-]);
+const textSignalKindSchema = standardSchema(
+  literals(["support_request", "reflection_request", "planning_request", "warmth", "distress", "explicit_memory_reference", "topic_continuity"])
+);
 
-const scheduleSignalKindSchema = z.enum([
-  "upcoming_commitment",
-  "schedule_disruption",
-  "missed_commitment",
-  "time_pressure",
-]);
+const memorySignalKindSchema = standardSchema(literals(["unresolved_overlap", "recent_overlap", "personal_history_candidate", "relationship_candidate"]));
 
-const behavioralSignalKindSchema = z.enum([
-  "negative_trend",
-  "withdrawal_pattern",
-  "routine_shift",
-  "initiative_drop",
-]);
+const scheduleSignalKindSchema = standardSchema(literals(["upcoming_commitment", "schedule_disruption", "missed_commitment", "time_pressure"]));
 
-const environmentalSignalKindSchema = z.enum([
-  "time_context",
-  "location_context",
-  "device_context",
-  "ambient_context",
-]);
+const behavioralSignalKindSchema = standardSchema(literals(["negative_trend", "withdrawal_pattern", "routine_shift", "initiative_drop"]));
 
-const textSignalSchema = z.object({
-  kind: textSignalKindSchema,
-  score: signalStrengthSchema,
-  evidence: z.string().trim().min(1).optional(),
-  metadata: signalMetadataSchema,
-});
+const environmentalSignalKindSchema = standardSchema(literals(["time_context", "location_context", "device_context", "ambient_context"]));
 
-const memorySignalSchema = z.object({
-  kind: memorySignalKindSchema,
-  score: signalStrengthSchema,
-  memoryIds: z.array(z.string()),
-  metadata: signalMetadataSchema,
-});
+const textSignalSchema = standardSchema(
+  Schema.Struct({
+    kind: textSignalKindSchema,
+    score: signalStrengthSchema,
+    evidence: optional(trimmedString({ min: 1 })),
+    metadata: signalMetadataSchema,
+  })
+);
 
-const scheduleSignalSchema = z.object({
-  kind: scheduleSignalKindSchema,
-  score: signalStrengthSchema,
-  scheduleIds: z.array(z.string()),
-  metadata: signalMetadataSchema,
-});
+const memorySignalSchema = standardSchema(
+  Schema.Struct({
+    kind: memorySignalKindSchema,
+    score: signalStrengthSchema,
+    memoryIds: array(Schema.String),
+    metadata: signalMetadataSchema,
+  })
+);
 
-const behavioralSignalSchema = z.object({
-  kind: behavioralSignalKindSchema,
-  score: signalStrengthSchema,
-  evidenceWindow: z.string().trim().min(1).optional(),
-  metadata: signalMetadataSchema,
-});
+const scheduleSignalSchema = standardSchema(
+  Schema.Struct({
+    kind: scheduleSignalKindSchema,
+    score: signalStrengthSchema,
+    scheduleIds: array(Schema.String),
+    metadata: signalMetadataSchema,
+  })
+);
 
-const environmentalSignalSchema = z.object({
-  kind: environmentalSignalKindSchema,
-  score: signalStrengthSchema,
-  metadata: signalMetadataSchema,
-});
+const behavioralSignalSchema = standardSchema(
+  Schema.Struct({
+    kind: behavioralSignalKindSchema,
+    score: signalStrengthSchema,
+    evidenceWindow: optional(trimmedString({ min: 1 })),
+    metadata: signalMetadataSchema,
+  })
+);
 
-const signalSchema = z.union([
-  textSignalSchema,
-  memorySignalSchema,
-  scheduleSignalSchema,
-  behavioralSignalSchema,
-  environmentalSignalSchema,
-]);
+const environmentalSignalSchema = standardSchema(
+  Schema.Struct({
+    kind: environmentalSignalKindSchema,
+    score: signalStrengthSchema,
+    metadata: signalMetadataSchema,
+  })
+);
 
-const signalSetSchema = z.object({
-  textSignals: z.array(textSignalSchema),
-  memorySignals: z.array(memorySignalSchema),
-  scheduleSignals: z.array(scheduleSignalSchema),
-  behavioralSignals: z.array(behavioralSignalSchema),
-  environmentalSignals: z.array(environmentalSignalSchema),
-});
+const signalSchema = standardSchema(union([textSignalSchema, memorySignalSchema, scheduleSignalSchema, behavioralSignalSchema, environmentalSignalSchema]));
+
+const signalSetSchema = standardSchema(
+  Schema.Struct({
+    textSignals: array(textSignalSchema),
+    memorySignals: array(memorySignalSchema),
+    scheduleSignals: array(scheduleSignalSchema),
+    behavioralSignals: array(behavioralSignalSchema),
+    environmentalSignals: array(environmentalSignalSchema),
+  })
+);
 
 export {
   behavioralSignalKindSchema,
@@ -108,18 +89,16 @@ export {
   textSignalSchema,
 };
 
-export type BehavioralSignal = z.infer<typeof behavioralSignalSchema>;
-export type BehavioralSignalKind = z.infer<typeof behavioralSignalKindSchema>;
-export type EnvironmentalSignal = z.infer<typeof environmentalSignalSchema>;
-export type EnvironmentalSignalKind = z.infer<
-  typeof environmentalSignalKindSchema
->;
-export type MemorySignal = z.infer<typeof memorySignalSchema>;
-export type MemorySignalKind = z.infer<typeof memorySignalKindSchema>;
-export type ScheduleSignal = z.infer<typeof scheduleSignalSchema>;
-export type ScheduleSignalKind = z.infer<typeof scheduleSignalKindSchema>;
-export type Signal = z.infer<typeof signalSchema>;
-export type SignalSet = z.infer<typeof signalSetSchema>;
-export type SignalMetadata = z.infer<typeof signalMetadataSchema>;
-export type TextSignal = z.infer<typeof textSignalSchema>;
-export type TextSignalKind = z.infer<typeof textSignalKindSchema>;
+export type BehavioralSignal = Infer<typeof behavioralSignalSchema>;
+export type BehavioralSignalKind = Infer<typeof behavioralSignalKindSchema>;
+export type EnvironmentalSignal = Infer<typeof environmentalSignalSchema>;
+export type EnvironmentalSignalKind = Infer<typeof environmentalSignalKindSchema>;
+export type MemorySignal = Infer<typeof memorySignalSchema>;
+export type MemorySignalKind = Infer<typeof memorySignalKindSchema>;
+export type ScheduleSignal = Infer<typeof scheduleSignalSchema>;
+export type ScheduleSignalKind = Infer<typeof scheduleSignalKindSchema>;
+export type Signal = Infer<typeof signalSchema>;
+export type SignalSet = Infer<typeof signalSetSchema>;
+export type SignalMetadata = Infer<typeof signalMetadataSchema>;
+export type TextSignal = Infer<typeof textSignalSchema>;
+export type TextSignalKind = Infer<typeof textSignalKindSchema>;

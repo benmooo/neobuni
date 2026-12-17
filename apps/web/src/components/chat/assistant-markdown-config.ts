@@ -1,10 +1,6 @@
 import { createMathPlugin } from "@streamdown/math";
 import { createMermaidPlugin } from "@streamdown/mermaid";
-import type {
-  LinkSafetyConfig,
-  PluginConfig,
-  StreamdownProps,
-} from "streamdown";
+import type { LinkSafetyConfig, PluginConfig, StreamdownProps } from "streamdown";
 
 interface AssistantMarkdownRenderState {
   isAnimating: boolean;
@@ -50,15 +46,9 @@ const assistantMarkdownAnimated: NonNullable<StreamdownProps["animated"]> = {
   sep: "word",
 };
 
-const assistantMarkdownClassName = [
-  "min-w-0",
-  "text-foreground",
-  "[&_p]:break-words",
-].join(" ");
+const assistantMarkdownClassName = ["min-w-0", "text-foreground", "[&_p]:break-words"].join(" ");
 
-const assistantMarkdownTranslations: NonNullable<
-  StreamdownProps["translations"]
-> = {
+const assistantMarkdownTranslations: NonNullable<StreamdownProps["translations"]> = {
   close: "关闭",
   copied: "已复制",
   copyCode: "复制代码",
@@ -92,8 +82,7 @@ const assistantMarkdownTranslations: NonNullable<
 
 const normalizeAssistantMarkdownContent = (content: string) => content.trim();
 
-const isEmptyAssistantMarkdownContent = (content: string) =>
-  normalizeAssistantMarkdownContent(content).length === 0;
+const isEmptyAssistantMarkdownContent = (content: string) => normalizeAssistantMarkdownContent(content).length === 0;
 
 const isActiveStreamingMessage = ({
   activeAssistantMessageId,
@@ -128,10 +117,7 @@ const getAssistantMarkdownRenderState = ({
 
 const parseAssistantLink = (url: string) => {
   try {
-    const base =
-      typeof window === "undefined"
-        ? "https://buni.invalid"
-        : window.location.origin;
+    const base = typeof window === "undefined" ? "https://buni.invalid" : window.location.origin;
 
     return new URL(url, base);
   } catch {
@@ -154,10 +140,7 @@ const isTrustedAssistantLink = (url: string) => {
     return false;
   }
 
-  if (
-    typeof window !== "undefined" &&
-    parsed.origin === window.location.origin
-  ) {
+  if (typeof window !== "undefined" && parsed.origin === window.location.origin) {
     return true;
   }
 

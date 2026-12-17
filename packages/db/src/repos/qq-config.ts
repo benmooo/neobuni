@@ -1,6 +1,7 @@
-import type { QqConfigInput, QqTargetType } from "@neobuni/contracts";
+import { type QqConfigInput, type QqTargetType, qqTargetTypeSchema } from "@neobuni/contracts";
 import { Effect } from "effect";
 
+import { decodeValue } from "../schema-codec";
 import {
   getStoredMessagingIntegration,
   getStoredMessagingPlatformConfig,
@@ -34,14 +35,12 @@ const normalizeBaseUrl = (value: string) => value.trim().replace(/\/+$/, "");
 const toStoredQqTarget = (target: StoredMessagingTarget): StoredQqTarget => ({
   alias: target.alias,
   label: target.label,
-  targetType: target.targetType as QqTargetType,
+  targetType: decodeValue(qqTargetTypeSchema, target.targetType),
   targetId: target.targetId,
   enabled: target.enabled,
 });
 
-const toStoredQqIntegration = (
-  integration: StoredMessagingIntegration | null
-): StoredQqIntegration | null =>
+const toStoredQqIntegration = (integration: StoredMessagingIntegration | null): StoredQqIntegration | null =>
   integration
     ? {
         id: integration.id,
@@ -55,24 +54,16 @@ const toStoredQqIntegration = (
       }
     : null;
 
-export const getStoredQqIntegration = Effect.fnUntraced(function* (
-  profileId: string
-) {
-  return toStoredQqIntegration(
-    yield* getStoredMessagingIntegration(profileId, "qq")
-  );
+export const getStoredQqIntegration = Effect.fnUntraced(function* (profileId: string) {
+  return toStoredQqIntegration(yield* getStoredMessagingIntegration(profileId, "qq"));
 });
 
-export const listStoredQqTargets = Effect.fnUntraced(function* (
-  profileId: string
-) {
+export const listStoredQqTargets = Effect.fnUntraced(function* (profileId: string) {
   const targets = yield* listStoredMessagingTargets(profileId, "qq");
   return targets.map(toStoredQqTarget);
 });
 
-export const getStoredQqConfig = Effect.fnUntraced(function* (
-  profileId: string
-) {
+export const getStoredQqConfig = Effect.fnUntraced(function* (profileId: string) {
   const stored = yield* getStoredMessagingPlatformConfig(profileId, "qq");
 
   if (!stored) {
@@ -93,10 +84,7 @@ export const getStoredQqConfig = Effect.fnUntraced(function* (
   };
 });
 
-export const upsertQqConfig = Effect.fnUntraced(function* (
-  profileId: string,
-  input: QqConfigInput
-) {
+export const upsertQqConfig = Effect.fnUntraced(function* (profileId: string, input: QqConfigInput) {
   const normalizedBaseUrl = normalizeBaseUrl(input.baseUrl);
 
   yield* upsertMessagingPlatformConfig(profileId, "qq", {

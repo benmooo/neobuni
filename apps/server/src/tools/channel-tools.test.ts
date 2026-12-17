@@ -1,130 +1,92 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import type { SendChannelMessageInput } from "@neobuni/contracts";
+import { listEvents } from "@neobuni/db";
+import { Effect, Layer } from "effect";
 
-const appendEventMock = vi.fn(async () => ({
-  id: "event-1",
-  profileId: "profile-1",
-  type: "tool.test",
-  payload: {},
-  createdAt: "2026-06-15T00:00:00.000Z",
-}));
+import { MessagingService } from "../integrations/messaging";
+import { createToolContext, executeOf, withDatabaseRuntime } from "./test-support";
 
-const listChannelTargetsMock = vi.fn(async () => ({
-  count: 1,
-  items: [
-    {
-      platform: "discord" as const,
-      targetAlias: "friends_room",
-      targetId: "123456789012345678",
-      label: "Friends Room",
-    },
-  ],
-}));
+const target = { label: "Friends Room", platform: "discord" as const, targetAlias: "friends_room", targetId: "123456789012345678" };
 
-const sendChannelMessageMock = vi.fn(async () => ({
-  delivered: true,
-  messageId: "discord_message_123",
-  target: {
-    platform: "discord" as const,
-    targetAlias: "friends_room",
-    targetId: "123456789012345678",
-  },
-  preview: "top stories ready",
-}));
-
-const createToolContext = () => ({
-  profileId: "profile-1",
-  conversationId: "conversation-1",
-  turnId: "turn-1",
-  clientTimezone: "Asia/Shanghai",
-  profileTimezone: "Asia/Shanghai",
-  defaultTimezone: "Asia/Shanghai",
-  referenceNow: "2026-06-15T00:00:00.000Z",
-  embeddingConfig: null,
-  abortSignal: new AbortController().signal,
-});
+const makeMessagingLayer = (calls: {
+  list: Array<{ profileId: string; platform?: string }>;
+  send: Array<{ profileId: string; payload: SendChannelMessageInput }>;
+}) =>
+  Layer.succeed(
+    MessagingService,
+    MessagingService.of({
+      findMatchingConfiguredTarget: () => Effect.succeed(null),
+      listChannelTargets: (profileId, platform) =>
+        Effect.sync(() => {
+          calls.list.push({ profileId, platform });
+          return { count: 1, items: [target] };
+        }),
+      sendChannelMessage: (profileId, payload) =>
+        Effect.sync(() => {
+          calls.send.push({ profileId, payload });
+          return {
+            delivered: true,
+            messageId: "discord_message_123",
+            preview: "top stories ready",
+            target: { platform: "discord" as const, targetAlias: "friends_room", targetId: "123456789012345678" },
+          };
+        }),
+    })
+  );
 
 describe("channel tools", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+  it.effect("list_channel_targets returns items and appends an event", () => {
+    const calls = { list: [] as Array<{ profileId: string; platform?: string }>, send: [] as Array<{ profileId: string; payload: SendChannelMessageInput }> };
+    return withDatabaseRuntime(makeMessagingLayer(calls), (harness) =>
+      Effect.gen(function* () {
+        const { createListChannelTargetsTool } = yield* Effect.promise(() => import("./list-channel-targets"));
+        const execute = executeOf(createListChannelTargetsTool(createToolContext(harness.runtime)));
+        const result = yield* Effect.promise(() => execute({ platform: "discord" }));
+        const events = yield* Effect.promise(() => harness.run(listEvents("profile-1")));
+        expect(calls.list).toEqual([{ profileId: "profile-1", platform: "discord" }]);
+        expect(result).toMatchObject({ count: 1, items: [target] });
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+          type: "tool.list_channel_targets",
+          payload: { conversationId: "conversation-1", turnId: "turn-1", platform: "discord", count: 1 },
+        });
+      })
+    );
   });
 
-  test("list_channel_targets returns the aggregated items and appends an event", async () => {
-    const { createListChannelTargetsTool } = await import(
-      "./list-channel-targets"
+  it.effect("send_channel_message delegates delivery and appends an event", () => {
+    const calls = { list: [] as Array<{ profileId: string; platform?: string }>, send: [] as Array<{ profileId: string; payload: SendChannelMessageInput }> };
+    return withDatabaseRuntime(makeMessagingLayer(calls), (harness) =>
+      Effect.gen(function* () {
+        const { createSendChannelMessageTool } = yield* Effect.promise(() => import("./send-channel-message"));
+        const execute = executeOf(createSendChannelMessageTool(createToolContext(harness.runtime)));
+        const result = yield* Effect.promise(() =>
+          execute({ platform: "discord", targetAlias: "friends_room", message: { type: "text", text: "top stories ready" } })
+        );
+        const events = yield* Effect.promise(() => harness.run(listEvents("profile-1")));
+        expect(calls.send).toHaveLength(1);
+        expect(calls.send[0]?.profileId).toBe("profile-1");
+        expect(calls.send[0]?.payload).toMatchObject({
+          platform: "discord",
+          targetAlias: "friends_room",
+          message: { type: "text", text: "top stories ready" },
+        });
+        expect(result).toMatchObject({ delivered: true, target: { targetAlias: "friends_room" } });
+        expect(events[0]?.type).toBe("tool.send_channel_message");
+      })
     );
-    const tool = createListChannelTargetsTool(createToolContext(), {
-      appendEvent: appendEventMock,
-      listChannelTargets: listChannelTargetsMock,
-    });
-
-    if (!tool.execute) {
-      throw new Error("Expected list_channel_targets tool.execute.");
-    }
-
-    const result = await tool.execute({
-      platform: "discord",
-    });
-
-    expect(listChannelTargetsMock).toHaveBeenCalledTimes(1);
-    expect(listChannelTargetsMock).toHaveBeenCalledWith("profile-1", "discord");
-    expect(appendEventMock).toHaveBeenCalledTimes(1);
-    expect(result.count).toBe(1);
-    expect(result.items[0]?.targetAlias).toBe("friends_room");
   });
 
-  test("send_channel_message delegates delivery and appends an event", async () => {
-    const { createSendChannelMessageTool } = await import(
-      "./send-channel-message"
+  it.effect("send_channel_message can omit platform and target identifiers when runtime can resolve them", () => {
+    const calls = { list: [] as Array<{ profileId: string; platform?: string }>, send: [] as Array<{ profileId: string; payload: SendChannelMessageInput }> };
+    return withDatabaseRuntime(makeMessagingLayer(calls), (harness) =>
+      Effect.gen(function* () {
+        const { createSendChannelMessageTool } = yield* Effect.promise(() => import("./send-channel-message"));
+        const execute = executeOf(createSendChannelMessageTool(createToolContext(harness.runtime)));
+        yield* Effect.promise(() => execute({ message: { type: "text", text: "top stories ready" } }));
+        expect(calls.send).toHaveLength(1);
+        expect(calls.send[0]?.payload).toEqual({ message: { type: "text", text: "top stories ready" } });
+      })
     );
-    const tool = createSendChannelMessageTool(createToolContext(), {
-      appendEvent: appendEventMock,
-      sendChannelMessage: sendChannelMessageMock,
-    });
-
-    if (!tool.execute) {
-      throw new Error("Expected send_channel_message tool.execute.");
-    }
-
-    const result = await tool.execute({
-      platform: "discord",
-      targetAlias: "friends_room",
-      message: {
-        type: "text",
-        text: "top stories ready",
-      },
-    });
-
-    expect(sendChannelMessageMock).toHaveBeenCalledTimes(1);
-    expect(appendEventMock).toHaveBeenCalledTimes(1);
-    expect(result.delivered).toBe(true);
-    expect(result.target.targetAlias).toBe("friends_room");
-  });
-
-  test("send_channel_message can omit platform and target identifiers when runtime can resolve them", async () => {
-    const { createSendChannelMessageTool } = await import(
-      "./send-channel-message"
-    );
-    const tool = createSendChannelMessageTool(createToolContext(), {
-      appendEvent: appendEventMock,
-      sendChannelMessage: sendChannelMessageMock,
-    });
-
-    if (!tool.execute) {
-      throw new Error("Expected send_channel_message tool.execute.");
-    }
-
-    await tool.execute({
-      message: {
-        type: "text",
-        text: "top stories ready",
-      },
-    });
-
-    expect(sendChannelMessageMock).toHaveBeenCalledWith("profile-1", {
-      message: {
-        type: "text",
-        text: "top stories ready",
-      },
-    });
   });
 });

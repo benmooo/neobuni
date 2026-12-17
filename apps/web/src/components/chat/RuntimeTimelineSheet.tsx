@@ -1,11 +1,6 @@
 import type { runtimeTurnSchema } from "@neobuni/contracts";
 import { runtimeSpanSchema } from "@neobuni/contracts";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@neobuni/ui/components/accordion";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@neobuni/ui/components/accordion";
 import { Badge } from "@neobuni/ui/components/badge";
 import { Button } from "@neobuni/ui/components/button";
 import { Card, CardContent } from "@neobuni/ui/components/card";
@@ -13,13 +8,14 @@ import { ScrollArea } from "@neobuni/ui/components/scroll-area";
 import { Separator } from "@neobuni/ui/components/separator";
 import { Spinner } from "@neobuni/ui/components/spinner";
 import { useQuery } from "@tanstack/react-query";
+import type { Schema } from "effect";
 import { useState } from "react";
-import type { z } from "zod";
 
 import { api } from "@/lib/api";
+import { parseArray } from "@/lib/schema";
 
-type RuntimeTurn = z.infer<typeof runtimeTurnSchema>;
-type RuntimeSpan = z.infer<typeof runtimeSpanSchema>;
+type RuntimeTurn = Schema.Schema.Type<typeof runtimeTurnSchema>;
+type RuntimeSpan = Schema.Schema.Type<typeof runtimeSpanSchema>;
 
 interface Props {
   conversationId: string;
@@ -97,51 +93,29 @@ const formatTimestamp = (value: string | null | undefined) => {
 const prettyJson = (value: unknown) => JSON.stringify(value, null, 2);
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 
 const asRecordArray = (value: unknown): Record<string, unknown>[] =>
-  Array.isArray(value)
-    ? value
-        .map((item) => asRecord(item))
-        .filter((item): item is Record<string, unknown> => item !== null)
-    : [];
+  Array.isArray(value) ? value.map((item) => asRecord(item)).filter((item): item is Record<string, unknown> => item !== null) : [];
 
-const asStringArray = (value: unknown): string[] =>
-  Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
+const asStringArray = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
 
-const getString = (record: Record<string, unknown> | null, key: string) =>
-  typeof record?.[key] === "string" ? (record[key] as string) : null;
+const getString = (record: Record<string, unknown> | null, key: string) => (typeof record?.[key] === "string" ? (record[key] as string) : null);
 
-const getNumber = (record: Record<string, unknown> | null, key: string) =>
-  typeof record?.[key] === "number" ? (record[key] as number) : null;
+const getNumber = (record: Record<string, unknown> | null, key: string) => (typeof record?.[key] === "number" ? (record[key] as number) : null);
 
-const getBoolean = (record: Record<string, unknown> | null, key: string) =>
-  typeof record?.[key] === "boolean" ? (record[key] as boolean) : null;
+const getBoolean = (record: Record<string, unknown> | null, key: string) => (typeof record?.[key] === "boolean" ? (record[key] as boolean) : null);
 
-const formatScore = (value: number | null | undefined) =>
-  value === null || value === undefined ? "--" : value.toFixed(2);
+const formatScore = (value: number | null | undefined) => (value === null || value === undefined ? "--" : value.toFixed(2));
 
-const formatBoolean = (value: boolean | null | undefined) =>
-  value === null || value === undefined ? "--" : value ? "yes" : "no";
+const formatBoolean = (value: boolean | null | undefined) => (value === null || value === undefined ? "--" : value ? "yes" : "no");
 
-const formatToken = (value: string | null | undefined) =>
-  value ? value.replaceAll("_", " ") : "--";
+const formatToken = (value: string | null | undefined) => (value ? value.replaceAll("_", " ") : "--");
 
 const sortRecordsByScore = (records: Record<string, unknown>[]) =>
-  [...records].sort(
-    (left, right) =>
-      (getNumber(right, "score") ?? Number.NEGATIVE_INFINITY) -
-      (getNumber(left, "score") ?? Number.NEGATIVE_INFINITY)
-  );
+  [...records].sort((left, right) => (getNumber(right, "score") ?? Number.NEGATIVE_INFINITY) - (getNumber(left, "score") ?? Number.NEGATIVE_INFINITY));
 
-const getStatusBadgeVariant = (status: string) =>
-  status in statusVariant
-    ? statusVariant[status as keyof typeof statusVariant]
-    : "outline";
+const getStatusBadgeVariant = (status: string) => (status in statusVariant ? statusVariant[status as keyof typeof statusVariant] : "outline");
 
 const getStrategyBadgeVariant = (strategy: string) =>
   strategy in activationModeVariant
@@ -154,9 +128,7 @@ function SummaryItem({ label, value }: { label: string; value: string }) {
   return (
     <Card size="sm">
       <CardContent>
-        <p className="font-medium text-[11px] text-muted-foreground uppercase tracking-[0.12em]">
-          {label}
-        </p>
+        <p className="font-medium text-[11px] text-muted-foreground uppercase tracking-[0.12em]">{label}</p>
         <p className="mt-1 text-foreground text-sm">{value}</p>
       </CardContent>
     </Card>
@@ -164,11 +136,7 @@ function SummaryItem({ label, value }: { label: string; value: string }) {
 }
 
 function SectionLabel({ children }: { children: string }) {
-  return (
-    <p className="font-medium text-[11px] text-muted-foreground uppercase tracking-[0.12em]">
-      {children}
-    </p>
-  );
+  return <p className="font-medium text-[11px] text-muted-foreground uppercase tracking-[0.12em]">{children}</p>;
 }
 
 function ReasonBadges({ reasons }: { reasons: string[] }) {
@@ -211,11 +179,7 @@ function InsightList({
                   <Badge className="text-[11px]" variant="outline">
                     {item.label}
                   </Badge>
-                  {item.meta ? (
-                    <span className="text-muted-foreground text-xs">
-                      {item.meta}
-                    </span>
-                  ) : null}
+                  {item.meta ? <span className="text-muted-foreground text-xs">{item.meta}</span> : null}
                 </div>
                 <p className="mt-2 text-foreground text-sm">{item.content}</p>
               </CardContent>
@@ -229,11 +193,7 @@ function InsightList({
   );
 }
 
-function SignalDriverBadges({
-  signals,
-}: {
-  signals: Record<string, unknown>[];
-}) {
+function SignalDriverBadges({ signals }: { signals: Record<string, unknown>[] }) {
   if (signals.length === 0) {
     return <span className="text-muted-foreground text-xs">none</span>;
   }
@@ -241,14 +201,8 @@ function SignalDriverBadges({
   return (
     <div className="flex flex-wrap gap-2">
       {signals.map((signal, index) => (
-        <Badge
-          className="text-[11px]"
-          key={`${getString(signal, "kind") ?? "signal"}-${index}`}
-          variant="outline"
-        >
-          {formatToken(getString(signal, "kind"))}{" "}
-          {formatScore(getNumber(signal, "score"))}{" "}
-          {formatToken(getString(signal, "strengthBand"))}{" "}
+        <Badge className="text-[11px]" key={`${getString(signal, "kind") ?? "signal"}-${index}`} variant="outline">
+          {formatToken(getString(signal, "kind"))} {formatScore(getNumber(signal, "score"))} {formatToken(getString(signal, "strengthBand"))}{" "}
           {formatToken(getString(signal, "consumptionMode"))}
         </Badge>
       ))}
@@ -256,15 +210,7 @@ function SignalDriverBadges({
   );
 }
 
-function JsonBlock({
-  title,
-  value,
-  defaultOpen = false,
-}: {
-  title: string;
-  value: unknown;
-  defaultOpen?: boolean;
-}) {
+function JsonBlock({ title, value, defaultOpen = false }: { title: string; value: unknown; defaultOpen?: boolean }) {
   if (!value) {
     return null;
   }
@@ -273,16 +219,12 @@ function JsonBlock({
     <Accordion defaultValue={defaultOpen ? [title] : []}>
       <AccordionItem className="border-none" value={title}>
         <AccordionTrigger className="py-0 hover:no-underline">
-          <span className="font-medium text-[11px] text-muted-foreground uppercase tracking-[0.12em]">
-            {title}
-          </span>
+          <span className="font-medium text-[11px] text-muted-foreground uppercase tracking-[0.12em]">{title}</span>
         </AccordionTrigger>
         <AccordionContent className="pt-2">
           <Card size="sm">
             <CardContent>
-              <pre className="overflow-x-auto whitespace-pre-wrap break-words text-[11px] text-foreground leading-5">
-                {prettyJson(value)}
-              </pre>
+              <pre className="overflow-x-auto whitespace-pre-wrap break-words text-[11px] text-foreground leading-5">{prettyJson(value)}</pre>
             </CardContent>
           </Card>
         </AccordionContent>
@@ -291,15 +233,7 @@ function JsonBlock({
   );
 }
 
-function TurnCard({
-  turn,
-  selected,
-  onSelect,
-}: {
-  turn: RuntimeTurn;
-  selected: boolean;
-  onSelect: () => void;
-}) {
+function TurnCard({ turn, selected, onSelect }: { turn: RuntimeTurn; selected: boolean; onSelect: () => void }) {
   return (
     <button className="w-full text-left" onClick={onSelect} type="button">
       <Card size="sm">
@@ -307,16 +241,11 @@ function TurnCard({
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="font-medium text-sm">Turn {turn.id.slice(0, 8)}</p>
-              <p className="mt-1 text-muted-foreground text-xs">
-                {formatTimestamp(turn.startedAt)}
-              </p>
+              <p className="mt-1 text-muted-foreground text-xs">{formatTimestamp(turn.startedAt)}</p>
             </div>
             <div className="flex flex-wrap justify-end gap-2">
               {selected ? <Badge variant="outline">当前</Badge> : null}
-              <Badge
-                className="capitalize"
-                variant={getStatusBadgeVariant(turn.status)}
-              >
+              <Badge className="capitalize" variant={getStatusBadgeVariant(turn.status)}>
                 {turn.status}
               </Badge>
             </div>
@@ -345,61 +274,23 @@ function SpanSummary({ span }: { span: RuntimeSpan }) {
 
   if (span.stage === "signal_normalization") {
     const topSignals = asRecordArray(output?.topSignals);
-    const signalDrivers = topSignals.filter(
-      (signal) => getString(signal, "consumptionMode") !== "observe"
-    );
+    const signalDrivers = topSignals.filter((signal) => getString(signal, "consumptionMode") !== "observe");
 
     return (
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-3">
-          <SummaryItem
-            label="Total Signals"
-            value={
-              getNumber(output, "totalSignalCount") === null
-                ? "--"
-                : String(getNumber(output, "totalSignalCount"))
-            }
-          />
+          <SummaryItem label="Total Signals" value={getNumber(output, "totalSignalCount") === null ? "--" : String(getNumber(output, "totalSignalCount"))} />
           <SummaryItem
             label="Decision Inputs"
-            value={
-              getNumber(output, "decisionSignalCount") === null
-                ? "--"
-                : String(getNumber(output, "decisionSignalCount"))
-            }
+            value={getNumber(output, "decisionSignalCount") === null ? "--" : String(getNumber(output, "decisionSignalCount"))}
           />
           <SummaryItem
             label="Context Hints"
-            value={
-              getNumber(output, "contextHintSignalCount") === null
-                ? "--"
-                : String(getNumber(output, "contextHintSignalCount"))
-            }
+            value={getNumber(output, "contextHintSignalCount") === null ? "--" : String(getNumber(output, "contextHintSignalCount"))}
           />
-          <SummaryItem
-            label="Strong"
-            value={
-              getNumber(output, "strongSignalCount") === null
-                ? "--"
-                : String(getNumber(output, "strongSignalCount"))
-            }
-          />
-          <SummaryItem
-            label="Medium"
-            value={
-              getNumber(output, "mediumSignalCount") === null
-                ? "--"
-                : String(getNumber(output, "mediumSignalCount"))
-            }
-          />
-          <SummaryItem
-            label="Weak"
-            value={
-              getNumber(output, "weakSignalCount") === null
-                ? "--"
-                : String(getNumber(output, "weakSignalCount"))
-            }
-          />
+          <SummaryItem label="Strong" value={getNumber(output, "strongSignalCount") === null ? "--" : String(getNumber(output, "strongSignalCount"))} />
+          <SummaryItem label="Medium" value={getNumber(output, "mediumSignalCount") === null ? "--" : String(getNumber(output, "mediumSignalCount"))} />
+          <SummaryItem label="Weak" value={getNumber(output, "weakSignalCount") === null ? "--" : String(getNumber(output, "weakSignalCount"))} />
         </div>
 
         <div className="space-y-2">
@@ -428,36 +319,23 @@ function SpanSummary({ span }: { span: RuntimeSpan }) {
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           {strategy ? (
-            <Badge
-              className="capitalize"
-              variant={getStrategyBadgeVariant(strategy)}
-            >
+            <Badge className="capitalize" variant={getStrategyBadgeVariant(strategy)}>
               {strategy}
             </Badge>
           ) : null}
-          {score === null ? null : (
-            <Badge variant="outline">score {score.toFixed(2)}</Badge>
-          )}
+          {score === null ? null : <Badge variant="outline">score {score.toFixed(2)}</Badge>}
           {getBoolean(output, "toolFallbackAvailable") === null ? null : (
-            <Badge variant="outline">
-              tool fallback{" "}
-              {getBoolean(output, "toolFallbackAvailable") ? "yes" : "no"}
-            </Badge>
+            <Badge variant="outline">tool fallback {getBoolean(output, "toolFallbackAvailable") ? "yes" : "no"}</Badge>
           )}
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <SummaryItem label="Expanded Query" value={expandedQuery ?? "--"} />
-          <SummaryItem
-            label="Target Pools"
-            value={targetPools.length > 0 ? targetPools.join(", ") : "--"}
-          />
+          <SummaryItem label="Target Pools" value={targetPools.length > 0 ? targetPools.join(", ") : "--"} />
         </div>
 
         <div className="space-y-2">
-          <p className="font-medium text-[11px] text-muted-foreground uppercase tracking-[0.12em]">
-            Reasons
-          </p>
+          <p className="font-medium text-[11px] text-muted-foreground uppercase tracking-[0.12em]">Reasons</p>
           <ReasonBadges reasons={reasons} />
         </div>
       </div>
@@ -473,15 +351,10 @@ function SpanSummary({ span }: { span: RuntimeSpan }) {
     return (
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge
-            className="capitalize"
-            variant={getStatusBadgeVariant(span.status)}
-          >
+          <Badge className="capitalize" variant={getStatusBadgeVariant(span.status)}>
             {span.status}
           </Badge>
-          {memoryCount === null ? null : (
-            <Badge variant="outline">memory hits {memoryCount}</Badge>
-          )}
+          {memoryCount === null ? null : <Badge variant="outline">memory hits {memoryCount}</Badge>}
           {reason ? <Badge variant="outline">{reason}</Badge> : null}
         </div>
 
@@ -501,33 +374,17 @@ function SpanSummary({ span }: { span: RuntimeSpan }) {
     return (
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge
-            className="capitalize"
-            variant={getStatusBadgeVariant(span.status)}
-          >
+          <Badge className="capitalize" variant={getStatusBadgeVariant(span.status)}>
             {span.status}
           </Badge>
-          {returnedItemCount === null ? null : (
-            <Badge variant="outline">returned {returnedItemCount}</Badge>
-          )}
+          {returnedItemCount === null ? null : <Badge variant="outline">returned {returnedItemCount}</Badge>}
           {reason ? <Badge variant="outline">{reason}</Badge> : null}
         </div>
 
         <div className="grid gap-3 sm:grid-cols-3">
-          <SummaryItem
-            label="Seed Terms"
-            value={seedTerms.length > 0 ? seedTerms.join(", ") : "--"}
-          />
-          <SummaryItem
-            label="Seed Nodes"
-            value={seedNodeCount === null ? "--" : String(seedNodeCount)}
-          />
-          <SummaryItem
-            label="Edges"
-            value={
-              traversedEdgeCount === null ? "--" : String(traversedEdgeCount)
-            }
-          />
+          <SummaryItem label="Seed Terms" value={seedTerms.length > 0 ? seedTerms.join(", ") : "--"} />
+          <SummaryItem label="Seed Nodes" value={seedNodeCount === null ? "--" : String(seedNodeCount)} />
+          <SummaryItem label="Edges" value={traversedEdgeCount === null ? "--" : String(traversedEdgeCount)} />
         </div>
       </div>
     );
@@ -545,32 +402,18 @@ function SpanSummary({ span }: { span: RuntimeSpan }) {
     return (
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge
-            className="capitalize"
-            variant={getStatusBadgeVariant(span.status)}
-          >
+          <Badge className="capitalize" variant={getStatusBadgeVariant(span.status)}>
             {span.status}
           </Badge>
-          {returnedItemCount === null ? null : (
-            <Badge variant="outline">returned {returnedItemCount}</Badge>
-          )}
+          {returnedItemCount === null ? null : <Badge variant="outline">returned {returnedItemCount}</Badge>}
           {reason ? <Badge variant="outline">{reason}</Badge> : null}
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <SummaryItem label="Query" value={rawQuery ?? "--"} />
-          <SummaryItem
-            label="Keywords"
-            value={keywords.length > 0 ? keywords.join(", ") : "--"}
-          />
-          <SummaryItem
-            label="Keyword Hits"
-            value={keywordHitCount === null ? "--" : String(keywordHitCount)}
-          />
-          <SummaryItem
-            label="Vector Hits"
-            value={vectorHitCount === null ? "--" : String(vectorHitCount)}
-          />
+          <SummaryItem label="Keywords" value={keywords.length > 0 ? keywords.join(", ") : "--"} />
+          <SummaryItem label="Keyword Hits" value={keywordHitCount === null ? "--" : String(keywordHitCount)} />
+          <SummaryItem label="Vector Hits" value={vectorHitCount === null ? "--" : String(vectorHitCount)} />
         </div>
       </div>
     );
@@ -578,42 +421,19 @@ function SpanSummary({ span }: { span: RuntimeSpan }) {
 
   if (span.stage === "working_memory_build") {
     const constraints = asRecordArray(output?.constraints);
-    const actionCandidates = sortRecordsByScore(
-      asRecordArray(output?.actionCandidates)
-    );
+    const actionCandidates = sortRecordsByScore(asRecordArray(output?.actionCandidates));
     const signalDrivers = asRecordArray(output?.signalDrivers);
 
     return (
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <SummaryItem
-            label="Focus"
-            value={formatToken(getString(output, "focus"))}
-          />
-          <SummaryItem
-            label="Constraints"
-            value={
-              getNumber(output, "constraintCount") === null
-                ? "--"
-                : String(getNumber(output, "constraintCount"))
-            }
-          />
+          <SummaryItem label="Focus" value={formatToken(getString(output, "focus"))} />
+          <SummaryItem label="Constraints" value={getNumber(output, "constraintCount") === null ? "--" : String(getNumber(output, "constraintCount"))} />
           <SummaryItem
             label="Action Candidates"
-            value={
-              getNumber(output, "actionCandidateCount") === null
-                ? "--"
-                : String(getNumber(output, "actionCandidateCount"))
-            }
+            value={getNumber(output, "actionCandidateCount") === null ? "--" : String(getNumber(output, "actionCandidateCount"))}
           />
-          <SummaryItem
-            label="Open Loops"
-            value={
-              getNumber(output, "openLoopCount") === null
-                ? "--"
-                : String(getNumber(output, "openLoopCount"))
-            }
-          />
+          <SummaryItem label="Open Loops" value={getNumber(output, "openLoopCount") === null ? "--" : String(getNumber(output, "openLoopCount"))} />
         </div>
 
         <InsightList
@@ -646,17 +466,9 @@ function SpanSummary({ span }: { span: RuntimeSpan }) {
 
   if (span.stage === "tool_call") {
     const result = asRecord(output?.result);
-    const toolName =
-      getString(input, "toolName") ??
-      getString(output, "toolName") ??
-      getString(result, "toolName") ??
-      getString(error, "toolName");
-    const toolCallId =
-      getString(input, "toolCallId") ??
-      getString(output, "toolCallId") ??
-      getString(error, "toolCallId");
-    const duration =
-      getNumber(output, "durationMs") ?? getNumber(error, "durationMs");
+    const toolName = getString(input, "toolName") ?? getString(output, "toolName") ?? getString(result, "toolName") ?? getString(error, "toolName");
+    const toolCallId = getString(input, "toolCallId") ?? getString(output, "toolCallId") ?? getString(error, "toolCallId");
+    const duration = getNumber(output, "durationMs") ?? getNumber(error, "durationMs");
 
     if (toolName === "now") {
       const referenceNow = getString(result, "referenceNow");
@@ -667,10 +479,7 @@ function SpanSummary({ span }: { span: RuntimeSpan }) {
         <div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-3">
             <SummaryItem label="Tool" value={toolName} />
-            <SummaryItem
-              label="Duration"
-              value={duration === null ? "--" : formatDuration(duration)}
-            />
+            <SummaryItem label="Duration" value={duration === null ? "--" : formatDuration(duration)} />
             <SummaryItem label="Timezone" value={timeZone ?? "--"} />
             <SummaryItem label="Local Time" value={localDisplay ?? "--"} />
             <SummaryItem label="Reference Now" value={referenceNow ?? "--"} />
@@ -689,10 +498,7 @@ function SpanSummary({ span }: { span: RuntimeSpan }) {
         <div className="grid gap-3 sm:grid-cols-3">
           <SummaryItem label="Tool" value={toolName} />
           <SummaryItem label="Schedule" value={scheduleId ?? "--"} />
-          <SummaryItem
-            label="Duration"
-            value={duration === null ? "--" : formatDuration(duration)}
-          />
+          <SummaryItem label="Duration" value={duration === null ? "--" : formatDuration(duration)} />
           <SummaryItem label="Trigger At" value={triggerAt ?? "--"} />
           <SummaryItem label="Local Time" value={localDisplay ?? "--"} />
           <SummaryItem label="Call Id" value={toolCallId ?? "--"} />
@@ -704,10 +510,7 @@ function SpanSummary({ span }: { span: RuntimeSpan }) {
       <div className="grid gap-3 sm:grid-cols-3">
         <SummaryItem label="Tool" value={toolName ?? "--"} />
         <SummaryItem label="Call Id" value={toolCallId ?? "--"} />
-        <SummaryItem
-          label="Duration"
-          value={duration === null ? "--" : formatDuration(duration)}
-        />
+        <SummaryItem label="Duration" value={duration === null ? "--" : formatDuration(duration)} />
       </div>
     );
   }
@@ -732,64 +535,25 @@ function SpanSummary({ span }: { span: RuntimeSpan }) {
     return (
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <SummaryItem
-            label="Goal"
-            value={formatToken(getString(output, "goal"))}
-          />
-          <SummaryItem
-            label="Stance"
-            value={formatToken(getString(output, "stance"))}
-          />
-          <SummaryItem
-            label="Verbosity"
-            value={formatToken(getString(output, "verbosity"))}
-          />
-          <SummaryItem
-            label="Tool Policy"
-            value={formatToken(getString(output, "toolPolicy"))}
-          />
-          <SummaryItem
-            label="Ask Follow-up"
-            value={formatBoolean(getBoolean(output, "shouldAskFollowup"))}
-          />
-          <SummaryItem
-            label="Suggest Action"
-            value={formatBoolean(getBoolean(output, "shouldSuggestAction"))}
-          />
-          <SummaryItem
-            label="Intimacy Cap"
-            value={formatToken(getString(output, "intimacyCap"))}
-          />
-          <SummaryItem
-            label="Compiler Focus"
-            value={formatToken(
-              getString(expressionContext, "workingMemoryFocus")
-            )}
-          />
+          <SummaryItem label="Goal" value={formatToken(getString(output, "goal"))} />
+          <SummaryItem label="Stance" value={formatToken(getString(output, "stance"))} />
+          <SummaryItem label="Verbosity" value={formatToken(getString(output, "verbosity"))} />
+          <SummaryItem label="Tool Policy" value={formatToken(getString(output, "toolPolicy"))} />
+          <SummaryItem label="Ask Follow-up" value={formatBoolean(getBoolean(output, "shouldAskFollowup"))} />
+          <SummaryItem label="Suggest Action" value={formatBoolean(getBoolean(output, "shouldSuggestAction"))} />
+          <SummaryItem label="Intimacy Cap" value={formatToken(getString(output, "intimacyCap"))} />
+          <SummaryItem label="Compiler Focus" value={formatToken(getString(expressionContext, "workingMemoryFocus"))} />
         </div>
 
         <div className="space-y-2">
           <SectionLabel>Compiler Context</SectionLabel>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryItem
-              label="Intent"
-              value={formatToken(getString(expressionContext, "userIntent"))}
-            />
-            <SummaryItem
-              label="Emotional Load"
-              value={formatToken(getString(expressionContext, "emotionalLoad"))}
-            />
-            <SummaryItem
-              label="Vulnerability"
-              value={formatToken(getString(expressionContext, "vulnerability"))}
-            />
+            <SummaryItem label="Intent" value={formatToken(getString(expressionContext, "userIntent"))} />
+            <SummaryItem label="Emotional Load" value={formatToken(getString(expressionContext, "emotionalLoad"))} />
+            <SummaryItem label="Vulnerability" value={formatToken(getString(expressionContext, "vulnerability"))} />
             <SummaryItem
               label="Protective"
-              value={
-                getNumber(expressionContext, "protectiveLevel") === null
-                  ? "--"
-                  : `L${getNumber(expressionContext, "protectiveLevel")}`
-              }
+              value={getNumber(expressionContext, "protectiveLevel") === null ? "--" : `L${getNumber(expressionContext, "protectiveLevel")}`}
             />
           </div>
         </div>
@@ -797,148 +561,52 @@ function SpanSummary({ span }: { span: RuntimeSpan }) {
         <div className="space-y-2">
           <SectionLabel>Compiled Text Plan</SectionLabel>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryItem
-              label="Opening"
-              value={formatToken(
-                getString(compiledTextExpression, "openingMode")
-              )}
-            />
-            <SummaryItem
-              label="Body"
-              value={formatToken(getString(compiledTextExpression, "bodyMode"))}
-            />
-            <SummaryItem
-              label="Closing"
-              value={formatToken(
-                getString(compiledTextExpression, "closingMode")
-              )}
-            />
-            <SummaryItem
-              label="Follow-up"
-              value={formatToken(
-                getString(compiledTextExpression, "followupMode")
-              )}
-            />
-            <SummaryItem
-              label="Suggestion"
-              value={formatToken(
-                getString(compiledTextExpression, "suggestionMode")
-              )}
-            />
-            <SummaryItem
-              label="Tool Use"
-              value={formatToken(
-                getString(compiledTextExpression, "toolUseMode")
-              )}
-            />
+            <SummaryItem label="Opening" value={formatToken(getString(compiledTextExpression, "openingMode"))} />
+            <SummaryItem label="Body" value={formatToken(getString(compiledTextExpression, "bodyMode"))} />
+            <SummaryItem label="Closing" value={formatToken(getString(compiledTextExpression, "closingMode"))} />
+            <SummaryItem label="Follow-up" value={formatToken(getString(compiledTextExpression, "followupMode"))} />
+            <SummaryItem label="Suggestion" value={formatToken(getString(compiledTextExpression, "suggestionMode"))} />
+            <SummaryItem label="Tool Use" value={formatToken(getString(compiledTextExpression, "toolUseMode"))} />
           </div>
         </div>
 
         <div className="space-y-2">
           <SectionLabel>Compiled Voice Plan</SectionLabel>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryItem
-              label="Cadence"
-              value={formatToken(
-                getString(compiledVoiceExpression, "cadenceMode")
-              )}
-            />
-            <SummaryItem
-              label="Affect"
-              value={formatToken(
-                getString(compiledVoiceExpression, "affectMode")
-              )}
-            />
-            <SummaryItem
-              label="Pause Density"
-              value={formatToken(
-                getString(compiledVoiceExpression, "pauseDensity")
-              )}
-            />
-            <SummaryItem
-              label="Repair Mode"
-              value={formatToken(
-                getString(compiledVoiceExpression, "repairMode")
-              )}
-            />
+            <SummaryItem label="Cadence" value={formatToken(getString(compiledVoiceExpression, "cadenceMode"))} />
+            <SummaryItem label="Affect" value={formatToken(getString(compiledVoiceExpression, "affectMode"))} />
+            <SummaryItem label="Pause Density" value={formatToken(getString(compiledVoiceExpression, "pauseDensity"))} />
+            <SummaryItem label="Repair Mode" value={formatToken(getString(compiledVoiceExpression, "repairMode"))} />
           </div>
         </div>
 
         <div className="space-y-2">
           <SectionLabel>Compiled UI Plan</SectionLabel>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryItem
-              label="Frame"
-              value={formatToken(
-                getString(compiledUiExpression, "messageFrame")
-              )}
-            />
-            <SummaryItem
-              label="CTA"
-              value={formatToken(getString(compiledUiExpression, "ctaMode"))}
-            />
-            <SummaryItem
-              label="Card Density"
-              value={formatToken(
-                getString(compiledUiExpression, "cardDensity")
-              )}
-            />
-            <SummaryItem
-              label="Alert"
-              value={formatToken(getString(compiledUiExpression, "alertStyle"))}
-            />
+            <SummaryItem label="Frame" value={formatToken(getString(compiledUiExpression, "messageFrame"))} />
+            <SummaryItem label="CTA" value={formatToken(getString(compiledUiExpression, "ctaMode"))} />
+            <SummaryItem label="Card Density" value={formatToken(getString(compiledUiExpression, "cardDensity"))} />
+            <SummaryItem label="Alert" value={formatToken(getString(compiledUiExpression, "alertStyle"))} />
           </div>
         </div>
 
         <div className="space-y-2">
           <SectionLabel>Voice Render Spec</SectionLabel>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryItem
-              label="Style"
-              value={formatToken(getString(voiceRenderSpec, "stylePreset"))}
-            />
-            <SummaryItem
-              label="Rate"
-              value={
-                getNumber(voiceRenderSpec, "speakingRate") === null
-                  ? "--"
-                  : String(getNumber(voiceRenderSpec, "speakingRate"))
-              }
-            />
-            <SummaryItem
-              label="Pause"
-              value={
-                getNumber(voiceRenderSpec, "pauseMs") === null
-                  ? "--"
-                  : `${getNumber(voiceRenderSpec, "pauseMs")}ms`
-              }
-            />
-            <SummaryItem
-              label="Boundary"
-              value={formatToken(getString(voiceRenderSpec, "boundaryMode"))}
-            />
+            <SummaryItem label="Style" value={formatToken(getString(voiceRenderSpec, "stylePreset"))} />
+            <SummaryItem label="Rate" value={getNumber(voiceRenderSpec, "speakingRate") === null ? "--" : String(getNumber(voiceRenderSpec, "speakingRate"))} />
+            <SummaryItem label="Pause" value={getNumber(voiceRenderSpec, "pauseMs") === null ? "--" : `${getNumber(voiceRenderSpec, "pauseMs")}ms`} />
+            <SummaryItem label="Boundary" value={formatToken(getString(voiceRenderSpec, "boundaryMode"))} />
           </div>
         </div>
 
         <div className="space-y-2">
           <SectionLabel>UI Render Spec</SectionLabel>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryItem
-              label="Bubble"
-              value={formatToken(getString(uiRenderSpec, "bubbleVariant"))}
-            />
-            <SummaryItem
-              label="Alert"
-              value={formatToken(getString(uiRenderSpec, "alertTone"))}
-            />
-            <SummaryItem
-              label="Placeholder"
-              value={getString(uiRenderSpec, "composerPlaceholder") ?? "--"}
-            />
-            <SummaryItem
-              label="Suggested Actions"
-              value={String(suggestedActions.length)}
-            />
+            <SummaryItem label="Bubble" value={formatToken(getString(uiRenderSpec, "bubbleVariant"))} />
+            <SummaryItem label="Alert" value={formatToken(getString(uiRenderSpec, "alertTone"))} />
+            <SummaryItem label="Placeholder" value={getString(uiRenderSpec, "composerPlaceholder") ?? "--"} />
+            <SummaryItem label="Suggested Actions" value={String(suggestedActions.length)} />
           </div>
         </div>
 
@@ -984,32 +652,14 @@ function SpanSummary({ span }: { span: RuntimeSpan }) {
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <SummaryItem
             label="Prompt Length"
-            value={
-              getNumber(output, "systemPromptLength") === null
-                ? "--"
-                : String(getNumber(output, "systemPromptLength"))
-            }
+            value={getNumber(output, "systemPromptLength") === null ? "--" : String(getNumber(output, "systemPromptLength"))}
           />
-          <SummaryItem
-            label="Sections"
-            value={
-              getNumber(output, "promptSectionCount") === null
-                ? "--"
-                : String(getNumber(output, "promptSectionCount"))
-            }
-          />
+          <SummaryItem label="Sections" value={getNumber(output, "promptSectionCount") === null ? "--" : String(getNumber(output, "promptSectionCount"))} />
           <SummaryItem
             label="Working Memory Items"
-            value={
-              getNumber(output, "workingMemoryCount") === null
-                ? "--"
-                : String(getNumber(output, "workingMemoryCount"))
-            }
+            value={getNumber(output, "workingMemoryCount") === null ? "--" : String(getNumber(output, "workingMemoryCount"))}
           />
-          <SummaryItem
-            label="Expression Channels"
-            value={channels.length > 0 ? channels.join(", ") : "--"}
-          />
+          <SummaryItem label="Expression Channels" value={channels.length > 0 ? channels.join(", ") : "--"} />
         </div>
 
         <InsightList
@@ -1017,10 +667,7 @@ function SpanSummary({ span }: { span: RuntimeSpan }) {
             id: `${getString(section, "key") ?? "section"}-${index}`,
             label: formatToken(getString(section, "key")),
             content: getString(section, "title") ?? "--",
-            meta:
-              getNumber(section, "bodyLength") === null
-                ? undefined
-                : `${getNumber(section, "bodyLength")} chars`,
+            meta: getNumber(section, "bodyLength") === null ? undefined : `${getNumber(section, "bodyLength")} chars`,
           }))}
           title="Prompt Sections"
         />
@@ -1034,34 +681,16 @@ function SpanSummary({ span }: { span: RuntimeSpan }) {
     return (
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge
-            className="capitalize"
-            variant={getStatusBadgeVariant(span.status)}
-          >
+          <Badge className="capitalize" variant={getStatusBadgeVariant(span.status)}>
             {span.status}
           </Badge>
-          {providerOutcome ? (
-            <Badge variant="outline">{providerOutcome}</Badge>
-          ) : null}
+          {providerOutcome ? <Badge variant="outline">{providerOutcome}</Badge> : null}
         </div>
 
         <div className="grid gap-3 sm:grid-cols-3">
-          <SummaryItem
-            label="First Token"
-            value={formatTimestamp(getString(output, "firstTokenAt"))}
-          />
-          <SummaryItem
-            label="Finish Reason"
-            value={getString(output, "finishReason") ?? "--"}
-          />
-          <SummaryItem
-            label="Content Length"
-            value={
-              getNumber(output, "contentLength") === null
-                ? "--"
-                : String(getNumber(output, "contentLength"))
-            }
-          />
+          <SummaryItem label="First Token" value={formatTimestamp(getString(output, "firstTokenAt"))} />
+          <SummaryItem label="Finish Reason" value={getString(output, "finishReason") ?? "--"} />
+          <SummaryItem label="Content Length" value={getNumber(output, "contentLength") === null ? "--" : String(getNumber(output, "contentLength"))} />
         </div>
       </div>
     );
@@ -1079,42 +708,14 @@ function SpanSummary({ span }: { span: RuntimeSpan }) {
     return (
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <SummaryItem
-            label="Intent"
-            value={formatToken(getString(appraisal, "userIntent"))}
-          />
-          <SummaryItem
-            label="Emotional Load"
-            value={formatToken(getString(appraisal, "emotionalLoad"))}
-          />
-          <SummaryItem
-            label="Vulnerability"
-            value={formatToken(getString(appraisal, "vulnerability"))}
-          />
-          <SummaryItem
-            label="Detected Emotion"
-            value={formatToken(getString(appraisal, "detectedEmotion"))}
-          />
-          <SummaryItem
-            label="Protective"
-            value={
-              getNumber(protectiveDecision, "level") === null
-                ? "--"
-                : `L${getNumber(protectiveDecision, "level")}`
-            }
-          />
-          <SummaryItem
-            label="Primary Stance"
-            value={formatToken(getString(stanceDecision, "primary"))}
-          />
-          <SummaryItem
-            label="Needs Comfort"
-            value={formatBoolean(getBoolean(appraisal, "needsComfort"))}
-          />
-          <SummaryItem
-            label="Ready For Progress"
-            value={formatBoolean(getBoolean(appraisal, "readyForProgress"))}
-          />
+          <SummaryItem label="Intent" value={formatToken(getString(appraisal, "userIntent"))} />
+          <SummaryItem label="Emotional Load" value={formatToken(getString(appraisal, "emotionalLoad"))} />
+          <SummaryItem label="Vulnerability" value={formatToken(getString(appraisal, "vulnerability"))} />
+          <SummaryItem label="Detected Emotion" value={formatToken(getString(appraisal, "detectedEmotion"))} />
+          <SummaryItem label="Protective" value={getNumber(protectiveDecision, "level") === null ? "--" : `L${getNumber(protectiveDecision, "level")}`} />
+          <SummaryItem label="Primary Stance" value={formatToken(getString(stanceDecision, "primary"))} />
+          <SummaryItem label="Needs Comfort" value={formatBoolean(getBoolean(appraisal, "needsComfort"))} />
+          <SummaryItem label="Ready For Progress" value={formatBoolean(getBoolean(appraisal, "readyForProgress"))} />
         </div>
 
         <div className="space-y-2">
@@ -1153,34 +754,20 @@ function SpanCard({ span }: { span: RuntimeSpan }) {
       <CardContent>
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="font-medium text-sm">
-              {stageLabel[span.stage] ?? span.stage}
-            </p>
+            <p className="font-medium text-sm">{stageLabel[span.stage] ?? span.stage}</p>
             <p className="mt-1 text-muted-foreground text-xs">
-              seq {span.seq} · {formatTimestamp(span.startedAt)} ·{" "}
-              {formatDuration(span.durationMs)}
+              seq {span.seq} · {formatTimestamp(span.startedAt)} · {formatDuration(span.durationMs)}
             </p>
           </div>
-          <Badge
-            className="capitalize"
-            variant={getStatusBadgeVariant(span.status)}
-          >
+          <Badge className="capitalize" variant={getStatusBadgeVariant(span.status)}>
             {span.status}
           </Badge>
         </div>
 
         <div className="mt-4 space-y-4">
           <SpanSummary span={span} />
-          <JsonBlock
-            defaultOpen={expandProviderPayload}
-            title="Input"
-            value={span.input}
-          />
-          <JsonBlock
-            defaultOpen={expandProviderPayload}
-            title="Output"
-            value={span.output}
-          />
+          <JsonBlock defaultOpen={expandProviderPayload} title="Input" value={span.input} />
+          <JsonBlock defaultOpen={expandProviderPayload} title="Output" value={span.output} />
           <JsonBlock title="Error" value={span.error} />
         </div>
       </CardContent>
@@ -1189,9 +776,7 @@ function SpanCard({ span }: { span: RuntimeSpan }) {
 }
 
 function RuntimeTimelinePage({ conversationId, initialTurnId = null }: Props) {
-  const [selectedTurnIdState, setSelectedTurnId] = useState<string | null>(
-    null
-  );
+  const [selectedTurnIdState, setSelectedTurnId] = useState<string | null>(null);
 
   const turnsQuery = useQuery({
     queryKey: ["runtime-turns", conversationId],
@@ -1214,22 +799,14 @@ function RuntimeTimelinePage({ conversationId, initialTurnId = null }: Props) {
   const turnDetailQuery = useQuery({
     enabled: selectedTurnId !== null,
     queryKey: ["runtime-turn", selectedTurnId],
-    queryFn: async () =>
-      selectedTurnId === null
-        ? null
-        : await api.runtime.getTurn({ turnId: selectedTurnId }),
+    queryFn: async () => (selectedTurnId === null ? null : await api.runtime.getTurn({ turnId: selectedTurnId })),
     refetchInterval: selectedTurn?.status === "running" ? 1000 : false,
   });
 
   const spansQuery = useQuery({
     enabled: selectedTurnId !== null,
     queryKey: ["runtime-spans", selectedTurnId],
-    queryFn: async () =>
-      selectedTurnId === null
-        ? []
-        : runtimeSpanSchema
-            .array()
-            .parse(await api.runtime.listTurnSpans({ turnId: selectedTurnId })),
+    queryFn: async () => (selectedTurnId === null ? [] : parseArray(runtimeSpanSchema, await api.runtime.listTurnSpans({ turnId: selectedTurnId }))),
     refetchInterval: selectedTurn?.status === "running" ? 1000 : false,
   });
 
@@ -1240,12 +817,8 @@ function RuntimeTimelinePage({ conversationId, initialTurnId = null }: Props) {
       <ScrollArea className="border-border/60 border-b lg:border-r lg:border-b-0">
         <div className="space-y-3 p-4">
           <div className="flex items-center justify-between">
-            <p className="font-medium text-muted-foreground text-xs uppercase tracking-[0.12em]">
-              Turns
-            </p>
-            {turnsQuery.isFetching ? (
-              <Spinner className="size-4 text-muted-foreground" />
-            ) : null}
+            <p className="font-medium text-muted-foreground text-xs uppercase tracking-[0.12em]">Turns</p>
+            {turnsQuery.isFetching ? <Spinner className="size-4 text-muted-foreground" /> : null}
           </div>
 
           {turnsQuery.isLoading ? (
@@ -1256,19 +829,12 @@ function RuntimeTimelinePage({ conversationId, initialTurnId = null }: Props) {
 
           {turnsQuery.data?.length === 0 ? (
             <Card>
-              <CardContent className="py-6 text-muted-foreground text-sm">
-                这个对话还没有 runtime turn。
-              </CardContent>
+              <CardContent className="py-6 text-muted-foreground text-sm">这个对话还没有 runtime turn。</CardContent>
             </Card>
           ) : null}
 
           {turnsQuery.data?.map((turn) => (
-            <TurnCard
-              key={turn.id}
-              onSelect={() => setSelectedTurnId(turn.id)}
-              selected={turn.id === selectedTurnId}
-              turn={turn}
-            />
+            <TurnCard key={turn.id} onSelect={() => setSelectedTurnId(turn.id)} selected={turn.id === selectedTurnId} turn={turn} />
           ))}
         </div>
       </ScrollArea>
@@ -1280,15 +846,10 @@ function RuntimeTimelinePage({ conversationId, initialTurnId = null }: Props) {
               <Card>
                 <CardContent className="space-y-4">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge
-                      className="capitalize"
-                      variant={getStatusBadgeVariant(activeTurn.status)}
-                    >
+                    <Badge className="capitalize" variant={getStatusBadgeVariant(activeTurn.status)}>
                       {activeTurn.status}
                     </Badge>
-                    <Badge variant="outline">
-                      provider {activeTurn.providerKey}
-                    </Badge>
+                    <Badge variant="outline">provider {activeTurn.providerKey}</Badge>
                     <Badge variant="outline">model {activeTurn.modelKey}</Badge>
                   </div>
 
@@ -1302,12 +863,8 @@ function RuntimeTimelinePage({ conversationId, initialTurnId = null }: Props) {
                     <div>recall {activeTurn.memoryRecallStrategy ?? "--"}</div>
                     <div>pre-recall {activeTurn.preRecallCount}</div>
                     <div>tool calls {activeTurn.toolCallCount}</div>
-                    <div>
-                      tool recall {activeTurn.hadToolRecall ? "yes" : "no"}
-                    </div>
-                    <div>
-                      tool failures {activeTurn.hadToolFailures ? "yes" : "no"}
-                    </div>
+                    <div>tool recall {activeTurn.hadToolRecall ? "yes" : "no"}</div>
+                    <div>tool failures {activeTurn.hadToolFailures ? "yes" : "no"}</div>
                     <div>turn {activeTurn.id.slice(0, 8)}</div>
                   </div>
 
@@ -1316,9 +873,7 @@ function RuntimeTimelinePage({ conversationId, initialTurnId = null }: Props) {
               </Card>
 
               <div className="flex items-center justify-between">
-                <p className="font-medium text-muted-foreground text-xs uppercase tracking-[0.12em]">
-                  Spans
-                </p>
+                <p className="font-medium text-muted-foreground text-xs uppercase tracking-[0.12em]">Spans</p>
                 <Button
                   onClick={() => {
                     turnsQuery.refetch();
@@ -1348,9 +903,7 @@ function RuntimeTimelinePage({ conversationId, initialTurnId = null }: Props) {
             </>
           ) : (
             <Card>
-              <CardContent className="py-8 text-muted-foreground text-sm">
-                选择一个 turn 查看详细 timeline。
-              </CardContent>
+              <CardContent className="py-8 text-muted-foreground text-sm">选择一个 turn 查看详细 timeline。</CardContent>
             </Card>
           )}
         </div>

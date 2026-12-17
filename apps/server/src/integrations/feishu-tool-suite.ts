@@ -1,76 +1,74 @@
-import type {
-  ListFeishuDeliveryLogsInput,
-  ListFeishuDeliveryLogsOutput,
-  ListFeishuTargetsOutput,
-} from "@neobuni/contracts";
-import { listEvents as listEventsFx, runRepo } from "@neobuni/db";
+import type { FeishuReceiveIdType, ListFeishuDeliveryLogsInput, ListFeishuDeliveryLogsOutput, ListFeishuTargetsOutput } from "@neobuni/contracts";
+import { Database, listEvents } from "@neobuni/db";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 
-const listEvents = (...args: Parameters<typeof listEventsFx>) =>
-  runRepo(listEventsFx(...args));
+import { FeishuService, previewReceiveId } from "./feishu";
+import { type ConfigError, decodeWith, provideDatabase, type ServiceError, unknownToTrimmedStringOrNull } from "./internal";
 
-import { listFeishuTargets, previewReceiveId } from "./feishu";
+interface FeishuToolSuiteServiceShape {
+  listDeliveryLogsFromRequest: (input: {
+    profileId: string;
+    request: ListFeishuDeliveryLogsInput;
+  }) => Effect.Effect<ListFeishuDeliveryLogsOutput, ServiceError>;
+  listTargetsFromRequest: (input: { profileId: string }) => Effect.Effect<ListFeishuTargetsOutput, ConfigError>;
+}
 
-const listFeishuDeliveryLogsFromRequest = async (input: {
-  profileId: string;
-  request: ListFeishuDeliveryLogsInput;
-}): Promise<ListFeishuDeliveryLogsOutput> => {
-  const rows = await listEvents(input.profileId);
-  const filtered = rows
-    .filter((event) => event.type === "tool.send_feishu_message")
-    .filter(
-      (event) =>
-        input.request.targetAlias === undefined ||
-        event.payload.targetAlias === input.request.targetAlias
-    )
-    .slice(0, input.request.limit ?? 20)
-    .map((event) => ({
-      sentAt: event.createdAt,
-      eventType: event.type,
-      targetAlias:
-        typeof event.payload.targetAlias === "string"
-          ? event.payload.targetAlias
-          : null,
-      receiveIdType:
-        typeof event.payload.receiveIdType === "string"
-          ? (event.payload
-              .receiveIdType as ListFeishuDeliveryLogsOutput["items"][number]["receiveIdType"])
-          : "chat_id",
-      receiveIdPreview: previewReceiveId(
-        typeof event.payload.receiveId === "string"
-          ? event.payload.receiveId
-          : "unknown"
-      ),
-      messageId:
-        typeof event.payload.messageId === "string"
-          ? event.payload.messageId
-          : null,
-      preview:
-        typeof event.payload.preview === "string"
-          ? event.payload.preview
-          : "No preview available.",
-      conversationId:
-        typeof event.payload.conversationId === "string"
-          ? event.payload.conversationId
-          : null,
-      turnId:
-        typeof event.payload.turnId === "string" ? event.payload.turnId : null,
-    }));
+const payloadSchema = Schema.Struct({
+  conversationId: unknownToTrimmedStringOrNull,
+  messageId: unknownToTrimmedStringOrNull,
+  preview: unknownToTrimmedStringOrNull,
+  receiveId: unknownToTrimmedStringOrNull,
+  receiveIdType: unknownToTrimmedStringOrNull,
+  targetAlias: unknownToTrimmedStringOrNull,
+  turnId: unknownToTrimmedStringOrNull,
+});
+const receiveIdTypeSchema = Schema.Literals(["chat_id", "open_id", "user_id", "union_id", "email"]);
 
-  return {
-    count: filtered.length,
-    items: filtered,
-  };
-};
+export class FeishuToolSuiteService extends Context.Service<FeishuToolSuiteService, FeishuToolSuiteServiceShape>()(
+  "@neobuni/server/integrations/FeishuToolSuiteService"
+) {
+  static readonly layer = Layer.effect(
+    FeishuToolSuiteService,
+    Effect.gen(function* () {
+      const database = yield* Database;
+      const feishu = yield* FeishuService;
+      const runDb = provideDatabase(database);
 
-const listFeishuTargetsFromRequest = async (input: {
-  profileId: string;
-}): Promise<ListFeishuTargetsOutput> => {
-  const items = await listFeishuTargets(input.profileId);
+      const listDeliveryLogsFromRequest = Effect.fnUntraced(function* (input: { profileId: string; request: ListFeishuDeliveryLogsInput }) {
+        const rows = yield* runDb(listEvents(input.profileId));
+        const items = rows
+          .filter((event) => event.type === "tool.send_feishu_message")
+          .filter((event) => input.request.targetAlias === undefined || event.payload.targetAlias === input.request.targetAlias)
+          .slice(0, input.request.limit ?? 20)
+          .map((event) => {
+            const payload = Option.getOrElse(decodeWith(payloadSchema, event.payload), () => null);
+            const receiveIdType: FeishuReceiveIdType =
+              payload && payload.receiveIdType !== null
+                ? Option.getOrElse(decodeWith(receiveIdTypeSchema, payload.receiveIdType), () => "chat_id" as const)
+                : "chat_id";
+            return {
+              sentAt: event.createdAt,
+              eventType: event.type,
+              targetAlias: payload?.targetAlias ?? null,
+              receiveIdType,
+              receiveIdPreview: previewReceiveId(payload?.receiveId ?? "unknown"),
+              messageId: payload?.messageId ?? null,
+              preview: payload?.preview ?? "No preview available.",
+              conversationId: payload?.conversationId ?? null,
+              turnId: payload?.turnId ?? null,
+            };
+          });
+        return { count: items.length, items };
+      });
 
-  return {
-    count: items.length,
-    items,
-  };
-};
+      const listTargetsFromRequest = Effect.fnUntraced(function* (input: { profileId: string }) {
+        const items = yield* feishu.listTargets(input.profileId);
+        return { count: items.length, items };
+      });
 
-export { listFeishuDeliveryLogsFromRequest, listFeishuTargetsFromRequest };
+      return FeishuToolSuiteService.of({ listDeliveryLogsFromRequest, listTargetsFromRequest });
+    })
+  );
+}
+
+export type { FeishuToolSuiteServiceShape };

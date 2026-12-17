@@ -15,8 +15,7 @@ const getAppUrl = () => {
   return defaultAppUrl;
 };
 
-const buildAuthCallbackUrl = (path: string) =>
-  new URL(path, getAppUrl()).toString();
+const buildAuthCallbackUrl = (path: string) => new URL(path, getAppUrl()).toString();
 
 const resolvePostSignUpRedirect = (input: { hasSession: boolean }) =>
   input.hasSession
@@ -33,12 +32,7 @@ const resolveVerifyEmailRedirect = () => ({
 });
 
 const getAuthErrorMessage = (error: unknown, fallback: string) => {
-  if (
-    error &&
-    typeof error === "object" &&
-    "message" in error &&
-    typeof error.message === "string"
-  ) {
+  if (error && typeof error === "object" && "message" in error && typeof error.message === "string") {
     return error.message;
   }
 
@@ -50,10 +44,4 @@ const resolveSignInFailureToast = (error: unknown) => ({
   message: getAuthErrorMessage(error, "登录失败，请检查邮箱和密码。"),
 });
 
-export {
-  buildAuthCallbackUrl,
-  getAuthErrorMessage,
-  resolvePostSignUpRedirect,
-  resolveSignInFailureToast,
-  resolveVerifyEmailRedirect,
-};
+export { buildAuthCallbackUrl, getAuthErrorMessage, resolvePostSignUpRedirect, resolveSignInFailureToast, resolveVerifyEmailRedirect };

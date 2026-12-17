@@ -1,59 +1,35 @@
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
-import { db, fromPromise } from "../client";
+import { runQuery, runWrite } from "../repo-helpers";
 import { digestAnchorsTable } from "../schema";
 
-const getDigestAnchor = Effect.fnUntraced(function* (
-  profileId: string,
-  conversationId: string
-) {
-  const existing = yield* fromPromise("getDigestAnchor", () =>
+const getDigestAnchor = (profileId: string, conversationId: string) =>
+  runQuery("getDigestAnchor", (db) =>
     db.query.digestAnchorsTable.findFirst({
-      where: {
-        profileId,
-        conversation: {
-          id: conversationId,
-        },
-      },
+      where: { profileId, conversation: { id: conversationId } },
     })
   );
 
-  return existing ?? null;
-});
-
-const upsertDigestAnchor = Effect.fnUntraced(function* (
-  profileId: string,
-  conversationId: string,
-  lastMessageId: string,
-  lastMessageTs: string
-) {
-  const existing = yield* getDigestAnchor(profileId, conversationId);
-  const now = new Date().toISOString();
-
-  if (existing) {
-    yield* fromPromise("upsertDigestAnchor", () =>
-      db
-        .update(digestAnchorsTable)
-        .set({ lastMessageId, lastMessageTs })
-        .where(eq(digestAnchorsTable.id, existing.id))
-    );
-    return { ...existing, lastMessageId, lastMessageTs };
-  }
-
-  const record = {
-    id: crypto.randomUUID(),
-    profileId,
-    conversationId,
-    lastMessageId,
-    lastMessageTs,
-    createdAt: now,
-  };
-
-  yield* fromPromise("upsertDigestAnchor", () =>
-    db.insert(digestAnchorsTable).values(record)
-  );
-  return record;
-});
+const upsertDigestAnchor = (profileId: string, conversationId: string, lastMessageId: string, lastMessageTs: string) =>
+  Effect.gen(function* () {
+    const existing = yield* getDigestAnchor(profileId, conversationId);
+    if (existing) {
+      yield* runWrite("upsertDigestAnchor", (db) =>
+        db.update(digestAnchorsTable).set({ lastMessageId, lastMessageTs }).where(eq(digestAnchorsTable.id, existing.id))
+      );
+      return { ...existing, lastMessageId, lastMessageTs };
+    }
+    const record = {
+      id: crypto.randomUUID(),
+      profileId,
+      conversationId,
+      lastMessageId,
+      lastMessageTs,
+      createdAt: new Date().toISOString(),
+    };
+    yield* runWrite("upsertDigestAnchor", (db) => db.insert(digestAnchorsTable).values(record));
+    return record;
+  });
 
 export { getDigestAnchor, upsertDigestAnchor };

@@ -11,13 +11,10 @@ const runtimeTurnsTable = sqliteTable("runtime_turns", {
       onDelete: "cascade",
       onUpdate: "cascade",
     }),
-  conversationId: text("conversation_id").references(
-    () => conversationsTable.id,
-    {
-      onDelete: "cascade",
-      onUpdate: "cascade",
-    }
-  ),
+  conversationId: text("conversation_id").references(() => conversationsTable.id, {
+    onDelete: "cascade",
+    onUpdate: "cascade",
+  }),
   executionSource: text("execution_source").notNull().default("chat"),
   taskRunId: text("task_run_id").references(() => taskRunsTable.id, {
     onDelete: "set null",

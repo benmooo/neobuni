@@ -1,12 +1,7 @@
 import { Alert, AlertDescription } from "@neobuni/ui/components/alert";
 import { Badge } from "@neobuni/ui/components/badge";
 import { Button } from "@neobuni/ui/components/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@neobuni/ui/components/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@neobuni/ui/components/card";
 import { Spinner } from "@neobuni/ui/components/spinner";
 import { ArrowRight, ArrowsClockwiseIcon } from "@phosphor-icons/react";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -41,11 +36,7 @@ function SchedulesPage() {
             size="icon"
             variant="ghost"
           >
-            <ArrowsClockwiseIcon
-              className={schedulesQuery.isFetching ? "animate-spin" : undefined}
-              size={20}
-              weight="regular"
-            />
+            <ArrowsClockwiseIcon className={schedulesQuery.isFetching ? "animate-spin" : undefined} size={20} weight="regular" />
           </Button>
         }
         title="日程"
@@ -61,9 +52,7 @@ function SchedulesPage() {
             <Alert variant="destructive">
               <AlertDescription>
                 schedule list 读取失败：
-                {schedulesQuery.error instanceof Error
-                  ? schedulesQuery.error.message
-                  : "请稍后重试。"}
+                {schedulesQuery.error instanceof Error ? schedulesQuery.error.message : "请稍后重试。"}
               </AlertDescription>
             </Alert>
           ) : schedulesQuery.data && schedulesQuery.data.length > 0 ? (
@@ -72,48 +61,26 @@ function SchedulesPage() {
                 <CardHeader className="gap-2">
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1">
-                      <CardTitle className="text-base">
-                        {schedule.title}
-                      </CardTitle>
-                      <p className="text-muted-foreground text-sm">
-                        {schedule.content}
-                      </p>
+                      <CardTitle className="text-base">{schedule.title}</CardTitle>
+                      <p className="text-muted-foreground text-sm">{schedule.content}</p>
                     </div>
                     <div className="flex flex-wrap justify-end gap-2">
-                      <Badge variant="secondary">
-                        {getScheduleTypeLabel(schedule.type)}
-                      </Badge>
-                      <Badge
-                        variant={getScheduleStatusVariant(schedule.status)}
-                      >
-                        {getScheduleStatusLabel(schedule.status)}
-                      </Badge>
+                      <Badge variant="secondary">{getScheduleTypeLabel(schedule.type)}</Badge>
+                      <Badge variant={getScheduleStatusVariant(schedule.status)}>{getScheduleStatusLabel(schedule.status)}</Badge>
                     </div>
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="text-muted-foreground text-sm">
-                    {formatScheduleTiming(schedule)}
-                  </div>
+                  <div className="text-muted-foreground text-sm">{formatScheduleTiming(schedule)}</div>
 
                   <Card size="sm">
                     <CardContent className="flex items-start justify-between gap-3">
                       <div className="space-y-1">
-                        <p className="text-[11px] text-muted-foreground uppercase tracking-[0.12em]">
-                          Latest Run
-                        </p>
-                        <p className="text-foreground text-sm">
-                          {getLatestTaskRunSubtitle(schedule)}
-                        </p>
+                        <p className="text-[11px] text-muted-foreground uppercase tracking-[0.12em]">Latest Run</p>
+                        <p className="text-foreground text-sm">{getLatestTaskRunSubtitle(schedule)}</p>
                       </div>
                       {schedule.latestTaskRun ? (
-                        <Badge
-                          variant={getTaskRunStatusVariant(
-                            schedule.latestTaskRun.status
-                          )}
-                        >
-                          {getTaskRunStatusLabel(schedule.latestTaskRun.status)}
-                        </Badge>
+                        <Badge variant={getTaskRunStatusVariant(schedule.latestTaskRun.status)}>{getTaskRunStatusLabel(schedule.latestTaskRun.status)}</Badge>
                       ) : null}
                     </CardContent>
                   </Card>

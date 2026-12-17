@@ -1,45 +1,28 @@
-import { toolDefinition } from "@tanstack/ai";
-import { z } from "zod";
-
-import { channelTargetSchema } from "./channel-target";
-import {
-  scheduleBlueprintSchema,
-  scheduleSchema,
-  scheduleStatusSchema,
-  scheduleTypeSchema,
-} from "./schedule";
-
-const updateScheduleInputSchema = z.object({
-  scheduleId: z.string().trim().min(1),
-  type: scheduleTypeSchema.optional(),
-  title: z.string().trim().min(1).max(120).optional(),
-  content: z.string().trim().min(1).max(4000).optional(),
-  taskPrompt: z.string().trim().min(1).max(12_000).optional(),
-  triggerAt: z.string().datetime().nullable().optional(),
-  cronExpr: z.string().trim().min(1).max(120).nullable().optional(),
-  timezone: z.string().trim().min(1).max(80).optional(),
-  status: scheduleStatusSchema.optional(),
-  toolAllowlist: z
-    .array(z.string().trim().min(1))
-    .max(128)
-    .nullable()
-    .optional(),
-  maxSteps: z.number().int().min(1).max(128).nullable().optional(),
-  timeoutMs: z.number().int().min(1).max(3_600_000).nullable().optional(),
-  channelTarget: channelTargetSchema.nullable().optional(),
-  deliverToConversation: z.boolean().optional(),
-  input: z.record(z.string(), z.unknown()).nullable().optional(),
-  blueprint: scheduleBlueprintSchema.nullable().optional(),
+import * as channel from "./channel-target";
+import * as schedule from "./schedule";
+import * as k from "./schema-kit";
+export const updateScheduleInputSchema = k.struct({
+  scheduleId: k.t(),
+  type: k.opt(schedule.scheduleTypeSchema),
+  title: k.opt(k.t(120)),
+  content: k.opt(k.t(4000)),
+  taskPrompt: k.opt(k.t(12_000)),
+  triggerAt: k.optNul(k.iso),
+  cronExpr: k.optNul(k.t(120)),
+  timezone: k.opt(k.t(80)),
+  status: k.opt(schedule.scheduleStatusSchema),
+  toolAllowlist: k.opt(k.nul(k.list(k.t(), { max: 128 }))),
+  maxSteps: k.optNul(k.int(1, 128)),
+  timeoutMs: k.optNul(k.int(1, 3_600_000)),
+  channelTarget: k.optNul(channel.channelTargetSchema),
+  deliverToConversation: k.opt(k.bool),
+  input: k.optNul(k.dict),
+  blueprint: k.optNul(schedule.scheduleBlueprintSchema),
 });
-
-const updateScheduleDef = toolDefinition({
+export const updateScheduleDef = k.tool({
   name: "update_schedule",
-  description:
-    "Update an existing scheduled agent task. Use this to change timing, task prompt, status, or tool policy.",
+  description: "Update an existing scheduled agent task. Use this to change timing, task prompt, status, or tool policy.",
   inputSchema: updateScheduleInputSchema,
-  outputSchema: scheduleSchema,
+  outputSchema: schedule.scheduleSchema,
 });
-
-export { updateScheduleDef, updateScheduleInputSchema };
-
-export type UpdateScheduleToolInput = z.infer<typeof updateScheduleInputSchema>;
+export type UpdateScheduleToolInput = k.Infer<typeof updateScheduleInputSchema>;

@@ -1,180 +1,150 @@
-import { z } from "zod";
-
 import { workingMemoryFocusSchema } from "../cognition-layer/memory-system";
 import { stanceSchema } from "../core-layer/soul";
+import { array, type Infer, literal, literals, nullable, Schema, standardSchema, trimmedString } from "../schema";
 import { responseSpecSchema, responseToolPolicySchema } from "./response";
 
-const expressionChannelSchema = z.enum(["text", "voice", "ui"]);
+const expressionChannelSchema = standardSchema(literals(["text", "voice", "ui"]));
 
-const expressionSignalStrengthBandSchema = z.enum(["weak", "medium", "strong"]);
+const expressionSignalStrengthBandSchema = standardSchema(literals(["weak", "medium", "strong"]));
 
-const expressionSignalConsumptionModeSchema = z.enum([
-  "observe",
-  "context_hint",
-  "decision_input",
-]);
+const expressionSignalConsumptionModeSchema = standardSchema(literals(["observe", "context_hint", "decision_input"]));
 
-const expressionSignalDriverSchema = z.object({
-  kind: z.string().trim().min(1),
-  score: z.number().min(0).max(1),
-  strengthBand: expressionSignalStrengthBandSchema,
-  consumptionMode: expressionSignalConsumptionModeSchema,
-});
+const expressionSignalDriverSchema = standardSchema(
+  Schema.Struct({
+    kind: trimmedString({ min: 1 }),
+    score: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+    strengthBand: expressionSignalStrengthBandSchema,
+    consumptionMode: expressionSignalConsumptionModeSchema,
+  })
+);
 
-const expressionContextSchema = z.object({
-  userIntent: z
-    .enum(["support", "reflection", "planning", "connection"])
-    .nullable(),
-  emotionalLoad: z.enum(["low", "medium", "high"]),
-  vulnerability: z.enum(["low", "medium", "high"]),
-  protectiveLevel: z.number().int().min(0).max(3),
-  primaryStance: stanceSchema,
-  workingMemoryFocus: workingMemoryFocusSchema,
-});
+const loadLevelSchema = literals(["low", "medium", "high"]);
 
-const expressionCompilerInputBaseSchema = z.object({
+const expressionContextSchema = standardSchema(
+  Schema.Struct({
+    userIntent: nullable(literals(["support", "reflection", "planning", "connection"])),
+    emotionalLoad: loadLevelSchema,
+    vulnerability: loadLevelSchema,
+    protectiveLevel: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(3)),
+    primaryStance: stanceSchema,
+    workingMemoryFocus: workingMemoryFocusSchema,
+  })
+);
+
+const expressionCompilerInputBaseFields = {
   responseSpec: responseSpecSchema,
   context: expressionContextSchema,
-  signalDrivers: z.array(expressionSignalDriverSchema).max(5),
-});
+  signalDrivers: array(expressionSignalDriverSchema, { max: 5 }),
+} satisfies Schema.Struct.Fields;
 
-const textExpressionCompilerInputSchema =
-  expressionCompilerInputBaseSchema.extend({
-    channel: z.literal("text"),
-  });
+const expressionCompilerInputBaseSchema = standardSchema(Schema.Struct(expressionCompilerInputBaseFields));
 
-const voiceExpressionCompilerInputSchema =
-  expressionCompilerInputBaseSchema.extend({
-    channel: z.literal("voice"),
-  });
+const textExpressionCompilerInputSchema = standardSchema(
+  Schema.Struct({
+    ...expressionCompilerInputBaseFields,
+    channel: literal("text"),
+  })
+);
 
-const uiExpressionCompilerInputSchema =
-  expressionCompilerInputBaseSchema.extend({
-    channel: z.literal("ui"),
-  });
+const voiceExpressionCompilerInputSchema = standardSchema(
+  Schema.Struct({
+    ...expressionCompilerInputBaseFields,
+    channel: literal("voice"),
+  })
+);
 
-const textOpeningModeSchema = z.enum([
-  "grounding_first",
-  "empathetic_first",
-  "direct_answer_first",
-  "check_in_first",
-]);
+const uiExpressionCompilerInputSchema = standardSchema(
+  Schema.Struct({
+    ...expressionCompilerInputBaseFields,
+    channel: literal("ui"),
+  })
+);
 
-const textBodyModeSchema = z.enum(["concise", "balanced", "layered"]);
+const textOpeningModeSchema = standardSchema(literals(["grounding_first", "empathetic_first", "direct_answer_first", "check_in_first"]));
 
-const textClosingModeSchema = z.enum([
-  "soft_open",
-  "explicit_followup",
-  "gentle_handoff",
-  "supportive_close",
-]);
+const textBodyModeSchema = standardSchema(literals(["concise", "balanced", "layered"]));
 
-const textFollowupModeSchema = z.enum([
-  "none",
-  "gentle_question",
-  "check_state_first",
-]);
+const textClosingModeSchema = standardSchema(literals(["soft_open", "explicit_followup", "gentle_handoff", "supportive_close"]));
 
-const textSuggestionModeSchema = z.enum(["none", "tentative", "direct"]);
+const textFollowupModeSchema = standardSchema(literals(["none", "gentle_question", "check_state_first"]));
 
-const textToolUseModeSchema = z.enum([
-  "avoid",
-  "available_if_needed",
-  "proactively_offer",
-]);
+const textSuggestionModeSchema = standardSchema(literals(["none", "tentative", "direct"]));
 
-const compiledTextExpressionSchema = z.object({
-  channel: z.literal("text"),
-  openingMode: textOpeningModeSchema,
-  bodyMode: textBodyModeSchema,
-  closingMode: textClosingModeSchema,
-  followupMode: textFollowupModeSchema,
-  suggestionMode: textSuggestionModeSchema,
-  toolUseMode: textToolUseModeSchema,
-  toolPolicy: responseToolPolicySchema,
-  toneDirectives: z.array(z.string().trim().min(1)),
-  forbiddenMoves: z.array(z.string().trim().min(1)),
-  renderHints: z.array(z.string().trim().min(1)),
-});
+const textToolUseModeSchema = standardSchema(literals(["avoid", "available_if_needed", "proactively_offer"]));
 
-const voiceCadenceModeSchema = z.enum([
-  "slow_grounded",
-  "steady_warm",
-  "clear_brisk",
-]);
+const directiveListSchema = array(trimmedString({ min: 1 }));
 
-const voiceAffectModeSchema = z.enum([
-  "soothing",
-  "warm_neutral",
-  "light_encouraging",
-]);
+const compiledTextExpressionSchema = standardSchema(
+  Schema.Struct({
+    channel: literal("text"),
+    openingMode: textOpeningModeSchema,
+    bodyMode: textBodyModeSchema,
+    closingMode: textClosingModeSchema,
+    followupMode: textFollowupModeSchema,
+    suggestionMode: textSuggestionModeSchema,
+    toolUseMode: textToolUseModeSchema,
+    toolPolicy: responseToolPolicySchema,
+    toneDirectives: directiveListSchema,
+    forbiddenMoves: directiveListSchema,
+    renderHints: directiveListSchema,
+  })
+);
 
-const voicePauseDensitySchema = z.enum(["sparse", "balanced", "supportive"]);
+const voiceCadenceModeSchema = standardSchema(literals(["slow_grounded", "steady_warm", "clear_brisk"]));
 
-const voiceEmphasisBudgetSchema = z.enum(["low", "medium"]);
+const voiceAffectModeSchema = standardSchema(literals(["soothing", "warm_neutral", "light_encouraging"]));
 
-const voiceRepairModeSchema = z.enum([
-  "none",
-  "gentle_reassurance",
-  "confirm_then_continue",
-]);
+const voicePauseDensitySchema = standardSchema(literals(["sparse", "balanced", "supportive"]));
 
-const compiledVoiceExpressionSchema = z.object({
-  channel: z.literal("voice"),
-  cadenceMode: voiceCadenceModeSchema,
-  affectMode: voiceAffectModeSchema,
-  pauseDensity: voicePauseDensitySchema,
-  emphasisBudget: voiceEmphasisBudgetSchema,
-  repairMode: voiceRepairModeSchema,
-  toneDirectives: z.array(z.string().trim().min(1)),
-  forbiddenMoves: z.array(z.string().trim().min(1)),
-  renderHints: z.array(z.string().trim().min(1)),
-});
+const voiceEmphasisBudgetSchema = standardSchema(literals(["low", "medium"]));
 
-const uiMessageFrameSchema = z.enum([
-  "plain_reply",
-  "support_panel",
-  "reflective_prompt",
-  "plan_outline",
-]);
+const voiceRepairModeSchema = standardSchema(literals(["none", "gentle_reassurance", "confirm_then_continue"]));
 
-const uiCtaModeSchema = z.enum([
-  "none",
-  "soft_actions",
-  "primary_and_secondary",
-]);
+const compiledVoiceExpressionSchema = standardSchema(
+  Schema.Struct({
+    channel: literal("voice"),
+    cadenceMode: voiceCadenceModeSchema,
+    affectMode: voiceAffectModeSchema,
+    pauseDensity: voicePauseDensitySchema,
+    emphasisBudget: voiceEmphasisBudgetSchema,
+    repairMode: voiceRepairModeSchema,
+    toneDirectives: directiveListSchema,
+    forbiddenMoves: directiveListSchema,
+    renderHints: directiveListSchema,
+  })
+);
 
-const uiCardDensitySchema = z.enum(["minimal", "balanced", "rich"]);
+const uiMessageFrameSchema = standardSchema(literals(["plain_reply", "support_panel", "reflective_prompt", "plan_outline"]));
 
-const uiAlertStyleSchema = z.enum([
-  "none",
-  "gentle_notice",
-  "protective_notice",
-]);
+const uiCtaModeSchema = standardSchema(literals(["none", "soft_actions", "primary_and_secondary"]));
 
-const uiComposerModeSchema = z.enum([
-  "default",
-  "followup_invite",
-  "guided_checkin",
-]);
+const uiCardDensitySchema = standardSchema(literals(["minimal", "balanced", "rich"]));
 
-const compiledUiExpressionSchema = z.object({
-  channel: z.literal("ui"),
-  messageFrame: uiMessageFrameSchema,
-  ctaMode: uiCtaModeSchema,
-  cardDensity: uiCardDensitySchema,
-  alertStyle: uiAlertStyleSchema,
-  composerMode: uiComposerModeSchema,
-  toneDirectives: z.array(z.string().trim().min(1)),
-  forbiddenMoves: z.array(z.string().trim().min(1)),
-  renderHints: z.array(z.string().trim().min(1)),
-});
+const uiAlertStyleSchema = standardSchema(literals(["none", "gentle_notice", "protective_notice"]));
 
-const compiledExpressionSetSchema = z.object({
-  text: compiledTextExpressionSchema,
-  voice: compiledVoiceExpressionSchema,
-  ui: compiledUiExpressionSchema,
-});
+const uiComposerModeSchema = standardSchema(literals(["default", "followup_invite", "guided_checkin"]));
+
+const compiledUiExpressionSchema = standardSchema(
+  Schema.Struct({
+    channel: literal("ui"),
+    messageFrame: uiMessageFrameSchema,
+    ctaMode: uiCtaModeSchema,
+    cardDensity: uiCardDensitySchema,
+    alertStyle: uiAlertStyleSchema,
+    composerMode: uiComposerModeSchema,
+    toneDirectives: directiveListSchema,
+    forbiddenMoves: directiveListSchema,
+    renderHints: directiveListSchema,
+  })
+);
+
+const compiledExpressionSetSchema = standardSchema(
+  Schema.Struct({
+    text: compiledTextExpressionSchema,
+    voice: compiledVoiceExpressionSchema,
+    ui: compiledUiExpressionSchema,
+  })
+);
 
 export {
   compiledExpressionSetSchema,
@@ -208,47 +178,31 @@ export {
   voiceRepairModeSchema,
 };
 
-export type CompiledExpressionSet = z.infer<typeof compiledExpressionSetSchema>;
-export type CompiledTextExpression = z.infer<
-  typeof compiledTextExpressionSchema
->;
-export type CompiledUiExpression = z.infer<typeof compiledUiExpressionSchema>;
-export type CompiledVoiceExpression = z.infer<
-  typeof compiledVoiceExpressionSchema
->;
-export type ExpressionChannel = z.infer<typeof expressionChannelSchema>;
-export type ExpressionContext = z.infer<typeof expressionContextSchema>;
-export type ExpressionSignalConsumptionMode = z.infer<
-  typeof expressionSignalConsumptionModeSchema
->;
-export type ExpressionSignalDriver = z.infer<
-  typeof expressionSignalDriverSchema
->;
-export type ExpressionSignalStrengthBand = z.infer<
-  typeof expressionSignalStrengthBandSchema
->;
-export type TextBodyMode = z.infer<typeof textBodyModeSchema>;
-export type TextClosingMode = z.infer<typeof textClosingModeSchema>;
-export type TextExpressionCompilerInput = z.infer<
-  typeof textExpressionCompilerInputSchema
->;
-export type TextFollowupMode = z.infer<typeof textFollowupModeSchema>;
-export type TextOpeningMode = z.infer<typeof textOpeningModeSchema>;
-export type TextSuggestionMode = z.infer<typeof textSuggestionModeSchema>;
-export type TextToolUseMode = z.infer<typeof textToolUseModeSchema>;
-export type UiAlertStyle = z.infer<typeof uiAlertStyleSchema>;
-export type UiCardDensity = z.infer<typeof uiCardDensitySchema>;
-export type UiComposerMode = z.infer<typeof uiComposerModeSchema>;
-export type UiCtaMode = z.infer<typeof uiCtaModeSchema>;
-export type UiExpressionCompilerInput = z.infer<
-  typeof uiExpressionCompilerInputSchema
->;
-export type UiMessageFrame = z.infer<typeof uiMessageFrameSchema>;
-export type VoiceAffectMode = z.infer<typeof voiceAffectModeSchema>;
-export type VoiceCadenceMode = z.infer<typeof voiceCadenceModeSchema>;
-export type VoiceEmphasisBudget = z.infer<typeof voiceEmphasisBudgetSchema>;
-export type VoiceExpressionCompilerInput = z.infer<
-  typeof voiceExpressionCompilerInputSchema
->;
-export type VoicePauseDensity = z.infer<typeof voicePauseDensitySchema>;
-export type VoiceRepairMode = z.infer<typeof voiceRepairModeSchema>;
+export type CompiledExpressionSet = Infer<typeof compiledExpressionSetSchema>;
+export type CompiledTextExpression = Infer<typeof compiledTextExpressionSchema>;
+export type CompiledUiExpression = Infer<typeof compiledUiExpressionSchema>;
+export type CompiledVoiceExpression = Infer<typeof compiledVoiceExpressionSchema>;
+export type ExpressionChannel = Infer<typeof expressionChannelSchema>;
+export type ExpressionContext = Infer<typeof expressionContextSchema>;
+export type ExpressionSignalConsumptionMode = Infer<typeof expressionSignalConsumptionModeSchema>;
+export type ExpressionSignalDriver = Infer<typeof expressionSignalDriverSchema>;
+export type ExpressionSignalStrengthBand = Infer<typeof expressionSignalStrengthBandSchema>;
+export type TextBodyMode = Infer<typeof textBodyModeSchema>;
+export type TextClosingMode = Infer<typeof textClosingModeSchema>;
+export type TextExpressionCompilerInput = Infer<typeof textExpressionCompilerInputSchema>;
+export type TextFollowupMode = Infer<typeof textFollowupModeSchema>;
+export type TextOpeningMode = Infer<typeof textOpeningModeSchema>;
+export type TextSuggestionMode = Infer<typeof textSuggestionModeSchema>;
+export type TextToolUseMode = Infer<typeof textToolUseModeSchema>;
+export type UiAlertStyle = Infer<typeof uiAlertStyleSchema>;
+export type UiCardDensity = Infer<typeof uiCardDensitySchema>;
+export type UiComposerMode = Infer<typeof uiComposerModeSchema>;
+export type UiCtaMode = Infer<typeof uiCtaModeSchema>;
+export type UiExpressionCompilerInput = Infer<typeof uiExpressionCompilerInputSchema>;
+export type UiMessageFrame = Infer<typeof uiMessageFrameSchema>;
+export type VoiceAffectMode = Infer<typeof voiceAffectModeSchema>;
+export type VoiceCadenceMode = Infer<typeof voiceCadenceModeSchema>;
+export type VoiceEmphasisBudget = Infer<typeof voiceEmphasisBudgetSchema>;
+export type VoiceExpressionCompilerInput = Infer<typeof voiceExpressionCompilerInputSchema>;
+export type VoicePauseDensity = Infer<typeof voicePauseDensitySchema>;
+export type VoiceRepairMode = Infer<typeof voiceRepairModeSchema>;

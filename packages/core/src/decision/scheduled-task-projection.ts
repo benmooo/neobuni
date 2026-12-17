@@ -1,38 +1,20 @@
-import type {
-  ScheduledTaskActionProjection,
-  TaskRunToolPolicy,
-} from "@neobuni/contracts";
+import type { ScheduledTaskActionProjection, TaskRunToolPolicy } from "@neobuni/contracts";
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
-const hasExternalDeliveryTarget = (
-  inputSnapshot: Record<string, unknown> | null
-) =>
-  isRecord(inputSnapshot?.deliveryIntent) &&
-  isRecord(inputSnapshot.deliveryIntent.channelTarget);
+const hasExternalDeliveryTarget = (inputSnapshot: Record<string, unknown> | null) =>
+  isRecord(inputSnapshot?.deliveryIntent) && isRecord(inputSnapshot.deliveryIntent.channelTarget);
 
-const toToolPolicySnapshot = (
-  value: Record<string, unknown> | TaskRunToolPolicy | null
-): TaskRunToolPolicy | null => {
+const toToolPolicySnapshot = (value: Record<string, unknown> | TaskRunToolPolicy | null): TaskRunToolPolicy | null => {
   if (!isRecord(value)) {
     return null;
   }
   return {
     toolAllowlist: Array.isArray(value.toolAllowlist)
-      ? value.toolAllowlist.filter(
-          (tool): tool is string =>
-            typeof tool === "string" && tool.trim().length > 0
-        )
+      ? value.toolAllowlist.filter((tool): tool is string => typeof tool === "string" && tool.trim().length > 0)
       : null,
-    timeoutMs:
-      typeof value.timeoutMs === "number" && Number.isInteger(value.timeoutMs)
-        ? value.timeoutMs
-        : null,
-    maxSteps:
-      typeof value.maxSteps === "number" && Number.isInteger(value.maxSteps)
-        ? value.maxSteps
-        : null,
+    timeoutMs: typeof value.timeoutMs === "number" && Number.isInteger(value.timeoutMs) ? value.timeoutMs : null,
+    maxSteps: typeof value.maxSteps === "number" && Number.isInteger(value.maxSteps) ? value.maxSteps : null,
   };
 };
 
@@ -50,9 +32,7 @@ const projectLegacyTaskRunAsAction = (taskRun: {
   promptSnapshot: taskRun.promptSnapshot,
   toolPolicySnapshot: toToolPolicySnapshot(taskRun.toolPolicySnapshot),
   inputSnapshot: taskRun.inputSnapshot,
-  requiresExternalReconciliation: hasExternalDeliveryTarget(
-    taskRun.inputSnapshot
-  ),
+  requiresExternalReconciliation: hasExternalDeliveryTarget(taskRun.inputSnapshot),
 });
 
 export { projectLegacyTaskRunAsAction };

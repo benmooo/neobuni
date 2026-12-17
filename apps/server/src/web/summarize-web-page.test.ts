@@ -1,112 +1,71 @@
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import { upsertProviderConfig } from "@neobuni/db";
+import { Effect } from "effect";
 
-const createProviderConfig = (slot: "chat" | "memory_reasoning") => ({
-  id: `provider-config-${slot}`,
-  profileId: "profile-1",
-  slot,
-  provider: "openai" as const,
-  protocol: "openai" as const,
-  model: "gpt-4o-mini",
-  apiKey: "sk-test",
-  baseUrl: "https://api.openai.com/v1",
-  enabled: true,
-  metadata: {},
-  createdAt: "2026-06-13T00:00:00.000Z",
-  updatedAt: "2026-06-13T00:00:00.000Z",
-});
+import { makeProviderServiceLayer, withDatabaseRuntime } from "../tools/test-support";
+import { summarizeWebPage } from "./summarize-web-page";
 
-const createDocument = (
-  overrides: Partial<{
-    markdown: string;
-    plainText: string;
-  }> = {}
-) => ({
-  url: "https://example.com/post",
-  finalUrl: "https://example.com/post",
-  title: "Example Post",
-  siteName: "Example",
+const document = {
   byline: "Aka",
-  publishedAt: "2026-06-13T00:00:00.000Z",
-  language: "en",
   excerpt: "Example excerpt",
+  extractionMethod: "provider" as const,
+  fetchedAt: "2026-06-13T00:00:00.000Z",
+  finalUrl: "https://example.com/post",
+  language: "en",
   markdown: "# Example Post\n\nBuni adds web tools.",
   plainText: "Example Post. Buni adds web tools.",
+  publishedAt: "2026-06-13T00:00:00.000Z",
+  siteName: "Example",
   statusCode: 200,
-  extractionMethod: "provider" as const,
+  title: "Example Post",
+  url: "https://example.com/post",
   warnings: [],
-  fetchedAt: "2026-06-13T00:00:00.000Z",
-  ...overrides,
-});
+};
+
+const seedProvider = (slot: "chat" | "memory_reasoning", model: string) =>
+  upsertProviderConfig("profile-1", slot, { provider: "openai", model, apiKey: "sk-test", baseUrl: "https://api.openai.com/v1", enabled: true });
 
 describe("summarizeWebPage", () => {
-  test("uses memory reasoning config first and records deterministic notes", async () => {
-    const mod = await import("./summarize-web-page");
-
-    if (!("summarizeWebPage" in mod)) {
-      throw new Error("Expected summarizeWebPage export.");
-    }
-
-    const getMemoryReasoningProviderConfig = vi.fn(async () =>
-      createProviderConfig("memory_reasoning")
-    );
-    const getProviderConfig = vi.fn(async () => createProviderConfig("chat"));
-    const createChatCompletion = vi.fn(
-      async () => "Buni now supports normalized web-page summaries."
-    );
-
-    const result = await mod.summarizeWebPage({
-      profileId: "profile-1",
-      document: createDocument(),
-      goal: "Focus on the new web tools",
-      length: "short",
-      deps: {
-        getMemoryReasoningProviderConfig,
-        getProviderConfig,
-        createChatCompletion,
-      },
+  it.effect("uses memory reasoning config first and records deterministic notes", () => {
+    const calls: Array<{ config: { model: string }; messages: ReadonlyArray<{ content: string }> }> = [];
+    const layer = makeProviderServiceLayer({
+      createChatCompletion: (config, messages) =>
+        Effect.sync(() => {
+          calls.push({ config, messages });
+          return "Buni now supports normalized web-page summaries.";
+        }),
     });
-
-    expect(result.summary).toBe(
-      "Buni now supports normalized web-page summaries."
-    );
-    expect(result.notes).toEqual(["goal_applied"]);
-    expect(getMemoryReasoningProviderConfig.mock.calls).toHaveLength(1);
-    expect(getProviderConfig.mock.calls).toHaveLength(0);
-    expect(createChatCompletion.mock.calls).toHaveLength(1);
-    const completionCall = createChatCompletion.mock.calls[0] as unknown as
-      | [unknown, Array<{ role: string; content: string }>, unknown?]
-      | undefined;
-    expect(String(completionCall?.[1]?.[1]?.content)).toContain(
-      "Focus on the new web tools"
+    return withDatabaseRuntime(layer, (harness) =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() => harness.run(seedProvider("memory_reasoning", "reasoning-model")));
+        yield* Effect.promise(() => harness.run(seedProvider("chat", "chat-model")));
+        const result = yield* Effect.promise(() =>
+          harness.run(summarizeWebPage({ profileId: "profile-1", document, goal: "Focus on the new web tools", length: "short" }))
+        );
+        expect(result).toEqual({ summary: "Buni now supports normalized web-page summaries.", notes: ["goal_applied"] });
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.config.model).toBe("reasoning-model");
+        expect(calls[0]?.messages[1]?.content).toContain("Focus on the new web tools");
+      })
     );
   });
 
-  test("falls back to the chat provider when memory reasoning is unavailable", async () => {
-    const mod = await import("./summarize-web-page");
-
-    if (!("summarizeWebPage" in mod)) {
-      throw new Error("Expected summarizeWebPage export.");
-    }
-
-    const getMemoryReasoningProviderConfig = vi.fn(async () => null);
-    const getProviderConfig = vi.fn(async () => createProviderConfig("chat"));
-    const createChatCompletion = vi.fn(async () => "Fallback summary.");
-
-    const result = await mod.summarizeWebPage({
-      profileId: "profile-1",
-      document: createDocument(),
-      length: "medium",
-      deps: {
-        getMemoryReasoningProviderConfig,
-        getProviderConfig,
-        createChatCompletion,
-      },
+  it.effect("falls back to the chat provider when memory reasoning is unavailable", () => {
+    const calls: Array<{ config: { model: string } }> = [];
+    const layer = makeProviderServiceLayer({
+      createChatCompletion: (config) =>
+        Effect.sync(() => {
+          calls.push({ config });
+          return "Fallback summary.";
+        }),
     });
-
-    expect(result.summary).toBe("Fallback summary.");
-    expect(result.notes).toEqual([]);
-    expect(getMemoryReasoningProviderConfig.mock.calls).toHaveLength(1);
-    expect(getProviderConfig.mock.calls).toHaveLength(1);
-    expect(createChatCompletion.mock.calls).toHaveLength(1);
+    return withDatabaseRuntime(layer, (harness) =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() => harness.run(seedProvider("chat", "chat-model")));
+        const result = yield* Effect.promise(() => harness.run(summarizeWebPage({ profileId: "profile-1", document, length: "medium" })));
+        expect(result).toEqual({ summary: "Fallback summary.", notes: [] });
+        expect(calls[0]?.config.model).toBe("chat-model");
+      })
+    );
   });
 });

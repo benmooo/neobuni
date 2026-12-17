@@ -19,8 +19,7 @@ import { api } from "@/lib/api";
 
 const STUDY_QUERY_KEY = ["study"] as const;
 
-const invalidateStudy = (queryClient: ReturnType<typeof useQueryClient>) =>
-  queryClient.invalidateQueries({ queryKey: STUDY_QUERY_KEY });
+const invalidateStudy = (queryClient: ReturnType<typeof useQueryClient>) => queryClient.invalidateQueries({ queryKey: STUDY_QUERY_KEY });
 
 const useStudyGoals = () =>
   useQuery({
@@ -80,8 +79,7 @@ const useStartStudyGoal = () => {
 const useUpdateStudyConfig = (goalId: string) => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (config: StudyGoalConfig) =>
-      api.study.goals.updateConfig({ config, goalId }),
+    mutationFn: (config: StudyGoalConfig) => api.study.goals.updateConfig({ config, goalId }),
     onSuccess: () => invalidateStudy(queryClient),
   });
 };
@@ -121,8 +119,7 @@ const useGenerateStudyPlan = (goalId: string) => {
 const useActivateStudyPlan = (goalId: string) => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (planId: string) =>
-      api.study.plans.activate({ goalId, planId }),
+    mutationFn: (planId: string) => api.study.plans.activate({ goalId, planId }),
     onSuccess: () => invalidateStudy(queryClient),
   });
 };
@@ -130,8 +127,7 @@ const useActivateStudyPlan = (goalId: string) => {
 const useCompleteStudySession = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: StudySessionComplete) =>
-      api.study.sessions.complete(input),
+    mutationFn: (input: StudySessionComplete) => api.study.sessions.complete(input),
     onSuccess: () => invalidateStudy(queryClient),
   });
 };
@@ -147,8 +143,7 @@ const useSkipStudySession = () => {
 const useRescheduleStudySession = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: StudySessionReschedule) =>
-      api.study.sessions.reschedule(input),
+    mutationFn: (input: StudySessionReschedule) => api.study.sessions.reschedule(input),
     onSuccess: () => invalidateStudy(queryClient),
   });
 };
@@ -168,12 +163,8 @@ const useEnrichStudyLesson = () => {
     onSuccess: (result) => {
       invalidateStudy(queryClient);
 
-      // The summary and checks can succeed while the textbook pass returns
-      // nothing; without this the material tab looks like a dead button.
       if (result.materialStatus === "no_sources") {
-        toast.error(
-          "没找到可用的教材原文，教材内容没有生成。请先导入教材再试。"
-        );
+        toast.error("没找到可用的教材原文，教材内容没有生成。请先导入教材再试。");
       } else if (result.materialStatus === "failed") {
         toast.error("教材内容生成失败，可以再点一次重试。");
       }
@@ -184,10 +175,8 @@ const useEnrichStudyLesson = () => {
 const useSubmitStudyChecks = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: {
-      answers: Array<{ answer: string; promptId: string }>;
-      sessionId: string;
-    }): Promise<StudyCheckResult> => api.study.checks.submit(input),
+    mutationFn: (input: { answers: Array<{ answer: string; promptId: string }>; sessionId: string }): Promise<StudyCheckResult> =>
+      api.study.checks.submit(input),
     onSuccess: () => invalidateStudy(queryClient),
   });
 };

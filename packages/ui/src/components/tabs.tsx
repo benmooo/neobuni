@@ -4,17 +4,10 @@ import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { cn } from "@neobuni/ui/lib/utils";
 import { cva, type VariantProps } from "class-variance-authority";
 
-function Tabs({
-  className,
-  orientation = "horizontal",
-  ...props
-}: TabsPrimitive.Root.Props) {
+function Tabs({ className, orientation = "horizontal", ...props }: TabsPrimitive.Root.Props) {
   return (
     <TabsPrimitive.Root
-      className={cn(
-        "group/tabs flex gap-2 data-horizontal:flex-col",
-        className
-      )}
+      className={cn("group/tabs flex gap-2 data-horizontal:flex-col", className)}
       data-orientation={orientation}
       data-slot="tabs"
       {...props}
@@ -37,19 +30,8 @@ const tabsListVariants = cva(
   }
 );
 
-function TabsList({
-  className,
-  variant = "default",
-  ...props
-}: TabsPrimitive.List.Props & VariantProps<typeof tabsListVariants>) {
-  return (
-    <TabsPrimitive.List
-      className={cn(tabsListVariants({ variant }), className)}
-      data-slot="tabs-list"
-      data-variant={variant}
-      {...props}
-    />
-  );
+function TabsList({ className, variant = "default", ...props }: TabsPrimitive.List.Props & VariantProps<typeof tabsListVariants>) {
+  return <TabsPrimitive.List className={cn(tabsListVariants({ variant }), className)} data-slot="tabs-list" data-variant={variant} {...props} />;
 }
 
 function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
@@ -69,13 +51,7 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
 }
 
 function TabsContent({ className, ...props }: TabsPrimitive.Panel.Props) {
-  return (
-    <TabsPrimitive.Panel
-      className={cn("flex-1 text-xs/relaxed outline-none", className)}
-      data-slot="tabs-content"
-      {...props}
-    />
-  );
+  return <TabsPrimitive.Panel className={cn("flex-1 text-xs/relaxed outline-none", className)} data-slot="tabs-content" {...props} />;
 }
 
 export { Tabs, TabsContent, TabsList, TabsTrigger, tabsListVariants };

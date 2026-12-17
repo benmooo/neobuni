@@ -1,74 +1,44 @@
-import { z } from "zod";
-
-import { isoDateTimeSchema } from "../platform/common/base";
-
-const taskRunStatusSchema = z.enum([
-  "queued",
-  "claimed",
-  "running",
-  "succeeded",
-  "failed",
-  "retry_scheduled",
-  "cancelled",
-]);
-
-const taskRunToolPolicySchema = z.object({
-  toolAllowlist: z
-    .array(z.string().trim().min(1))
-    .max(128)
-    .nullable()
-    .default(null),
-  timeoutMs: z.number().int().min(1).max(3_600_000).nullable().default(null),
-  maxSteps: z.number().int().min(1).max(128).nullable().default(null),
+import * as k from "./schema-kit";
+export const taskRunStatusSchema = k.csv("queued,claimed,running,succeeded,failed,retry_scheduled,cancelled");
+export const taskRunToolPolicySchema = k.struct({
+  toolAllowlist: k.dflt(k.nul(k.list(k.t(), { max: 128 })), null),
+  timeoutMs: k.dflt(k.nul(k.int(1, 3_600_000)), null),
+  maxSteps: k.dflt(k.nul(k.int(1, 128)), null),
 });
-
-// This is a compatibility projection, not an execution authorization. It gives
-// legacy scheduler work the same stable identity an action run will eventually use.
-const scheduledTaskActionProjectionSchema = z.object({
-  operation: z.literal("scheduled_task_execution"),
-  idempotencyKey: z.string().trim().min(1).max(256),
-  scheduleId: z.string().trim().min(1),
-  scheduledFor: isoDateTimeSchema,
-  promptSnapshot: z.string().trim().min(1),
-  toolPolicySnapshot: taskRunToolPolicySchema.nullable(),
-  inputSnapshot: z.record(z.string(), z.unknown()).nullable(),
-  requiresExternalReconciliation: z.boolean(),
+export const scheduledTaskActionProjectionSchema = k.struct({
+  operation: k.literal("scheduled_task_execution"),
+  idempotencyKey: k.t(256),
+  scheduleId: k.t(),
+  scheduledFor: k.iso,
+  promptSnapshot: k.t(),
+  toolPolicySnapshot: k.nul(taskRunToolPolicySchema),
+  inputSnapshot: k.nul(k.dict),
+  requiresExternalReconciliation: k.bool,
 });
-
-const taskRunSchema = z.object({
-  id: z.string().trim().min(1),
-  profileId: z.string().trim().min(1),
-  scheduleId: z.string().trim().min(1),
+export const taskRunSchema = k.struct({
+  id: k.t(),
+  profileId: k.t(),
+  scheduleId: k.t(),
   status: taskRunStatusSchema,
-  scheduledFor: isoDateTimeSchema,
-  promptSnapshot: z.string().trim().min(1),
-  toolPolicySnapshot: taskRunToolPolicySchema.nullable(),
-  inputSnapshot: z.record(z.string(), z.unknown()).nullable(),
-  attempt: z.number().int().nonnegative(),
-  maxAttempts: z.number().int().positive(),
-  leaseOwner: z.string().trim().min(1).nullable(),
-  leaseExpiresAt: isoDateTimeSchema.nullable(),
-  heartbeatAt: isoDateTimeSchema.nullable(),
-  nextRetryAt: isoDateTimeSchema.nullable(),
-  runtimeTurnId: z.string().trim().min(1).nullable(),
-  result: z.record(z.string(), z.unknown()).nullable(),
-  error: z.record(z.string(), z.unknown()).nullable(),
-  createdAt: isoDateTimeSchema,
-  startedAt: isoDateTimeSchema.nullable(),
-  finishedAt: isoDateTimeSchema.nullable(),
-  updatedAt: isoDateTimeSchema,
+  scheduledFor: k.iso,
+  promptSnapshot: k.t(),
+  toolPolicySnapshot: k.nul(taskRunToolPolicySchema),
+  inputSnapshot: k.nul(k.dict),
+  attempt: k.int(0),
+  maxAttempts: k.posInt,
+  leaseOwner: k.nul(k.t()),
+  leaseExpiresAt: k.nul(k.iso),
+  heartbeatAt: k.nul(k.iso),
+  nextRetryAt: k.nul(k.iso),
+  runtimeTurnId: k.nul(k.t()),
+  result: k.nul(k.dict),
+  error: k.nul(k.dict),
+  createdAt: k.iso,
+  startedAt: k.nul(k.iso),
+  finishedAt: k.nul(k.iso),
+  updatedAt: k.iso,
 });
-
-export {
-  scheduledTaskActionProjectionSchema,
-  taskRunSchema,
-  taskRunStatusSchema,
-  taskRunToolPolicySchema,
-};
-
-export type TaskRun = z.infer<typeof taskRunSchema>;
-export type TaskRunStatus = z.infer<typeof taskRunStatusSchema>;
-export type TaskRunToolPolicy = z.infer<typeof taskRunToolPolicySchema>;
-export type ScheduledTaskActionProjection = z.infer<
-  typeof scheduledTaskActionProjectionSchema
->;
+export type TaskRun = k.Infer<typeof taskRunSchema>;
+export type TaskRunStatus = k.Infer<typeof taskRunStatusSchema>;
+export type TaskRunToolPolicy = k.Infer<typeof taskRunToolPolicySchema>;
+export type ScheduledTaskActionProjection = k.Infer<typeof scheduledTaskActionProjectionSchema>;

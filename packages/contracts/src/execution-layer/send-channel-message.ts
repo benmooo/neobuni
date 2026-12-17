@@ -1,48 +1,27 @@
-import { toolDefinition } from "@tanstack/ai";
-import { z } from "zod";
-
-import { channelPlatformSchema, channelTargetSchema } from "./channel-target";
-
-const channelMessagePayloadSchema = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("text"),
-    text: z.string().trim().min(1).max(20_000),
-  }),
-]);
-
-const sendChannelMessageInputSchema = z.object({
-  platform: channelPlatformSchema.optional(),
-  targetAlias: z.string().trim().min(1).max(120).optional(),
-  targetId: z.string().trim().min(1).max(300).optional(),
+import * as channel from "./channel-target";
+import * as k from "./schema-kit";
+export const channelMessagePayloadSchema = k.struct({
+  type: k.literal("text"),
+  text: k.t(20_000),
+});
+export const sendChannelMessageInputSchema = k.struct({
+  platform: k.opt(channel.channelPlatformSchema),
+  targetAlias: k.opt(k.t(120)),
+  targetId: k.opt(k.t(300)),
   message: channelMessagePayloadSchema,
 });
-
-const sendChannelMessageOutputSchema = z.object({
-  delivered: z.boolean(),
-  target: channelTargetSchema,
-  messageId: z.string().trim().min(1).nullable(),
-  preview: z.string().trim().min(1),
+export const sendChannelMessageOutputSchema = k.struct({
+  delivered: k.bool,
+  target: channel.channelTargetSchema,
+  messageId: k.nul(k.t()),
+  preview: k.t(),
 });
-
-const sendChannelMessageDef = toolDefinition({
+export const sendChannelMessageDef = k.tool({
   name: "send_channel_message",
-  description:
-    "Send a text message to a configured Discord, Telegram, Feishu, or QQ target through the generic channel delivery layer.",
+  description: "Send a text message to a configured Discord, Telegram, Feishu, or QQ target through the generic channel delivery layer.",
   inputSchema: sendChannelMessageInputSchema,
   outputSchema: sendChannelMessageOutputSchema,
 });
-
-export {
-  channelMessagePayloadSchema,
-  sendChannelMessageDef,
-  sendChannelMessageInputSchema,
-  sendChannelMessageOutputSchema,
-};
-
-export type ChannelMessagePayload = z.infer<typeof channelMessagePayloadSchema>;
-export type SendChannelMessageInput = z.infer<
-  typeof sendChannelMessageInputSchema
->;
-export type SendChannelMessageOutput = z.infer<
-  typeof sendChannelMessageOutputSchema
->;
+export type ChannelMessagePayload = k.Infer<typeof channelMessagePayloadSchema>;
+export type SendChannelMessageInput = k.Infer<typeof sendChannelMessageInputSchema>;
+export type SendChannelMessageOutput = k.Infer<typeof sendChannelMessageOutputSchema>;

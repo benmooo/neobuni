@@ -1,12 +1,8 @@
-import {
-  scheduleListItemSchema,
-  scheduleSchema,
-  taskRunSchema,
-  taskRunTraceSchema,
-} from "@neobuni/contracts";
+import { scheduleListItemSchema, scheduleSchema, taskRunSchema, taskRunTraceSchema } from "@neobuni/contracts";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../lib/api";
+import { parse, parseArray } from "../lib/schema";
 
 const SCHEDULES_QUERY_KEY = ["schedules"] as const;
 const TASK_RUNS_QUERY_KEY = ["task-runs"] as const;
@@ -14,8 +10,7 @@ const TASK_RUNS_QUERY_KEY = ["task-runs"] as const;
 function useSchedules() {
   return useQuery({
     queryKey: SCHEDULES_QUERY_KEY,
-    queryFn: async () =>
-      scheduleListItemSchema.array().parse(await api.schedules.list()),
+    queryFn: async () => parseArray(scheduleListItemSchema, await api.schedules.list()),
     staleTime: 15_000,
   });
 }
@@ -29,7 +24,7 @@ function useScheduleDetail(scheduleId: string | null) {
         throw new Error("Missing schedule id");
       }
 
-      return scheduleSchema.parse(await api.schedules.get({ scheduleId }));
+      return parse(scheduleSchema, await api.schedules.get({ scheduleId }));
     },
     staleTime: 15_000,
   });
@@ -44,9 +39,7 @@ function useScheduleTaskRuns(scheduleId: string | null, limit = 20) {
         throw new Error("Missing schedule id");
       }
 
-      return taskRunSchema
-        .array()
-        .parse(await api.schedules.listTaskRuns({ scheduleId, limit }));
+      return parseArray(taskRunSchema, await api.schedules.listTaskRuns({ scheduleId, limit }));
     },
     staleTime: 10_000,
   });
@@ -61,17 +54,10 @@ function useTaskRunTrace(taskRunId: string | null) {
         throw new Error("Missing task run id");
       }
 
-      return taskRunTraceSchema.parse(await api.taskRuns.trace({ taskRunId }));
+      return parse(taskRunTraceSchema, await api.taskRuns.trace({ taskRunId }));
     },
     staleTime: 5000,
   });
 }
 
-export {
-  SCHEDULES_QUERY_KEY,
-  TASK_RUNS_QUERY_KEY,
-  useScheduleDetail,
-  useSchedules,
-  useScheduleTaskRuns,
-  useTaskRunTrace,
-};
+export { SCHEDULES_QUERY_KEY, TASK_RUNS_QUERY_KEY, useScheduleDetail, useSchedules, useScheduleTaskRuns, useTaskRunTrace };

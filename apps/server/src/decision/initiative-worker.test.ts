@@ -1,86 +1,100 @@
-import { Effect } from "effect";
-import { describe, expect, test } from "vitest";
-import {
-  readInitiativeWorkerConfig,
-  runInitiativeWorkerSweep,
-} from "./initiative-worker";
+import { describe, expect, it } from "@effect/vitest";
+import { createCommitment, createGoal, listEvents, recordDecisionTrace } from "@neobuni/db";
+import { seedTestProfile, testDatabaseLayer } from "@neobuni/db/testing/test-database";
+import { Effect, Layer } from "effect";
+import { AppConfig, buildAppConfig } from "../config";
+import { ENV } from "../env.server";
+import { InitiativeWorker } from "./initiative-worker";
 
 const nowIso = "2026-10-21T00:00:00.000Z";
-const goal = {
-  id: "goal-1",
-  profileId: "profile-1",
-  title: "Ship",
-  desiredOutcome: "Done",
-  status: "active" as const,
-  horizon: "project" as const,
-  successCriteria: [],
-  constraints: [],
-  autonomyMode: "collaborate" as const,
-  planVersion: 0,
-  nextReviewAt: null,
-  createdAt: nowIso,
-  updatedAt: nowIso,
-};
+const baseWorkers = buildAppConfig(ENV, {}).workers;
+const makeLayer = (minReviewIntervalMs = 60_000) =>
+  InitiativeWorker.layer.pipe(
+    Layer.provide(
+      AppConfig.layerTest({
+        workers: {
+          ...baseWorkers,
+          initiative: { enabled: true, tickMs: 10_000, minReviewIntervalMs },
+        },
+      })
+    ),
+    Layer.provideMerge(testDatabaseLayer("initiative-worker"))
+  );
+const seedGoal = () =>
+  Effect.gen(function* () {
+    yield* seedTestProfile({ email: "initiative@example.com" });
+    return yield* createGoal({
+      id: "goal-1",
+      profileId: "profile-1",
+      title: "Ship",
+      desiredOutcome: "Done",
+      status: "active",
+      horizon: "project",
+      successCriteria: [],
+      constraints: [],
+      autonomyMode: "collaborate",
+      planVersion: 0,
+      nextReviewAt: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+  });
 
-describe("runInitiativeWorkerSweep", () => {
-  test("enables advisory reviews by default", () => {
-    const previous = process.env.NEOBUNI_GOAL_INITIATIVE_ENABLED;
-    delete process.env.NEOBUNI_GOAL_INITIATIVE_ENABLED;
-    expect(readInitiativeWorkerConfig().enabled).toBe(true);
-    if (previous === undefined) {
-      delete process.env.NEOBUNI_GOAL_INITIATIVE_ENABLED;
-    } else {
-      process.env.NEOBUNI_GOAL_INITIATIVE_ENABLED = previous;
-    }
-  });
-  test("records an advisory decision for an unreviewed active goal", async () => {
-    const events: string[] = [];
-    const result = await Effect.runPromise(
-      runInitiativeWorkerSweep({
-        nowIso,
-        config: { enabled: true, tickMs: 10_000, minReviewIntervalMs: 60_000 },
-        deps: {
-          listActiveProfiles: () =>
-            Effect.succeed([{ id: "profile-1" }] as never),
-          listGoals: () => Effect.succeed([goal]),
-          listCommitments: () => Effect.succeed([]),
-          listDecisionTracesByGoal: () => Effect.succeed([]),
-          recordNextActionEvaluation: () =>
-            Effect.succeed({
-              decision: { id: "decision-1", route: "suggest" },
-            } as never),
-          appendEvent: (_profileId, type) => {
-            events.push(type);
-            return Effect.succeed(null as never);
-          },
+describe("InitiativeWorker", () => {
+  it.effect("enables advisory reviews by default", () =>
+    Effect.gen(function* () {
+      const config = yield* AppConfig;
+      expect(config.workers.initiative.enabled).toBe(true);
+    }).pipe(Effect.provide(AppConfig.layerTest()))
+  );
+
+  it.effect("records an advisory decision for an unreviewed active goal", () =>
+    Effect.gen(function* () {
+      const goal = yield* seedGoal();
+      yield* createCommitment({
+        id: "commitment-1",
+        profileId: "profile-1",
+        goalId: goal.id,
+        kind: "task",
+        status: "open",
+        owner: "buni",
+        title: "Ship",
+        dueAt: null,
+        evidenceIds: [],
+      });
+      const worker = yield* InitiativeWorker;
+      const result = yield* worker.runSweep({ nowIso });
+      expect(result.profileResults).toEqual([{ profileId: "profile-1", evaluatedDecisionIds: [expect.any(String)] }]);
+      const events = yield* listEvents("profile-1");
+      expect(events.map((event) => event.type)).toEqual(["goal.initiative_evaluated"]);
+      expect(events[0]?.payload).toMatchObject({
+        goalId: goal.id,
+        decisionId: result.profileResults[0]?.evaluatedDecisionIds[0],
+        route: "suggest",
+      });
+    }).pipe(Effect.provide(makeLayer()))
+  );
+
+  it.effect("does not evaluate a goal whose last decision is still inside the interval", () =>
+    Effect.gen(function* () {
+      const goal = yield* seedGoal();
+      yield* recordDecisionTrace({
+        decision: {
+          profileId: "profile-1",
+          goalId: goal.id,
+          kind: "next_action",
+          trigger: "test",
+          stateFingerprint: "state",
+          route: "stay_silent",
+          policyResult: { permitted: true, route: "stay_silent", reasons: [], policyVersion: "v1" },
+          createdAt: nowIso,
         },
-      })
-    );
-    expect(result.profileResults).toEqual([
-      { profileId: "profile-1", evaluatedDecisionIds: ["decision-1"] },
-    ]);
-    expect(events).toEqual(["goal.initiative_evaluated"]);
-  });
-  test("does not evaluate a goal whose last decision is still inside the interval", async () => {
-    let evaluated = false;
-    await Effect.runPromise(
-      runInitiativeWorkerSweep({
-        nowIso,
-        config: { enabled: true, tickMs: 10_000, minReviewIntervalMs: 60_000 },
-        deps: {
-          listActiveProfiles: () =>
-            Effect.succeed([{ id: "profile-1" }] as never),
-          listGoals: () => Effect.succeed([goal]),
-          listCommitments: () => Effect.succeed([]),
-          listDecisionTracesByGoal: () =>
-            Effect.succeed([{ createdAt: nowIso }] as never),
-          recordNextActionEvaluation: () => {
-            evaluated = true;
-            return Effect.succeed({} as never);
-          },
-        },
-      })
-    );
-    expect(evaluated).toBe(false);
-  });
+        candidates: [],
+      });
+      const worker = yield* InitiativeWorker;
+      const result = yield* worker.runSweep({ nowIso });
+      expect(result.profileResults).toEqual([{ profileId: "profile-1", evaluatedDecisionIds: [] }]);
+      expect(yield* listEvents("profile-1")).toEqual([]);
+    }).pipe(Effect.provide(makeLayer()))
+  );
 });

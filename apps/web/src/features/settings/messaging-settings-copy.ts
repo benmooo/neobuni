@@ -41,12 +41,6 @@ const getMessagingTargetUsageHint = (platform: MessagingPlatform) => {
   return "目标别名用于消息发送和定时推送。当前支持 group_openid 和 user_openid 两种目标。";
 };
 
-const getMessagingTargetEmptyState = (followUp: string) =>
-  `还没有配置发送目标。你可以先保存凭证，后面再补上${followUp}。`;
+const getMessagingTargetEmptyState = (followUp: string) => `还没有配置发送目标。你可以先保存凭证，后面再补上${followUp}。`;
 
-export {
-  getMessagingPlatformDescription,
-  getMessagingTargetEmptyState,
-  getMessagingTargetUsageHint,
-  messagingSettingsCopy,
-};
+export { getMessagingPlatformDescription, getMessagingTargetEmptyState, getMessagingTargetUsageHint, messagingSettingsCopy };

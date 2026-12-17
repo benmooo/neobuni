@@ -1,318 +1,158 @@
-import type { ModelMessage, StreamChunk } from "@tanstack/ai";
-import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { ProviderTurnResolution } from "../providers/provider-stream-outcome";
+import { describe, expect, it } from "@effect/vitest";
+import { toolDefinition } from "@tanstack/ai";
+import { fakeText } from "@tanstack/ai/testing";
+import { Effect, Layer } from "effect";
 
-const createRuntimeMiddlewareMock = vi.fn(
-  (_input: Record<string, unknown>) => [] as Record<string, unknown>[]
-);
+import { EffectRunner } from "../effect/runner";
+import { ProviderService } from "../providers/ProviderService";
+import { runAgentTurn } from "./run-agent-turn";
+import type { RuntimeObserver } from "./runtime-observer";
 
-const chatMock = vi.fn((_input: Record<string, unknown>) =>
-  (async function* () {
-    yield {
-      type: "TEXT_MESSAGE_CONTENT",
-      delta: "hello ",
-    } as StreamChunk;
-    yield {
-      type: "TEXT_MESSAGE_CONTENT",
-      delta: "world",
-    } as StreamChunk;
-  })()
-);
+const testRuntime = {
+  runPromise: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.runPromise(effect as Effect.Effect<A, E, never>),
+};
 
-const resolveTurnFromProviderOutcomeMock = vi.fn(
-  (_input: Record<string, unknown>) =>
-    ({
-      status: "completed" as const,
-      providerOutcome: "text" as const,
-    }) as ProviderTurnResolution
-);
+const noop = () => Effect.void;
+const observer: RuntimeObserver = {
+  turnId: "turn-1",
+  startSpan: () => Effect.succeed({ id: "span-1" }),
+  completeSpan: noop,
+  failSpan: noop,
+  skipStage: noop,
+  stage: noop,
+  updateSummary: () => undefined,
+  recordPreRecall: () => undefined,
+  recordToolCall: () => undefined,
+  setRequestMessageId: noop,
+  setResponseMessageId: noop,
+  completeTurn: noop,
+  abortTurn: noop,
+  failTurn: noop,
+};
 
-const createObserverStub = () => ({
-  startSpan: async () => ({ id: "span-1" }),
-  completeSpan: async () => undefined,
-  failSpan: async () => undefined,
-  recordToolCall: (_input: { ok: boolean; toolName?: string }) => undefined,
+const providerConfig = {
+  provider: "mock" as const,
+  protocol: "mock" as const,
+  model: "mock",
+  apiKey: "",
+  baseUrl: "",
+  enabled: true,
+};
+
+const layerWith = (adapter: ReturnType<typeof fakeText>) =>
+  Layer.mergeAll(
+    EffectRunner.layerFrom(testRuntime),
+    Layer.succeed(
+      ProviderService,
+      ProviderService.of({
+        createEmbedding: () => Effect.die("unused"),
+        createChatCompletion: () => Effect.die("unused"),
+        listOpenCodeModels: () => Effect.succeed([]),
+        createTextAdapter: () => Effect.succeed(adapter as never),
+      })
+    )
+  );
+
+const input = (overrides: Partial<Parameters<typeof runAgentTurn>[0]> = {}) => ({
+  observer,
+  abortController: new AbortController(),
+  providerConfig,
+  conversationId: "conversation-1",
+  threadId: "thread-1",
+  promptPacket: {
+    systemPrompt: "You are Buni.",
+    sections: [],
+    compiledExpression: null,
+  },
+  persistedMessages: [{ id: "message-1", role: "user" as const, content: "say hello" }],
+  tools: [],
+  providerRequestInput: { providerKey: "mock" },
+  initialPersistedMessageCount: 1,
+  ...overrides,
 });
 
 describe("runAgentTurn", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+  it.effect("streams provider chunks through the callback and returns aggregated text", () => {
+    const adapter = fakeText();
+    adapter.setResponses([{ text: "hello world" }]);
+    const deltas: string[] = [];
+    return Effect.gen(function* () {
+      const result = yield* runAgentTurn(
+        input({
+          onChunk: (chunk) =>
+            Effect.sync(() => {
+              if (chunk.type === "TEXT_MESSAGE_CONTENT" && chunk.delta) {
+                deltas.push(chunk.delta);
+              }
+            }),
+        })
+      );
+      expect(deltas.join("")).toBe("hello world");
+      expect(result.assistantText).toBe("hello world");
+      expect(result.providerTurnResolution).toEqual({
+        status: "completed",
+        providerOutcome: "text",
+      });
+      expect(result.transcript?.ui.messages).toEqual([
+        {
+          role: "assistant",
+          parts: [{ type: "text", content: "hello world" }],
+        },
+      ]);
+    }).pipe(Effect.provide(layerWith(adapter)));
   });
 
-  test("streams provider chunks through the callback and returns aggregated text", async () => {
-    const { runAgentTurn } = await import("./run-agent-turn");
-    const streamedDeltas: string[] = [];
-
-    const result = await runAgentTurn(
-      {
-        observer: createObserverStub(),
-        abortController: new AbortController(),
-        providerConfig: {
-          provider: "mock",
-          protocol: "mock",
-          model: "mock",
-          apiKey: "",
-          baseUrl: "",
-          enabled: true,
-        },
-        conversationId: "conversation-1",
-        threadId: "thread-1",
-        promptPacket: {
-          systemPrompt: "You are Buni.",
-          sections: [],
-          compiledExpression: null,
-        },
-        persistedMessages: [
-          {
-            id: "message-1",
-            role: "user",
-            content: "say hello",
-          },
-        ],
-        tools: [],
-        providerRequestInput: {
-          providerKey: "mock",
-        },
-        initialPersistedMessageCount: 1,
-        onChunk: async (chunk) => {
-          if (chunk.type === "TEXT_MESSAGE_CONTENT" && chunk.delta) {
-            streamedDeltas.push(chunk.delta);
-          }
-        },
-      },
-      {
-        chat: chatMock as unknown as typeof import("@tanstack/ai").chat,
-        createRuntimeMiddleware:
-          createRuntimeMiddlewareMock as unknown as typeof import("./create-runtime-middleware").createRuntimeMiddleware,
-        resolveTurnFromProviderOutcome:
-          resolveTurnFromProviderOutcomeMock as unknown as typeof import("../providers/provider-stream-outcome").resolveTurnFromProviderOutcome,
-      }
-    );
-
-    expect(createRuntimeMiddlewareMock).toHaveBeenCalledTimes(1);
-    expect(chatMock).toHaveBeenCalledTimes(1);
-    expect(streamedDeltas).toEqual(["hello ", "world"]);
-    expect(result.assistantText).toBe("hello world");
-    expect(result.providerTurnResolution).toEqual({
-      status: "completed",
-      providerOutcome: "text",
-    });
-    expect(result.transcript?.ui.messages).toEqual([
-      {
-        role: "assistant",
-        parts: [
-          {
-            type: "text",
-            content: "hello world",
-          },
-        ],
-      },
-    ]);
+  it.effect("returns non-success provider resolutions without converting them into throws", () => {
+    const adapter = fakeText();
+    adapter.setResponses([{}]);
+    return Effect.gen(function* () {
+      const result = yield* runAgentTurn(input({ conversationId: null, threadId: "thread-2" }));
+      expect(result.providerTurnResolution).toMatchObject({
+        status: "failed",
+        providerOutcome: "empty",
+        errorCode: "empty_provider_response",
+      });
+      expect(result.assistantText).toBe("");
+    }).pipe(Effect.provide(layerWith(adapter)));
   });
 
-  test("returns non-success provider resolutions without converting them into throws", async () => {
-    const { runAgentTurn } = await import("./run-agent-turn");
-    resolveTurnFromProviderOutcomeMock.mockImplementationOnce(
-      (_input: Record<string, unknown>) =>
-        ({
-          status: "failed" as const,
-          providerOutcome: "empty" as const,
-          errorCode: "empty_provider_response" as const,
-          error: {
-            message: "provider returned no content",
-          },
-        }) as ProviderTurnResolution
-    );
-
-    const result = await runAgentTurn(
-      {
-        observer: createObserverStub(),
-        abortController: new AbortController(),
-        providerConfig: {
-          provider: "mock",
-          protocol: "mock",
-          model: "mock",
-          apiKey: "",
-          baseUrl: "",
-          enabled: true,
-        },
-        conversationId: null,
-        threadId: "thread-2",
-        promptPacket: {
-          systemPrompt: "You are Buni.",
-          sections: [],
-          compiledExpression: null,
-        },
-        persistedMessages: [
-          {
-            id: "message-2",
-            role: "user",
-            content: "say nothing",
-          },
-        ],
-        tools: [],
-        providerRequestInput: {
-          providerKey: "mock",
-        },
-        initialPersistedMessageCount: 1,
-      },
-      {
-        chat: vi.fn((_input: Record<string, unknown>) =>
-          (async function* () {})()
-        ) as unknown as typeof import("@tanstack/ai").chat,
-        createRuntimeMiddleware:
-          createRuntimeMiddlewareMock as unknown as typeof import("./create-runtime-middleware").createRuntimeMiddleware,
-        resolveTurnFromProviderOutcome:
-          resolveTurnFromProviderOutcomeMock as unknown as typeof import("../providers/provider-stream-outcome").resolveTurnFromProviderOutcome,
-      }
-    );
-
-    expect(result.providerTurnResolution).toEqual({
-      status: "failed",
-      providerOutcome: "empty",
-      errorCode: "empty_provider_response",
-      error: {
-        message: "provider returned no content",
-      },
-    });
-    expect(result.assistantText).toBe("");
-  });
-
-  test("includes the final assistant text in persisted transcript after tool execution", async () => {
-    const { runAgentTurn } = await import("./run-agent-turn");
+  it.effect("includes the final assistant text in persisted transcript after tool execution", () => {
     const finalAssistantText = "Mat，已发送到飞书目标 hermes0：hello。";
-    const providerMessages: ModelMessage[] = [
+    const adapter = fakeText();
+    adapter.setResponses([
       {
-        role: "user",
-        content: "send hello",
-      },
-      {
-        role: "assistant",
-        content: null,
         toolCalls: [
           {
-            id: "tool-1",
-            type: "function",
-            function: {
-              name: "send_feishu_message",
-              arguments: '{"targetAlias":"hermes0","message":"hello"}',
-            },
+            name: "send_feishu_message",
+            input: { targetAlias: "hermes0", message: "hello" },
           },
         ],
       },
-      {
-        role: "tool",
-        toolCallId: "tool-1",
-        content:
-          '{"delivered":true,"target":{"alias":"hermes0"},"preview":"hello"}',
+      { text: finalAssistantText },
+    ]);
+    const sendTool = toolDefinition({
+      name: "send_feishu_message",
+      description: "Send a Feishu message",
+      inputSchema: {
+        type: "object",
+        properties: {
+          targetAlias: { type: "string" },
+          message: { type: "string" },
+        },
+        required: ["targetAlias", "message"],
       },
-    ];
-
-    createRuntimeMiddlewareMock.mockImplementationOnce(
-      (rawInput: Record<string, unknown>) => {
-        const input = rawInput as {
-          initialPersistedMessageCount: number;
-          setProviderTurnMessages: (messages: readonly ModelMessage[]) => void;
-        };
-
-        return [
-          {
-            name: "capture-provider-messages",
-            onFinish: async (
-              ctx: { messages: readonly ModelMessage[] },
-              _info: Record<string, unknown>
-            ) => {
-              input.setProviderTurnMessages(
-                ctx.messages.slice(input.initialPersistedMessageCount)
-              );
-            },
-          },
-        ];
-      }
-    );
-
-    const chatWithToolAndFinalTextMock = vi.fn(
-      (input: {
-        middleware?: Array<{
-          onFinish?: (
-            ctx: { messages: readonly ModelMessage[] },
-            info: {
-              finishReason?: string | null;
-              duration: number;
-              content: string;
-              usage?: Record<string, unknown>;
-            }
-          ) => Promise<void> | void;
-        }>;
-      }) =>
-        (async function* () {
-          yield {
-            type: "TEXT_MESSAGE_CONTENT",
-            delta: finalAssistantText,
-          } as StreamChunk;
-
-          await input.middleware?.[0]?.onFinish?.(
-            { messages: providerMessages },
-            {
-              finishReason: "stop",
-              duration: 1,
-              content: finalAssistantText,
-            }
-          );
-        })()
-    );
-
-    const result = await runAgentTurn(
-      {
-        observer: createObserverStub(),
-        abortController: new AbortController(),
-        providerConfig: {
-          provider: "mock",
-          protocol: "mock",
-          model: "mock",
-          apiKey: "",
-          baseUrl: "",
-          enabled: true,
-        },
-        conversationId: "conversation-1",
-        threadId: "thread-1",
-        promptPacket: {
-          systemPrompt: "You are Buni.",
-          sections: [],
-          compiledExpression: null,
-        },
-        persistedMessages: [
-          {
-            id: "message-1",
-            role: "user",
-            content: "send hello",
-          },
-        ],
-        tools: [],
-        providerRequestInput: {
-          providerKey: "mock",
-        },
-        initialPersistedMessageCount: 1,
-      },
-      {
-        chat: chatWithToolAndFinalTextMock as unknown as typeof import("@tanstack/ai").chat,
-        createRuntimeMiddleware:
-          createRuntimeMiddlewareMock as unknown as typeof import("./create-runtime-middleware").createRuntimeMiddleware,
-        resolveTurnFromProviderOutcome:
-          resolveTurnFromProviderOutcomeMock as unknown as typeof import("../providers/provider-stream-outcome").resolveTurnFromProviderOutcome,
-      }
-    );
-
-    expect(result.assistantText).toBe(finalAssistantText);
-    expect(result.transcript?.ui.messages).toHaveLength(2);
-    expect(result.transcript?.ui.messages[1]).toEqual({
-      role: "assistant",
-      parts: [
-        {
-          type: "text",
-          content: finalAssistantText,
-        },
-      ],
-    });
+    }).server(async () => ({
+      delivered: true,
+      target: { alias: "hermes0" },
+      preview: "hello",
+    }));
+    return Effect.gen(function* () {
+      const result = yield* runAgentTurn(input({ tools: [sendTool] }));
+      expect(result.assistantText).toBe(finalAssistantText);
+      expect(result.transcript?.ui.messages.at(-1)).toEqual({
+        role: "assistant",
+        parts: [{ type: "text", content: finalAssistantText }],
+      });
+    }).pipe(Effect.provide(layerWith(adapter)));
   });
 });

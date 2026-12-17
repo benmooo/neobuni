@@ -1,8 +1,5 @@
-import { describe, expect, test } from "vitest";
-import {
-  buildNextActionCandidates,
-  selectHeuristicNextAction,
-} from "./next-action";
+import { describe, expect, test } from "@effect/vitest";
+import { buildNextActionCandidates, selectHeuristicNextAction } from "./next-action";
 
 const goal = {
   id: "goal-1",
@@ -53,8 +50,6 @@ describe("next action candidates", () => {
         },
       ],
     });
-    expect(selectHeuristicNextAction(candidates)?.id).toBe(
-      "commitment:blocked"
-    );
+    expect(selectHeuristicNextAction(candidates)?.id).toBe("commitment:blocked");
   });
 });

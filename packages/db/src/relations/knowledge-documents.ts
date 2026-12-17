@@ -3,14 +3,7 @@ import * as schema from "../schema";
 
 const knowledgeDocumentsRelations = defineRelationsPart(
   schema,
-  ({
-    knowledgeChunksTable,
-    knowledgeDocumentsTable,
-    knowledgeFactsTable,
-    many,
-    one,
-    profilesTable,
-  }) => ({
+  ({ knowledgeChunksTable, knowledgeDocumentsTable, knowledgeFactsTable, many, one, profilesTable }) => ({
     knowledgeDocumentsTable: {
       profile: one.profilesTable({
         from: knowledgeDocumentsTable.profileId,
