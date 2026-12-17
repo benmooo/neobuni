@@ -1,27 +1,13 @@
-import type { z } from "zod";
+import type { Infer } from "../../schema";
 
-import {
-  discordMessagingConfigInputSchema,
-  discordMessagingConfigSchema,
-  discordMessagingTargetInputSchema,
-} from "./discord";
+import { discordMessagingConfigInputSchema, discordMessagingConfigSchema, discordMessagingTargetInputSchema } from "./discord";
 
 const telegramMessagingTargetInputSchema = discordMessagingTargetInputSchema;
 const telegramMessagingConfigInputSchema = discordMessagingConfigInputSchema;
 const telegramMessagingConfigSchema = discordMessagingConfigSchema;
 
-export {
-  telegramMessagingConfigInputSchema,
-  telegramMessagingConfigSchema,
-  telegramMessagingTargetInputSchema,
-};
+export { telegramMessagingConfigInputSchema, telegramMessagingConfigSchema, telegramMessagingTargetInputSchema };
 
-export type TelegramMessagingConfig = z.infer<
-  typeof telegramMessagingConfigSchema
->;
-export type TelegramMessagingConfigInput = z.infer<
-  typeof telegramMessagingConfigInputSchema
->;
-export type TelegramMessagingTargetInput = z.infer<
-  typeof telegramMessagingTargetInputSchema
->;
+export type TelegramMessagingConfig = Infer<typeof telegramMessagingConfigSchema>;
+export type TelegramMessagingConfigInput = Infer<typeof telegramMessagingConfigInputSchema>;
+export type TelegramMessagingTargetInput = Infer<typeof telegramMessagingTargetInputSchema>;

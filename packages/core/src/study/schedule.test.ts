@@ -1,15 +1,7 @@
-import type {
-  StudyGoalConfig,
-  StudyPlanNode,
-  StudySession,
-} from "@neobuni/contracts";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@effect/vitest";
+import type { StudyGoalConfig, StudyPlanNode, StudySession } from "@neobuni/contracts";
 
-import {
-  isStudySessionDue,
-  scheduleStudySessions,
-  selectNextStudySession,
-} from "./schedule";
+import { isStudySessionDue, scheduleStudySessions, selectNextStudySession } from "./schedule";
 
 const checkSpecs = [
   {
@@ -35,12 +27,7 @@ const checkSpecs = [
   },
 ];
 
-const lesson = (input: {
-  id: string;
-  order: number;
-  prerequisites?: string[];
-  minutes?: number;
-}): StudyPlanNode => ({
+const lesson = (input: { id: string; order: number; prerequisites?: string[]; minutes?: number }): StudyPlanNode => ({
   id: input.id,
   planId: "plan-1",
   parentId: "topic-1",
@@ -76,12 +63,7 @@ const config = (overrides: Partial<StudyGoalConfig> = {}): StudyGoalConfig => ({
   ...overrides,
 });
 
-const session = (input: {
-  id: string;
-  planNodeId: string;
-  scheduledFor: string;
-  status?: StudySession["status"];
-}): StudySession => ({
+const session = (input: { id: string; planNodeId: string; scheduledFor: string; status?: StudySession["status"] }): StudySession => ({
   id: input.id,
   profileId: "profile-1",
   goalId: "goal-1",
@@ -104,21 +86,11 @@ describe("scheduleStudySessions", () => {
     const result = scheduleStudySessions({
       config: config(),
       days: 2,
-      nodes: [
-        lesson({ id: "a", order: 1 }),
-        lesson({ id: "b", order: 2 }),
-        lesson({ id: "c", order: 3 }),
-        lesson({ id: "d", order: 4 }),
-      ],
+      nodes: [lesson({ id: "a", order: 1 }), lesson({ id: "b", order: 2 }), lesson({ id: "c", order: 3 }), lesson({ id: "d", order: 4 })],
       startDate: "2026-10-26",
     });
 
-    expect(result.sessions.map((item) => item.planNodeId)).toEqual([
-      "a",
-      "b",
-      "c",
-      "d",
-    ]);
+    expect(result.sessions.map((item) => item.planNodeId)).toEqual(["a", "b", "c", "d"]);
     expect(result.sessions[0]?.scheduledFor).toBe("2026-10-26T20:00");
     expect(result.sessions[1]?.scheduledFor).toBe("2026-10-26T20:50");
     expect(result.sessions[2]?.scheduledFor).toBe("2026-10-27T20:00");
@@ -140,26 +112,18 @@ describe("scheduleStudySessions", () => {
     const result = scheduleStudySessions({
       config: config(),
       days: 1,
-      nodes: [
-        lesson({ id: "dependant", order: 1, prerequisites: ["prerequisite"] }),
-        lesson({ id: "prerequisite", order: 2 }),
-      ],
+      nodes: [lesson({ id: "dependant", order: 1, prerequisites: ["prerequisite"] }), lesson({ id: "prerequisite", order: 2 })],
       startDate: "2026-10-26",
     });
 
-    expect(result.sessions.map((item) => item.planNodeId)).toEqual([
-      "prerequisite",
-      "dependant",
-    ]);
+    expect(result.sessions.map((item) => item.planNodeId)).toEqual(["prerequisite", "dependant"]);
   });
 
   test("reports lessons that do not fit into the requested window", () => {
     const result = scheduleStudySessions({
       config: config(),
       days: 1,
-      nodes: Array.from({ length: 10 }, (_, index) =>
-        lesson({ id: `lesson-${index}`, order: index })
-      ),
+      nodes: Array.from({ length: 10 }, (_, index) => lesson({ id: `lesson-${index}`, order: index })),
       startDate: "2026-10-26",
     });
 
@@ -172,19 +136,13 @@ describe("scheduleStudySessions", () => {
       config: config(),
       days: 3,
       maxNewPerDay: 1,
-      nodes: Array.from({ length: 6 }, (_, index) =>
-        lesson({ id: `lesson-${index}`, order: index })
-      ),
+      nodes: Array.from({ length: 6 }, (_, index) => lesson({ id: `lesson-${index}`, order: index })),
       startDate: "2026-10-26",
     });
 
     expect(result.sessions).toHaveLength(3);
     expect(result.unscheduledLessonIds).toHaveLength(3);
-    expect(result.sessions.map((item) => item.scheduledFor)).toEqual([
-      "2026-10-26T20:00",
-      "2026-10-27T20:00",
-      "2026-10-28T20:00",
-    ]);
+    expect(result.sessions.map((item) => item.scheduledFor)).toEqual(["2026-10-26T20:00", "2026-10-27T20:00", "2026-10-28T20:00"]);
   });
 
   test("does not schedule a lesson twice when it is already in progress", () => {
@@ -241,11 +199,6 @@ describe("selectNextStudySession", () => {
   });
 
   test("ignores completed sessions", () => {
-    expect(
-      isStudySessionDue(
-        { scheduledFor: "2026-10-26T20:00", status: "completed" },
-        "2026-10-27T09:00"
-      )
-    ).toBe(false);
+    expect(isStudySessionDue({ scheduledFor: "2026-10-26T20:00", status: "completed" }, "2026-10-27T09:00")).toBe(false);
   });
 });

@@ -1,13 +1,13 @@
-import { z } from "zod";
+import { type Infer, optional, passthrough, standardSchema, trimmedString } from "../schema";
 
-const chatForwardedPropsSchema = z
-  .object({
-    conversationId: z.string().trim().min(1).optional(),
-    timezone: z.string().trim().min(1).optional(),
+const chatForwardedPropsSchema = standardSchema(
+  passthrough({
+    conversationId: optional(trimmedString({ min: 1 })),
+    timezone: optional(trimmedString({ min: 1 })),
   })
-  .passthrough();
+);
 
-type ChatForwardedProps = z.infer<typeof chatForwardedPropsSchema>;
+type ChatForwardedProps = Infer<typeof chatForwardedPropsSchema>;
 
 export type { ChatForwardedProps };
 export { chatForwardedPropsSchema };

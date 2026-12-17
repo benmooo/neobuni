@@ -1,39 +1,34 @@
 import {
+  normalizePersistedMessages,
   type PersistedMessage,
   type ProviderPromptPacket,
+  ProviderStreamTimeoutError,
   serializeTranscriptEnvelope,
 } from "@neobuni/contracts";
-import {
-  chat,
-  type ModelMessage,
-  type StreamChunk,
-  type Tool,
-} from "@tanstack/ai";
+import { chat, type ModelMessage, type StreamChunk, type Tool } from "@tanstack/ai";
+import { Effect, Stream } from "effect";
 
+import { EffectRunner } from "../effect/runner";
+import { type ProviderConfig, ProviderService } from "../providers/ProviderService";
 import {
   createProviderStreamEvidence,
   type ProviderStreamEvidence,
   type ProviderTurnResolution,
   resolveTurnFromProviderOutcome,
 } from "../providers/provider-stream-outcome";
-import { buildProviderChatOptions } from "./build-provider-chat-options";
 import { createRuntimeMiddleware } from "./create-runtime-middleware";
-
-type RuntimeMiddlewareObserver = Parameters<
-  typeof createRuntimeMiddleware
->[0]["observer"];
+import type { RuntimeObserver } from "./runtime-observer";
 
 interface RunAgentTurnInput {
   abortController: AbortController;
   conversationId?: string | null;
+  idleTimeoutMs?: number;
   initialPersistedMessageCount: number;
-  observer: RuntimeMiddlewareObserver;
-  onChunk?: (chunk: StreamChunk) => Promise<void> | void;
+  observer: RuntimeObserver;
+  onChunk?: (chunk: StreamChunk) => Effect.Effect<void> | void;
   persistedMessages: PersistedMessage[];
   promptPacket: ProviderPromptPacket;
-  providerConfig: Parameters<
-    typeof buildProviderChatOptions
-  >[0]["providerConfig"];
+  providerConfig: ProviderConfig;
   providerRequestInput: Record<string, unknown>;
   threadId?: string | null;
   tools: Tool[];
@@ -46,110 +41,103 @@ interface RunAgentTurnResult {
   transcript: ReturnType<typeof serializeTranscriptEnvelope>;
 }
 
-interface RunAgentTurnDeps {
-  chat: typeof chat;
-  createRuntimeMiddleware: typeof createRuntimeMiddleware;
-  resolveTurnFromProviderOutcome: typeof resolveTurnFromProviderOutcome;
-}
-
-const defaultDeps: RunAgentTurnDeps = {
-  chat,
-  createRuntimeMiddleware,
-  resolveTurnFromProviderOutcome,
-};
-
-const normalizeAssistantTextForPersistence = (assistantText: string) =>
-  assistantText.trim().length > 0 ? assistantText : null;
-
-const appendFinalAssistantText = (
-  messages: readonly ModelMessage[],
-  assistantText: string
-): readonly ModelMessage[] => {
-  const finalAssistantText =
-    normalizeAssistantTextForPersistence(assistantText);
-
-  if (finalAssistantText === null) {
+const appendFinalAssistantText = (messages: readonly ModelMessage[], assistantText: string): readonly ModelMessage[] => {
+  const finalText = assistantText.trim().length > 0 ? assistantText : null;
+  if (finalText === null) {
     return messages;
   }
-
-  const trailingMessage = messages.at(-1);
-  if (
-    trailingMessage?.role === "assistant" &&
-    typeof trailingMessage.content === "string" &&
-    trailingMessage.content === finalAssistantText
-  ) {
+  const last = messages.at(-1);
+  if (last?.role === "assistant" && typeof last.content === "string" && last.content === finalText) {
     return messages;
   }
-
-  return [
-    ...messages,
-    {
-      role: "assistant",
-      content: finalAssistantText,
-    } satisfies ModelMessage,
-  ];
+  return [...messages, { role: "assistant", content: finalText } satisfies ModelMessage];
 };
 
-const runAgentTurn = async (
-  input: RunAgentTurnInput,
-  deps: RunAgentTurnDeps = defaultDeps
-): Promise<RunAgentTurnResult> => {
-  let providerStreamEvidence: ProviderStreamEvidence =
-    createProviderStreamEvidence();
-  let providerTurnMessages: readonly ModelMessage[] = [];
-  let assistantText = "";
-
-  const threadId =
-    input.threadId ?? input.conversationId ?? crypto.randomUUID();
-
-  const providerStream = deps.chat(
-    buildProviderChatOptions({
-      providerConfig: input.providerConfig,
-      abortController: input.abortController,
-      threadId,
-      promptPacket: input.promptPacket,
-      persistedMessages: input.persistedMessages,
-      tools: input.tools,
-      middleware: deps.createRuntimeMiddleware({
-        observer: input.observer,
-        providerRequestInput: input.providerRequestInput,
-        initialPersistedMessageCount: input.initialPersistedMessageCount,
-        getAbortReason: () => input.abortController.signal.reason,
-        getProviderStreamEvidence: () => providerStreamEvidence,
-        setProviderStreamEvidence: (next) => {
-          providerStreamEvidence = next;
-        },
-        setProviderTurnMessages: (next) => {
-          providerTurnMessages = next;
-        },
+const runAgentTurn = Effect.fn("runAgentTurn")(
+  function* (input: RunAgentTurnInput) {
+    const providers = yield* ProviderService;
+    const runtime = yield* EffectRunner;
+    const threadId = input.threadId ?? input.conversationId ?? crypto.randomUUID();
+    const adapter = yield* providers.createTextAdapter(input.providerConfig, {
+      sessionId: threadId,
+    });
+    let evidence: ProviderStreamEvidence = createProviderStreamEvidence();
+    let providerTurnMessages: readonly ModelMessage[] = [];
+    let assistantText = "";
+    const stream = Stream.fromAsyncIterable(
+      chat({
+        adapter,
+        abortController: input.abortController,
+        threadId,
+        messages: normalizePersistedMessages(input.persistedMessages),
+        systemPrompts: [input.promptPacket.systemPrompt],
+        tools: input.tools,
+        middleware: createRuntimeMiddleware({
+          observer: input.observer,
+          runtime,
+          providerRequestInput: input.providerRequestInput,
+          initialPersistedMessageCount: input.initialPersistedMessageCount,
+          getAbortReason: () => input.abortController.signal.reason,
+          getProviderStreamEvidence: () => evidence,
+          setProviderStreamEvidence: (next) => {
+            evidence = next;
+          },
+          setProviderTurnMessages: (next) => {
+            providerTurnMessages = next;
+          },
+        }),
       }),
-    })
-  );
-
-  for await (const chunk of providerStream) {
-    if (chunk.type === "TEXT_MESSAGE_CONTENT" && chunk.delta) {
-      assistantText += chunk.delta;
-    }
-
-    await input.onChunk?.(chunk);
-  }
-
-  const persistedProviderTurnMessages = appendFinalAssistantText(
-    providerTurnMessages,
-    assistantText
-  );
-
-  return {
-    assistantText,
-    providerTurnMessages: persistedProviderTurnMessages,
-    providerTurnResolution: deps.resolveTurnFromProviderOutcome({
-      evidence: providerStreamEvidence,
-      providerKey: input.providerConfig.provider,
-      modelKey: input.providerConfig.model,
-    }),
-    transcript: serializeTranscriptEnvelope(persistedProviderTurnMessages),
-  };
-};
+      (cause) => cause
+    );
+    const idleTimeoutMs = input.idleTimeoutMs;
+    const timedStream =
+      idleTimeoutMs !== undefined && idleTimeoutMs > 0
+        ? stream.pipe(
+            Stream.timeoutOrElse({
+              duration: idleTimeoutMs,
+              orElse: () =>
+                Stream.fromEffect(
+                  Effect.gen(function* () {
+                    const error = new ProviderStreamTimeoutError({
+                      message: `Provider stream was idle for ${idleTimeoutMs}ms`,
+                      timeoutMs: idleTimeoutMs,
+                    });
+                    input.abortController.abort(error);
+                    return yield* Effect.fail(error);
+                  })
+                ),
+            })
+          )
+        : stream;
+    yield* timedStream.pipe(
+      Stream.runForEach((chunk) =>
+        Effect.gen(function* () {
+          if (chunk.type === "TEXT_MESSAGE_CONTENT" && chunk.delta) {
+            assistantText += chunk.delta;
+          }
+          if (input.onChunk) {
+            const next = input.onChunk(chunk);
+            if (Effect.isEffect(next)) {
+              yield* next;
+            }
+          }
+        })
+      )
+    );
+    const persistedProviderTurnMessages = appendFinalAssistantText(providerTurnMessages, assistantText);
+    return {
+      assistantText,
+      providerTurnMessages: persistedProviderTurnMessages,
+      providerTurnResolution: resolveTurnFromProviderOutcome({
+        evidence,
+        providerKey: input.providerConfig.provider,
+        modelKey: input.providerConfig.model,
+      }),
+      transcript: serializeTranscriptEnvelope(persistedProviderTurnMessages),
+    };
+  },
+  Effect.annotateLogs({ runtime: "runAgentTurn" })
+);
 
 export type { RunAgentTurnInput, RunAgentTurnResult };
-export { runAgentTurn };
+export { ProviderStreamTimeoutError, runAgentTurn };

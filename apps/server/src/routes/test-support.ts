@@ -1,27 +1,44 @@
-import type { Context } from "@neobuni/api/context";
+import type { Context, EffectRuntime } from "@neobuni/api/context";
 import { ORPCError } from "@orpc/server";
+import { Effect, type Layer, ManagedRuntime } from "effect";
 
-/**
- * Minimal oRPC context for direct procedure calls in tests.
- *
- * `session`, `db`, and `profile` are opaque to the procedures under test once
- * the active profile id is known, so placeholders keep the call sites focused
- * on the behaviour being asserted.
- */
-export const createTestContext = (profileId = "profile-1"): Context => ({
-  session: {
-    user: { id: "user-1" },
-    session: { id: "session-1" },
-  } as never,
-  db: {} as never,
-  userId: "user-1",
-  profileId,
+export interface TestRuntime {
+  readonly dispose: () => Promise<void>;
+  readonly run: <A, E, R>(effect: Effect.Effect<A, E, R>) => Promise<A>;
+  readonly runtime: EffectRuntime;
+}
+
+export const createEffectRuntime = <R>(layer: Layer.Layer<R>): TestRuntime => {
+  const managed = ManagedRuntime.make(layer as Layer.Layer<R, never, never>);
+  const run = <A, E, R2>(effect: Effect.Effect<A, E, R2>): Promise<A> => managed.runPromise(effect as Effect.Effect<A, E, never>);
+  return {
+    dispose: () => managed.dispose(),
+    run,
+    runtime: { runPromise: run },
+  };
+};
+
+export const withEffectRuntime = <R, A, E>(layer: Layer.Layer<R>, body: (harness: TestRuntime) => Effect.Effect<A, E>): Effect.Effect<A, E> =>
+  Effect.gen(function* () {
+    const harness = createEffectRuntime(layer);
+    return yield* Effect.ensuring(
+      body(harness),
+      Effect.promise(() => harness.dispose())
+    );
+  });
+
+export const createTestContext = (profileId: string, runtime: EffectRuntime): Context => ({
   profile: { id: profileId } as never,
+  profileId,
+  runtime,
+  session: {
+    session: { id: "session-1" },
+    user: { id: "user-1" },
+  } as never,
+  userId: "user-1",
 });
 
-export const captureOrpcError = async (
-  run: () => Promise<unknown>
-): Promise<ORPCError<string, unknown>> => {
+export const captureOrpcError = async (run: () => Promise<unknown>): Promise<ORPCError<string, unknown>> => {
   try {
     await run();
   } catch (error) {

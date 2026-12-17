@@ -26,10 +26,7 @@ const BAND_FILLS: Record<MasteryBand, string> = {
   high: "bg-emerald-500",
 };
 
-const bandOf = (
-  mastery: StudyMastery | undefined,
-  completed: boolean
-): MasteryBand => {
+const bandOf = (mastery: StudyMastery | undefined, completed: boolean): MasteryBand => {
   if (mastery && mastery.score >= 0.8) {
     return "high";
   }
@@ -42,11 +39,7 @@ const bandOf = (
   return completed ? "studied" : "untouched";
 };
 
-/** Dot color for a single lesson, shared by the plan tree and the distribution bar. */
-const masteryDotClass = (
-  mastery: StudyMastery | undefined,
-  completed: boolean
-): string => BAND_DOTS[bandOf(mastery, completed)];
+const masteryDotClass = (mastery: StudyMastery | undefined, completed: boolean): string => BAND_DOTS[bandOf(mastery, completed)];
 
 export type { MasteryBand };
 export { BAND_DOTS, BAND_FILLS, BAND_LABELS, bandOf, masteryDotClass };

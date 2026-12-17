@@ -1,17 +1,17 @@
-import type {
-  StudyGoalConfig,
-  StudyPlanNode,
-  StudySession,
-} from "@neobuni/contracts";
-import { Effect } from "effect";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import type { StudyGoalConfig, StudyPlanNode, StudySession } from "@neobuni/contracts";
+import { createGoal, createStudyPlan, createStudySessions, Database, listEvents, upsertStudyGoalConfig } from "@neobuni/db";
+import { seedTestProfile, testDatabaseLayer } from "@neobuni/db/testing/test-database";
+import { Effect, Layer } from "effect";
+import { AppConfig, buildAppConfig } from "../config";
+import { ENV } from "../env.server";
+import { DiscordService } from "../integrations/discord";
+import { FeishuService } from "../integrations/feishu";
+import { QqService } from "../integrations/qq";
+import { TelegramService } from "../integrations/telegram";
+import { StudyReminderWorker } from "./reminder-worker";
 
-import {
-  runStudyReminderSweep,
-  type StudyReminderConfig,
-  type StudyReminderDeps,
-} from "./reminder-worker";
-
+const baseWorkers = buildAppConfig(ENV, {}).workers;
 const config: StudyGoalConfig = {
   targetAt: "2027-05-23T00:00:00.000Z",
   dailyMinutes: 90,
@@ -21,13 +21,8 @@ const config: StudyGoalConfig = {
   quietHours: null,
   channels: [{ platform: "telegram", targetAlias: "me", targetId: null }],
   syllabusTemplateId: "system-architect-2026",
-  planStyle: {
-    maxLessonMinutes: 45,
-    minLessonMinutes: 20,
-    reviewRatio: 0.35,
-  },
+  planStyle: { maxLessonMinutes: 45, minLessonMinutes: 20, reviewRatio: 0.35 },
 };
-
 const node: StudyPlanNode = {
   id: "lesson-1",
   planId: "plan-1",
@@ -46,7 +41,6 @@ const node: StudyPlanNode = {
   prerequisites: [],
   checkSpecs: [],
 };
-
 const session: StudySession = {
   id: "session-1",
   profileId: "profile-1",
@@ -64,155 +58,166 @@ const session: StudySession = {
   createdAt: "2026-10-25T00:00:00.000Z",
   updatedAt: "2026-10-25T00:00:00.000Z",
 };
-
-const reminderConfig: StudyReminderConfig = {
-  enabled: true,
-  leadMinutes: 60,
-  maxPerDay: 2,
-  tickMs: 60_000,
-};
-
+const reminderConfig = { enabled: true, leadMinutes: 60, maxPerDay: 2, tickMs: 60_000 };
 const now = new Date("2026-10-26T12:00:00.000Z");
-
-const makeDeps = (input?: {
-  events?: Array<{
-    id: string;
-    profileId: string;
-    type: string;
-    payload: Record<string, unknown>;
-    createdAt: string;
-  }>;
-  goalConfig?: StudyGoalConfig;
-  sessions?: StudySession[];
-}): StudyReminderDeps =>
-  ({
-    appendEvent: vi.fn(() => Effect.succeed(null)),
-    getLatestStudyPlan: vi.fn(() =>
-      Effect.succeed({ nodes: [node], plan: { id: "plan-1" } })
+interface Call {
+  input: unknown;
+  profileId: string;
+}
+const record = (calls: Call[]) => (profileId: string, input: unknown) =>
+  Effect.sync(() => {
+    calls.push({ profileId, input });
+    return { delivered: true, messageId: "1" };
+  });
+const noop = {
+  getEffectiveConfig: () => Effect.die(new Error("unused")),
+  getTenantAccessToken: () => Effect.die(new Error("unused")),
+  listTargets: () => Effect.succeed([]),
+  saveConfig: () => Effect.die(new Error("unused")),
+  verifyInteractionSignature: () => false,
+};
+const makeLayer = (calls: Call[], overrides: Partial<typeof reminderConfig> = {}) =>
+  StudyReminderWorker.layer.pipe(
+    Layer.provide(
+      AppConfig.layerTest({
+        workers: { ...baseWorkers, studyReminder: { ...baseWorkers.studyReminder, ...overrides } },
+      })
     ),
-    getStudyGoalConfig: vi.fn(() =>
-      Effect.succeed(input?.goalConfig ?? config)
-    ),
-    listActiveProfiles: vi.fn(() => Effect.succeed([{ id: "profile-1" }])),
-    listEvents: vi.fn(() => Effect.succeed(input?.events ?? [])),
-    listGoals: vi.fn(() => Effect.succeed([{ id: "goal-1" }])),
-    listStudySessions: vi.fn(() =>
-      Effect.succeed(input?.sessions ?? [session])
-    ),
-    sendDiscordMessage: vi.fn(async () => ({})),
-    sendFeishuMessage: vi.fn(async () => ({})),
-    sendQqMessage: vi.fn(async () => ({})),
-    sendTelegramMessage: vi.fn(async () => ({})),
-  }) as unknown as StudyReminderDeps;
-
-beforeEach(() => {
-  vi.clearAllMocks();
-});
-
-describe("runStudyReminderSweep", () => {
-  test("sends a reminder for a session inside the lead window", async () => {
-    const deps = makeDeps();
-
-    const result = await runStudyReminderSweep({
-      config: reminderConfig,
-      deps,
-      now,
-    });
-
-    expect(deps.sendTelegramMessage).toHaveBeenCalledTimes(1);
-    expect(deps.sendTelegramMessage).toHaveBeenCalledWith(
-      "profile-1",
-      expect.objectContaining({
-        message: expect.objectContaining({ type: "text" }),
-        targetAlias: "me",
+    Layer.provide(Layer.succeed(TelegramService, TelegramService.of({ ...noop, sendMessage: record(calls) } as never))),
+    Layer.provide(Layer.succeed(DiscordService, DiscordService.of({ ...noop, sendMessage: record([]) } as never))),
+    Layer.provide(Layer.succeed(FeishuService, FeishuService.of({ ...noop, sendMessage: record([]) } as never))),
+    Layer.provide(Layer.succeed(QqService, QqService.of({ ...noop, sendMessage: record([]) } as never))),
+    Layer.provideMerge(testDatabaseLayer("study-reminder-worker"))
+  );
+const seedEvent = (input: { createdAt: string; payload: Record<string, unknown>; type: string }) =>
+  Effect.gen(function* () {
+    const { client } = yield* Database;
+    yield* Effect.promise(() =>
+      client.execute({
+        sql: "INSERT INTO events (id, profile_id, type, payload_json, created_at) VALUES (?, ?, ?, ?, ?)",
+        args: [crypto.randomUUID(), "profile-1", input.type, JSON.stringify(input.payload), input.createdAt],
       })
     );
-    expect(deps.appendEvent).toHaveBeenCalledWith(
-      "profile-1",
-      "study.reminder_sent",
-      expect.objectContaining({ sessionId: "session-1" })
-    );
-    expect(result).toMatchObject({ delivered: 1, reminderCount: 1 });
   });
-
-  test("does not send during quiet hours", async () => {
-    const deps = makeDeps({
-      goalConfig: {
-        ...config,
-        quietHours: { start: "19:00", end: "21:00" },
+const seedStudy = (input?: {
+  events?: Array<{ createdAt: string; payload: Record<string, unknown>; type: string }>;
+  goalConfig?: StudyGoalConfig;
+  sessions?: StudySession[];
+}) =>
+  Effect.gen(function* () {
+    yield* seedTestProfile({ email: "study-reminder@example.com" });
+    const goal = yield* createGoal({
+      id: "goal-1",
+      profileId: "profile-1",
+      title: "Pass the exam",
+      desiredOutcome: "Pass",
+      status: "active",
+      horizon: "project",
+      successCriteria: [],
+      constraints: [],
+      autonomyMode: "collaborate",
+      planVersion: 0,
+      nextReviewAt: null,
+    });
+    yield* upsertStudyGoalConfig({ goalId: goal.id, profileId: "profile-1", config: input?.goalConfig ?? config });
+    yield* createStudyPlan({
+      plan: {
+        id: "plan-1",
+        profileId: "profile-1",
+        goalId: goal.id,
+        version: 1,
+        status: "active",
+        templateId: "system-architect-2026",
+        diagnostics: [],
+        activatedAt: "2026-10-25T00:00:00.000Z",
       },
+      nodes: [node],
     });
-
-    await runStudyReminderSweep({ config: reminderConfig, deps, now });
-
-    expect(deps.sendTelegramMessage).not.toHaveBeenCalled();
+    yield* createStudySessions((input?.sessions ?? [session]).map((item) => ({ ...item, profileId: "profile-1", goalId: goal.id })));
+    for (const event of input?.events ?? []) {
+      yield* seedEvent(event);
+    }
   });
+const sweep = (seedInput?: Parameters<typeof seedStudy>[0], calls: Call[] = []) =>
+  Effect.gen(function* () {
+    yield* seedStudy(seedInput);
+    const worker = yield* StudyReminderWorker;
+    const result = yield* worker.runSweep({ config: reminderConfig, now });
+    return { events: yield* listEvents("profile-1"), result };
+  }).pipe(Effect.provide(makeLayer(calls)));
 
-  test("does not resend a reminder for the same session", async () => {
-    const deps = makeDeps({
-      events: [
+describe("StudyReminderWorker", () => {
+  it.effect("sends a reminder for a session inside the lead window", () =>
+    Effect.gen(function* () {
+      const calls: Call[] = [];
+      const { events, result } = yield* sweep(undefined, calls);
+      expect(result).toMatchObject({ delivered: 1, reminderCount: 1 });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.profileId).toBe("profile-1");
+      expect(calls[0]?.input).toMatchObject({ message: { type: "text" }, targetAlias: "me" });
+      expect(events.find((event) => event.type === "study.reminder_sent")?.payload).toMatchObject({
+        sessionId: "session-1",
+      });
+    })
+  );
+
+  it.effect("does not send during quiet hours", () =>
+    Effect.gen(function* () {
+      const calls: Call[] = [];
+      yield* sweep({ goalConfig: { ...config, quietHours: { start: "19:00", end: "21:00" } } }, calls);
+      expect(calls).toHaveLength(0);
+    })
+  );
+
+  it.effect("does not resend a reminder for the same session", () =>
+    Effect.gen(function* () {
+      const calls: Call[] = [];
+      yield* sweep(
         {
-          id: "event-1",
-          profileId: "profile-1",
-          type: "study.reminder_sent",
-          payload: { scheduledFor: "2026-10-26T20:30", sessionId: "session-1" },
-          createdAt: "2026-10-26T12:00:00.000Z",
+          events: [
+            {
+              createdAt: "2026-10-26T12:00:00.000Z",
+              payload: { scheduledFor: "2026-10-26T20:30", sessionId: "session-1" },
+              type: "study.reminder_sent",
+            },
+          ],
         },
-      ],
-    });
+        calls
+      );
+      expect(calls).toHaveLength(0);
+    })
+  );
 
-    await runStudyReminderSweep({ config: reminderConfig, deps, now });
-
-    expect(deps.sendTelegramMessage).not.toHaveBeenCalled();
-  });
-
-  test("respects the daily reminder cap", async () => {
-    const deps = makeDeps({
-      events: [
+  it.effect("respects the daily reminder cap", () =>
+    Effect.gen(function* () {
+      const calls: Call[] = [];
+      yield* sweep(
         {
-          id: "event-1",
-          profileId: "profile-1",
-          type: "study.reminder_sent",
-          payload: { sessionId: "old-1" },
-          createdAt: "2026-10-26T01:00:00.000Z",
+          events: [
+            { createdAt: "2026-10-26T01:00:00.000Z", payload: { sessionId: "old-1" }, type: "study.reminder_sent" },
+            { createdAt: "2026-10-26T02:00:00.000Z", payload: { sessionId: "old-2" }, type: "study.reminder_sent" },
+          ],
         },
-        {
-          id: "event-2",
-          profileId: "profile-1",
-          type: "study.reminder_sent",
-          payload: { sessionId: "old-2" },
-          createdAt: "2026-10-26T02:00:00.000Z",
-        },
-      ],
-    });
+        calls
+      );
+      expect(calls).toHaveLength(0);
+    })
+  );
 
-    await runStudyReminderSweep({ config: reminderConfig, deps, now });
+  it.effect("still reminds for a session missed earlier today", () =>
+    Effect.gen(function* () {
+      const calls: Call[] = [];
+      yield* sweep({ sessions: [{ ...session, scheduledFor: "2026-10-26T18:00" }] }, calls);
+      expect(calls).toHaveLength(1);
+    })
+  );
 
-    expect(deps.sendTelegramMessage).not.toHaveBeenCalled();
-  });
-
-  test("still reminds for a session missed earlier today", async () => {
-    const deps = makeDeps({
-      sessions: [{ ...session, scheduledFor: "2026-10-26T18:00" }],
-    });
-
-    await runStudyReminderSweep({ config: reminderConfig, deps, now });
-
-    expect(deps.sendTelegramMessage).toHaveBeenCalledTimes(1);
-  });
-
-  test("does nothing when there are no channels", async () => {
-    const deps = makeDeps({
-      goalConfig: { ...config, channels: [] },
-    });
-
-    const result = await runStudyReminderSweep({
-      config: reminderConfig,
-      deps,
-      now,
-    });
-
-    expect(deps.sendTelegramMessage).not.toHaveBeenCalled();
-    expect(result.reminderCount).toBe(0);
-  });
+  it.effect("does nothing when there are no channels", () =>
+    Effect.gen(function* () {
+      const calls: Call[] = [];
+      const { result } = yield* sweep({ goalConfig: { ...config, channels: [] } }, calls);
+      expect(calls).toHaveLength(0);
+      expect(result.reminderCount).toBe(0);
+    })
+  );
 });

@@ -1,15 +1,6 @@
-import type {
-  CompiledExpressionSet,
-  GoalPromptContext,
-  PromptSection,
-  ProviderPromptPacket,
-  WorkingMemory,
-} from "@neobuni/contracts";
+import type { CompiledExpressionSet, GoalPromptContext, PromptSection, ProviderPromptPacket, WorkingMemory } from "@neobuni/contracts";
 
-import {
-  buildSoulRuntimePrompt,
-  type SoulRuntimeState,
-} from "../soul/soul-runtime";
+import { buildSoulRuntimePrompt, type SoulRuntimeState } from "../soul/soul-runtime";
 
 interface PromptRecalledMemory {
   content: string;
@@ -28,37 +19,21 @@ interface SystemPromptContext {
   workingMemory?: WorkingMemory;
 }
 
-const formatMemories = (memories: PromptRecalledMemory[]): string =>
-  memories.map((memory) => `- [${memory.type}] ${memory.content}`).join("\n");
+const formatMemories = (memories: PromptRecalledMemory[]): string => memories.map((memory) => `- [${memory.type}] ${memory.content}`).join("\n");
 
-const formatWorkingMemorySection = (
-  title: string,
-  items: Array<{ content: string }>
-) =>
-  items.length > 0
-    ? `${title}:\n${items.map((item) => `- ${item.content}`).join("\n")}`
-    : "";
+const formatWorkingMemorySection = (title: string, items: Array<{ content: string }>) =>
+  items.length > 0 ? `${title}:\n${items.map((item) => `- ${item.content}`).join("\n")}` : "";
 
 const formatWorkingMemory = (workingMemory: WorkingMemory) => {
   const sections = [
     `Focus: ${workingMemory.focus}`,
-    formatWorkingMemorySection(
-      "Relationship state",
-      workingMemory.relationshipState
-    ),
+    formatWorkingMemorySection("Relationship state", workingMemory.relationshipState),
     formatWorkingMemorySection("Emotional state", workingMemory.emotionalState),
-    formatWorkingMemorySection(
-      "Personal context",
-      workingMemory.personalContext
-    ),
+    formatWorkingMemorySection("Personal context", workingMemory.personalContext),
     formatWorkingMemorySection("Active tasks", workingMemory.activeTasks),
     formatWorkingMemorySection("World facts", workingMemory.worldFacts),
-    workingMemory.openLoops.length > 0
-      ? `Open loops:\n${workingMemory.openLoops.map((item) => `- ${item.summary}`).join("\n")}`
-      : "",
-    workingMemory.constraints.length > 0
-      ? `Constraints:\n${workingMemory.constraints.map((item) => `- [${item.kind}] ${item.content}`).join("\n")}`
-      : "",
+    workingMemory.openLoops.length > 0 ? `Open loops:\n${workingMemory.openLoops.map((item) => `- ${item.summary}`).join("\n")}` : "",
+    workingMemory.constraints.length > 0 ? `Constraints:\n${workingMemory.constraints.map((item) => `- [${item.kind}] ${item.content}`).join("\n")}` : "",
     workingMemory.actionCandidates.length > 0
       ? `Action candidates:\n${workingMemory.actionCandidates.map((item) => `- [${item.kind}] ${item.content} (score ${item.score.toFixed(2)})`).join("\n")}`
       : "",
@@ -68,13 +43,9 @@ const formatWorkingMemory = (workingMemory: WorkingMemory) => {
 };
 
 const formatGoalContext = (goalContext: GoalPromptContext) => {
-  const goals = goalContext.activeGoals.map(
-    (goal) =>
-      `- Goal: ${goal.title}\n  Desired outcome: ${goal.desiredOutcome}\n  Horizon: ${goal.horizon}`
-  );
+  const goals = goalContext.activeGoals.map((goal) => `- Goal: ${goal.title}\n  Desired outcome: ${goal.desiredOutcome}\n  Horizon: ${goal.horizon}`);
   const commitments = goalContext.openCommitments.map(
-    (commitment) =>
-      `- ${commitment.status === "blocked" ? "Blocked" : "Open"}: ${commitment.title}${commitment.dueAt ? ` (due ${commitment.dueAt})` : ""}`
+    (commitment) => `- ${commitment.status === "blocked" ? "Blocked" : "Open"}: ${commitment.title}${commitment.dueAt ? ` (due ${commitment.dueAt})` : ""}`
   );
   return [
     "Active goal context (private; use it to keep help relevant, but do not claim progress or execute actions without evidence and authorization):",
@@ -103,21 +74,14 @@ const TOOL_SEMANTICS_PROMPT = [
   "- send_qq_message only delivers the provided QQ message payload. It does not read inbound QQ events or reopen a delivery window for you.",
 ].join("\n");
 
-const compactSection = (section: PromptSection | null) =>
-  section && section.body.trim().length > 0 ? [section] : [];
+const compactSection = (section: PromptSection | null) => (section && section.body.trim().length > 0 ? [section] : []);
 
-const compilePromptPacket = (
-  context: SystemPromptContext
-): ProviderPromptPacket => {
+const compilePromptPacket = (context: SystemPromptContext): ProviderPromptPacket => {
   const sections = [
     ...compactSection({
       key: "identity",
       title: "Identity",
-      body: [
-        `You are ${context.aiName}.`,
-        `The user's name is ${context.userName}.`,
-        context.userPersona ? `User context: ${context.userPersona}` : "",
-      ]
+      body: [`You are ${context.aiName}.`, `The user's name is ${context.userName}.`, context.userPersona ? `User context: ${context.userPersona}` : ""]
         .filter(Boolean)
         .join("\n"),
     }),
@@ -140,9 +104,7 @@ const compilePromptPacket = (
         : null
     ),
     ...compactSection(
-      context.goalContext &&
-        (context.goalContext.activeGoals.length > 0 ||
-          context.goalContext.openCommitments.length > 0)
+      context.goalContext && (context.goalContext.activeGoals.length > 0 || context.goalContext.openCommitments.length > 0)
         ? {
             key: "goal_context",
             title: "Active Goal Context",

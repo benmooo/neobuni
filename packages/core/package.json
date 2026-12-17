@@ -15,7 +15,9 @@
     "@neobuni/contracts": "workspace:*"
   },
   "devDependencies": {
+    "@effect/vitest": "4.0.5",
     "@neobuni/config": "workspace:*",
+    "effect": "4.0.5",
     "typescript": "catalog:",
     "vitest": "5.0.3"
   }

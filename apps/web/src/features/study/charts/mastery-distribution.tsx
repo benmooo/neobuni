@@ -1,20 +1,9 @@
 import type { StudyMastery, StudyPlanNode } from "@neobuni/contracts";
 
 import { META } from "../lesson/styles";
-import {
-  BAND_FILLS,
-  BAND_LABELS,
-  bandOf,
-  type MasteryBand,
-} from "./mastery-bands";
+import { BAND_FILLS, BAND_LABELS, bandOf, type MasteryBand } from "./mastery-bands";
 
-const BAND_ORDER: MasteryBand[] = [
-  "high",
-  "mid",
-  "low",
-  "studied",
-  "untouched",
-];
+const BAND_ORDER: MasteryBand[] = ["high", "mid", "low", "studied", "untouched"];
 
 interface MasteryDistributionProps {
   completed: Set<string>;
@@ -22,15 +11,9 @@ interface MasteryDistributionProps {
   nodes: StudyPlanNode[];
 }
 
-export function MasteryDistribution({
-  completed,
-  masteryByNode,
-  nodes,
-}: MasteryDistributionProps) {
+export function MasteryDistribution({ completed, masteryByNode, nodes }: MasteryDistributionProps) {
   const lessons = nodes.filter((node) => node.kind === "lesson");
-  const counts = new Map<MasteryBand, number>(
-    BAND_ORDER.map((band) => [band, 0])
-  );
+  const counts = new Map<MasteryBand, number>(BAND_ORDER.map((band) => [band, 0]));
 
   for (const lesson of lessons) {
     const band = bandOf(masteryByNode.get(lesson.id), completed.has(lesson.id));
@@ -38,9 +21,7 @@ export function MasteryDistribution({
   }
 
   if (lessons.length === 0) {
-    return (
-      <p className="text-muted-foreground text-xs">还没有生成课程节点。</p>
-    );
+    return <p className="text-muted-foreground text-xs">还没有生成课程节点。</p>;
   }
 
   return (
@@ -52,12 +33,7 @@ export function MasteryDistribution({
             return null;
           }
           return (
-            <div
-              className={BAND_FILLS[band]}
-              key={band}
-              style={{ width: `${(count / lessons.length) * 100}%` }}
-              title={`${BAND_LABELS[band]} · ${count} 节`}
-            />
+            <div className={BAND_FILLS[band]} key={band} style={{ width: `${(count / lessons.length) * 100}%` }} title={`${BAND_LABELS[band]} · ${count} 节`} />
           );
         })}
       </div>
@@ -65,9 +41,7 @@ export function MasteryDistribution({
         {BAND_ORDER.map((band) => (
           <span className="flex items-center gap-1.5" key={band}>
             <span className={`h-2 w-2 shrink-0 ${BAND_FILLS[band]}`} />
-            <span className="text-[0.6875rem] text-muted-foreground">
-              {BAND_LABELS[band]}
-            </span>
+            <span className="text-[0.6875rem] text-muted-foreground">{BAND_LABELS[band]}</span>
             <span className={`${META} ml-auto`}>{counts.get(band) ?? 0}</span>
           </span>
         ))}

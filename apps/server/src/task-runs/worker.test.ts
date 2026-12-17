@@ -1,262 +1,206 @@
-import { runRepo } from "@neobuni/db";
-import { Effect } from "effect";
-import { describe, expect, test } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import { createSchedule, createTaskRun, getTaskRun, listEvents } from "@neobuni/db";
+import { seedTestProfile, testDatabaseLayer } from "@neobuni/db/testing/test-database";
+import { Deferred, Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
+import { AppConfig, buildAppConfig, type TaskRunWorkerConfig } from "../config";
+import { runWorkerTick } from "../effect/worker-loop";
+import { ENV } from "../env.server";
+import { HeadlessTaskTurnRunner, type HeadlessTaskTurnRunnerShape, TaskRunWorker } from "./worker";
 
-import { executeClaimedTaskRun } from "./worker";
+const baseWorkers = buildAppConfig(ENV, {}).workers;
+const configLayer = (overrides: Partial<TaskRunWorkerConfig> = {}) =>
+  AppConfig.layerTest({
+    workers: { ...baseWorkers, taskRun: { ...baseWorkers.taskRun, ...overrides } },
+  });
+const makeLayer = (run: HeadlessTaskTurnRunnerShape["run"], overrides?: Partial<TaskRunWorkerConfig>) =>
+  TaskRunWorker.layer.pipe(
+    Layer.provide(configLayer(overrides)),
+    Layer.provide(Layer.succeed(HeadlessTaskTurnRunner, HeadlessTaskTurnRunner.of({ run }))),
+    Layer.provideMerge(testDatabaseLayer("task-runs-worker"))
+  );
+const result = {
+  runtimeTurnId: "turn-1",
+  assistantText: "done",
+  providerOutcome: "completed",
+  transcript: null,
+};
+const seedTaskRun = (input?: { inputSnapshot?: Record<string, unknown> | null; maxAttempts?: number; toolPolicySnapshot?: Record<string, unknown> }) =>
+  Effect.gen(function* () {
+    yield* seedTestProfile({ email: "task-run@example.com" });
+    const schedule = yield* createSchedule("profile-1", {
+      type: "monitor",
+      title: "Scheduled task",
+      content: "Fetch data and send it.",
+      triggerAt: "2026-06-01T08:00:00.000Z",
+      cronExpr: "0 8 * * *",
+      timezone: "UTC",
+      metadata: {},
+    });
+    return yield* createTaskRun({
+      profileId: "profile-1",
+      scheduleId: schedule.id,
+      scheduledFor: "2026-06-01T08:00:00.000Z",
+      promptSnapshot: "Fetch data and send it.",
+      toolPolicySnapshot: input?.toolPolicySnapshot ?? {
+        toolAllowlist: ["send_chat_message"],
+        timeoutMs: 120_000,
+      },
+      inputSnapshot: input?.inputSnapshot ?? { deliveryIntent: { conversationId: "conversation-1" } },
+      maxAttempts: input?.maxAttempts,
+    });
+  });
+const nowIso = "2026-06-01T09:00:00.000Z";
+const eventTypes = () => Effect.map(listEvents("profile-1"), (events) => events.map((event) => event.type).sort());
 
-const makeTaskRun = (
-  overrides: Partial<{
-    id: string;
-    profileId: string;
-    scheduleId: string;
-    status:
-      | "queued"
-      | "claimed"
-      | "running"
-      | "succeeded"
-      | "failed"
-      | "retry_scheduled"
-      | "cancelled";
-    scheduledFor: string;
-    promptSnapshot: string;
-    toolPolicySnapshot: Record<string, unknown> | null;
-    inputSnapshot: Record<string, unknown> | null;
-    attempt: number;
-    maxAttempts: number;
-    leaseOwner: string | null;
-    leaseExpiresAt: string | null;
-    heartbeatAt: string | null;
-    nextRetryAt: string | null;
-    runtimeTurnId: string | null;
-    result: Record<string, unknown> | null;
-    error: Record<string, unknown> | null;
-    createdAt: string;
-    startedAt: string | null;
-    finishedAt: string | null;
-    updatedAt: string;
-  }> = {}
-) => ({
-  id: overrides.id ?? "task-run-1",
-  profileId: overrides.profileId ?? "profile-1",
-  scheduleId: overrides.scheduleId ?? "schedule-1",
-  status: overrides.status ?? "queued",
-  scheduledFor: overrides.scheduledFor ?? "2026-06-01T08:00:00.000Z",
-  promptSnapshot: overrides.promptSnapshot ?? "Fetch data and send it.",
-  toolPolicySnapshot: overrides.toolPolicySnapshot ?? {
-    toolAllowlist: ["send_chat_message"],
-    timeoutMs: 120_000,
-  },
-  inputSnapshot: overrides.inputSnapshot ?? {
-    deliveryIntent: {
-      conversationId: "conversation-1",
-    },
-  },
-  attempt: overrides.attempt ?? 0,
-  maxAttempts: overrides.maxAttempts ?? 3,
-  leaseOwner: overrides.leaseOwner ?? null,
-  leaseExpiresAt: overrides.leaseExpiresAt ?? null,
-  heartbeatAt: overrides.heartbeatAt ?? null,
-  nextRetryAt: overrides.nextRetryAt ?? null,
-  runtimeTurnId: overrides.runtimeTurnId ?? null,
-  result: overrides.result ?? null,
-  error: overrides.error ?? null,
-  createdAt: overrides.createdAt ?? "2026-06-01T07:00:00.000Z",
-  startedAt: overrides.startedAt ?? null,
-  finishedAt: overrides.finishedAt ?? null,
-  updatedAt: overrides.updatedAt ?? "2026-06-01T07:00:00.000Z",
-});
-
-describe("executeClaimedTaskRun", () => {
-  test("claims, runs, and completes a task run", async () => {
+describe("TaskRunWorker", () => {
+  it.effect("claims, runs, and completes a task run", () => {
     const calls: string[] = [];
-
-    const result = await runRepo(
-      executeClaimedTaskRun({
-        nowIso: "2026-06-01T09:00:00.000Z",
-        workerId: "worker-1",
-        config: {
-          enabled: true,
-          tickMs: 15_000,
-          limitPerProfile: 10,
-          leaseMs: 60_000,
-          retryDelayMs: 60_000,
-          timeoutMs: 120_000,
-        },
-        taskRun: makeTaskRun(),
-        deps: {
-          claimTaskRun: () => Effect.succeed(makeTaskRun() as never),
-          startTaskRun: () =>
-            Effect.sync(() => {
-              calls.push("start");
-              return makeTaskRun({ status: "queued", attempt: 1 }) as never;
-            }),
-          attachTaskRunRuntimeTurn: (_taskRunId, runtimeTurnId) =>
-            Effect.sync(() => {
-              calls.push(`attach:${runtimeTurnId}`);
-              return makeTaskRun({ runtimeTurnId }) as never;
-            }),
-          runHeadlessTaskTurn: async (input) => {
-            await input.onTurnCreated?.("turn-1");
-            calls.push("run");
-            return {
-              runtimeTurnId: "turn-1",
-              assistantText: "done",
-              providerOutcome: "completed",
-              transcript: null,
-            };
-          },
-          completeTaskRun: () =>
-            Effect.sync(() => {
-              calls.push("complete");
-              return makeTaskRun({ status: "succeeded" }) as never;
-            }),
-          appendEvent: (_profileId, type) =>
-            Effect.sync(() => {
-              calls.push(`event:${type}`);
-              return { id: "event-1" } as never;
-            }),
-        },
+    const layer = makeLayer((input) =>
+      Effect.gen(function* () {
+        calls.push("run");
+        if (input.onTurnCreated) {
+          yield* input.onTurnCreated("turn-1");
+        }
+        calls.push("attached");
+        return result;
       })
     );
-
-    expect(result).toEqual({
-      claimed: true,
-      succeeded: true,
-      failed: false,
-    });
-    expect(calls).toEqual([
-      "start",
-      "event:task_run.started",
-      "attach:turn-1",
-      "run",
-      "complete",
-      "event:task_run.succeeded",
-    ]);
+    return Effect.gen(function* () {
+      const taskRun = yield* seedTaskRun();
+      const worker = yield* TaskRunWorker;
+      expect(yield* worker.executeClaimed({ nowIso, workerId: "worker-1", taskRun })).toEqual({
+        claimed: true,
+        succeeded: true,
+        failed: false,
+      });
+      expect(calls).toEqual(["run", "attached"]);
+      expect(yield* getTaskRun(taskRun.id)).toMatchObject({
+        status: "succeeded",
+        attempt: 1,
+        runtimeTurnId: "turn-1",
+        result: { assistantText: "done", providerOutcome: "completed", transcript: null },
+      });
+      expect(yield* eventTypes()).toEqual(["task_run.started", "task_run.succeeded"]);
+    }).pipe(Effect.provide(layer));
   });
 
-  test("schedules retry when the headless run fails", async () => {
-    const calls: string[] = [];
+  it.effect("schedules retry when the headless run fails", () =>
+    Effect.gen(function* () {
+      const taskRun = yield* seedTaskRun();
+      const worker = yield* TaskRunWorker;
+      expect(yield* worker.executeClaimed({ nowIso, workerId: "worker-1", taskRun })).toEqual({
+        claimed: true,
+        succeeded: false,
+        failed: true,
+      });
+      const failed = yield* getTaskRun(taskRun.id);
+      expect(failed).toMatchObject({
+        status: "retry_scheduled",
+        attempt: 1,
+        error: { message: "provider failed" },
+      });
+      expect(Date.parse(failed?.nextRetryAt ?? "") - Date.parse(failed?.updatedAt ?? "")).toBe(60_000);
+      expect(yield* eventTypes()).toEqual(["task_run.failed", "task_run.started"]);
+    }).pipe(Effect.provide(makeLayer(() => Effect.fail(new Error("provider failed")))))
+  );
 
-    const result = await runRepo(
-      executeClaimedTaskRun({
-        nowIso: "2026-06-01T09:00:00.000Z",
-        workerId: "worker-1",
-        config: {
-          enabled: true,
-          tickMs: 15_000,
-          limitPerProfile: 10,
-          leaseMs: 60_000,
-          retryDelayMs: 60_000,
-          timeoutMs: 120_000,
-        },
-        taskRun: makeTaskRun(),
-        deps: {
-          claimTaskRun: () => Effect.succeed(makeTaskRun() as never),
-          startTaskRun: () =>
-            Effect.sync(() => {
-              calls.push("start");
-              return makeTaskRun({ attempt: 1 }) as never;
-            }),
-          runHeadlessTaskTurn: async () => {
-            throw new Error("provider failed");
-          },
-          failTaskRun: () =>
-            Effect.sync(() => {
-              calls.push("fail");
-              return makeTaskRun({
-                status: "retry_scheduled",
-                attempt: 1,
-              }) as never;
-            }),
-          appendEvent: (_profileId, type) =>
-            Effect.sync(() => {
-              calls.push(`event:${type}`);
-              return { id: "event-1" } as never;
-            }),
-        },
-      })
-    );
-
-    expect(result).toEqual({
-      claimed: true,
-      succeeded: false,
-      failed: true,
-    });
-    expect(calls).toEqual([
-      "start",
-      "event:task_run.started",
-      "fail",
-      "event:task_run.failed",
-    ]);
-  });
-
-  test("runs channel delivery schedules with a public-safe surface policy", async () => {
+  it.effect("runs channel delivery schedules with a public-safe surface policy", () => {
     let capturedSurface: string | null = null;
-
-    const result = await runRepo(
-      executeClaimedTaskRun({
-        nowIso: "2026-06-01T09:00:00.000Z",
-        workerId: "worker-1",
-        config: {
-          enabled: true,
-          tickMs: 15_000,
-          limitPerProfile: 10,
-          leaseMs: 60_000,
-          retryDelayMs: 60_000,
-          timeoutMs: 120_000,
-        },
-        taskRun: makeTaskRun({
-          inputSnapshot: {
-            deliveryIntent: {
-              conversationId: null,
-              channelTarget: {
-                platform: "telegram",
-                targetId: "-1001234567890",
-              },
-            },
-          },
-        }),
-        deps: {
-          claimTaskRun: () =>
-            Effect.succeed(
-              makeTaskRun({
-                inputSnapshot: {
-                  deliveryIntent: {
-                    conversationId: null,
-                    channelTarget: {
-                      platform: "telegram",
-                      targetId: "-1001234567890",
-                    },
-                  },
-                },
-              }) as never
-            ),
-          startTaskRun: () =>
-            Effect.succeed(makeTaskRun({ attempt: 1 }) as never),
-          attachTaskRunRuntimeTurn: () =>
-            Effect.succeed(makeTaskRun() as never),
-          runHeadlessTaskTurn: async (input) => {
-            capturedSurface = input.surfacePolicy?.surface ?? null;
-            await input.onTurnCreated?.("turn-1");
-            return {
-              runtimeTurnId: "turn-1",
-              assistantText: "done",
-              providerOutcome: "completed",
-              transcript: null,
-            };
-          },
-          completeTaskRun: () =>
-            Effect.succeed(makeTaskRun({ status: "succeeded" }) as never),
-          appendEvent: () => Effect.succeed({ id: "event-1" } as never),
-        },
+    const layer = makeLayer((input) =>
+      Effect.sync(() => {
+        capturedSurface = input.surfacePolicy?.surface ?? null;
+        return result;
       })
     );
-
-    expect(result).toEqual({
-      claimed: true,
-      succeeded: true,
-      failed: false,
-    });
-    expect(capturedSurface ?? "").toBe("task_run_public_safe");
+    return Effect.gen(function* () {
+      const taskRun = yield* seedTaskRun({
+        inputSnapshot: {
+          deliveryIntent: {
+            conversationId: null,
+            channelTarget: { platform: "telegram", targetId: "-1001234567890" },
+          },
+        },
+      });
+      const worker = yield* TaskRunWorker;
+      expect(yield* worker.executeClaimed({ nowIso, workerId: "worker-1", taskRun })).toEqual({
+        claimed: true,
+        succeeded: true,
+        failed: false,
+      });
+      expect(capturedSurface ?? "").toBe("task_run_public_safe");
+    }).pipe(Effect.provide(layer));
   });
+
+  it.effect("fails the task run when the turn exceeds its timeout", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const layer = makeLayer(
+        () =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(started, undefined);
+            yield* Effect.never;
+            return result;
+          }),
+        { timeoutMs: 1000 }
+      );
+      return yield* Effect.gen(function* () {
+        const taskRun = yield* seedTaskRun({ toolPolicySnapshot: { timeoutMs: 1000 } });
+        const worker = yield* TaskRunWorker;
+        const fiber = yield* Effect.forkChild(worker.executeClaimed({ nowIso, workerId: "worker-1", taskRun }));
+        yield* Deferred.await(started);
+        yield* TestClock.adjust("1000 millis");
+        expect(yield* Fiber.join(fiber)).toEqual({ claimed: true, succeeded: false, failed: true });
+        expect(yield* getTaskRun(taskRun.id)).toMatchObject({
+          status: "retry_scheduled",
+          error: { message: "Headless task turn timed out after 1000ms" },
+        });
+      }).pipe(Effect.provide(layer));
+    })
+  );
+
+  it.effect("attaches the runtime turn before failing", () =>
+    Effect.gen(function* () {
+      const taskRun = yield* seedTaskRun();
+      const worker = yield* TaskRunWorker;
+      expect(yield* worker.executeClaimed({ nowIso, workerId: "worker-1", taskRun })).toEqual({
+        claimed: true,
+        succeeded: false,
+        failed: true,
+      });
+      expect(yield* getTaskRun(taskRun.id)).toMatchObject({
+        status: "retry_scheduled",
+        runtimeTurnId: "turn-attached",
+      });
+    }).pipe(
+      Effect.provide(
+        makeLayer((input) =>
+          Effect.gen(function* () {
+            if (input.onTurnCreated) {
+              yield* input.onTurnCreated("turn-attached");
+            }
+            return yield* Effect.fail(new Error("failed after attach"));
+          })
+        )
+      )
+    )
+  );
+
+  it.effect("retries failed worker ticks with backoff", () =>
+    Effect.gen(function* () {
+      let attempts = 0;
+      const fiber = yield* Effect.forkChild(
+        runWorkerTick(
+          "test-worker",
+          Effect.gen(function* () {
+            attempts += 1;
+            return yield* Effect.fail(new Error("tick failed"));
+          })
+        )
+      );
+      yield* TestClock.adjust("1 minute");
+      yield* Fiber.join(fiber);
+      expect(attempts).toBe(4);
+    })
+  );
 });

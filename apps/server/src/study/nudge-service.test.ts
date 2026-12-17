@@ -1,17 +1,7 @@
-import type {
-  StudyGoalConfig,
-  StudyPlanNode,
-  StudySession,
-} from "@neobuni/contracts";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@effect/vitest";
+import type { StudyGoalConfig, StudyPlanNode, StudySession } from "@neobuni/contracts";
 
-import {
-  buildStudyNudges,
-  countNudgesOnDate,
-  deliveredNudgeKeys,
-  readNudgeSettings,
-  type StudyNudgeEvent,
-} from "./nudge-service";
+import { buildStudyNudges, countNudgesOnDate, deliveredNudgeKeys, readNudgeSettings, type StudyNudgeEvent } from "./nudge-service";
 
 const config: StudyGoalConfig = {
   channels: [{ platform: "telegram", targetAlias: "me", targetId: null }],
@@ -48,9 +38,7 @@ const node = (id: string, title: string): StudyPlanNode => ({
   whatText: "what",
 });
 
-const session = (
-  overrides: Partial<StudySession> & Pick<StudySession, "id" | "scheduledFor">
-): StudySession =>
+const session = (overrides: Partial<StudySession> & Pick<StudySession, "id" | "scheduledFor">): StudySession =>
   ({
     actualMinutes: null,
     completedAt: null,
@@ -67,13 +55,7 @@ const session = (
     ...overrides,
   }) as StudySession;
 
-const build = (input: {
-  events?: StudyNudgeEvent[];
-  localDate?: string;
-  nodes?: StudyPlanNode[];
-  nowLocalDateTime: string;
-  sessions: StudySession[];
-}) =>
+const build = (input: { events?: StudyNudgeEvent[]; localDate?: string; nodes?: StudyPlanNode[]; nowLocalDateTime: string; sessions: StudySession[] }) =>
   buildStudyNudges({
     config,
     events: input.events ?? [],
@@ -97,10 +79,7 @@ describe("buildStudyNudges", () => {
           scheduledFor: "2026-10-26T21:20",
         }),
       ],
-      nodes: [
-        node("lesson-1", "Quality attributes"),
-        node("lesson-2", "Tactics"),
-      ],
+      nodes: [node("lesson-1", "Quality attributes"), node("lesson-2", "Tactics")],
     });
 
     expect(nudges.map((nudge) => nudge.kind)).toEqual(["daily_plan"]);
@@ -171,10 +150,7 @@ describe("buildStudyNudges", () => {
       ],
     });
 
-    expect(nudges.map((nudge) => nudge.kind)).toEqual([
-      "session_due",
-      "wrap_up",
-    ]);
+    expect(nudges.map((nudge) => nudge.kind)).toEqual(["session_due", "wrap_up"]);
     expect(nudges[1]?.text).toContain("今天完成 1/2 节 · 35 分钟。");
   });
 

@@ -7,13 +7,9 @@ interface LocalTimeParts {
   hour: number;
 }
 
-const clamp = (value: number) =>
-  Math.min(1, Math.max(0, Math.round(value * 100) / 100));
+const clamp = (value: number) => Math.min(1, Math.max(0, Math.round(value * 100) / 100));
 
-const getLocalTimeParts = (
-  now: string,
-  timeZone: string
-): LocalTimeParts | null => {
+const getLocalTimeParts = (now: string, timeZone: string): LocalTimeParts | null => {
   const date = new Date(now);
 
   if (Number.isNaN(date.getTime())) {
@@ -28,9 +24,7 @@ const getLocalTimeParts = (
   });
   const parts = formatter.formatToParts(date);
   const weekday = parts.find((part) => part.type === "weekday")?.value ?? null;
-  const hour = Number(
-    parts.find((part) => part.type === "hour")?.value ?? "NaN"
-  );
+  const hour = Number(parts.find((part) => part.type === "hour")?.value ?? "NaN");
 
   if (!(weekday && Number.isFinite(hour))) {
     return null;
@@ -87,10 +81,7 @@ const getTimeContextScore = (hour: number, isWeekend: boolean) => {
   return 0.28;
 };
 
-const adaptEnvironmentalSignals = (input: {
-  now: string;
-  effectiveTimezone: string;
-}): SignalSet["environmentalSignals"] => {
+const adaptEnvironmentalSignals = (input: { now: string; effectiveTimezone: string }): SignalSet["environmentalSignals"] => {
   const localTime = getLocalTimeParts(input.now, input.effectiveTimezone);
 
   if (!localTime) {
@@ -100,8 +91,7 @@ const adaptEnvironmentalSignals = (input: {
   const isWeekend = localTime.dayOfWeek === 0 || localTime.dayOfWeek === 6;
   const dayPart = getDayPart(localTime.hour);
   const quietHours = dayPart === "quiet_hours";
-  const offHours =
-    quietHours || dayPart === "early_morning" || dayPart === "late_evening";
+  const offHours = quietHours || dayPart === "early_morning" || dayPart === "late_evening";
 
   const signal: EnvironmentalSignal = {
     kind: "time_context",

@@ -1,3 +1,4 @@
+import { AuthError } from "@neobuni/contracts";
 import { Resend } from "resend";
 
 interface AuthEmailUser {
@@ -14,12 +15,7 @@ const defaultFromEmail = "Buni <onboarding@resend.dev>";
 const defaultAppUrl = "http://localhost:5173";
 
 const escapeHtml = (value: string) =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+  value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 
 export interface EmailConfig {
   appUrl: string;
@@ -31,14 +27,13 @@ const getResendClient = (config: EmailConfig) => {
   const apiKey = config.resendApiKey?.trim();
 
   if (!apiKey) {
-    throw new Error("RESEND_API_KEY is required for auth email flows.");
+    throw new AuthError({ operation: "authEmail", message: "RESEND_API_KEY is required for auth email flows." });
   }
 
   return new Resend(apiKey);
 };
 
-const getFromEmail = (config: EmailConfig) =>
-  config.fromEmail?.trim() || defaultFromEmail;
+const getFromEmail = (config: EmailConfig) => config.fromEmail?.trim() || defaultFromEmail;
 
 const toGreetingName = (user: AuthEmailUser) => user.name?.trim() || user.email;
 
@@ -106,10 +101,7 @@ const buildEmailShell = (input: {
 `;
 };
 
-const buildResetPasswordEmail = (
-  { user, url }: ResetPasswordEmailInput,
-  config: EmailConfig
-) => {
+const buildResetPasswordEmail = ({ user, url }: ResetPasswordEmailInput, config: EmailConfig) => {
   const greetingName = toGreetingName(user);
   const appUrl = config.appUrl || defaultAppUrl;
 
@@ -158,16 +150,13 @@ const sendEmail = async (
   });
 
   if (result.error) {
-    throw new Error(`Failed to send auth email: ${result.error.message}`);
+    throw new AuthError({ operation: "authEmail", message: `Failed to send auth email: ${result.error.message}` });
   }
 
   return result.data;
 };
 
-const sendResetPasswordEmail = async (
-  input: ResetPasswordEmailInput,
-  config: EmailConfig
-) => {
+const sendResetPasswordEmail = async (input: ResetPasswordEmailInput, config: EmailConfig) => {
   const message = buildResetPasswordEmail(input, config);
   await sendEmail(
     {

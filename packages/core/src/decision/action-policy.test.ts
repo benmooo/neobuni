@@ -1,9 +1,5 @@
-import { describe, expect, test } from "vitest";
-import {
-  isActionAuthorizedForExecution,
-  isActiveExecutionAuthorization,
-  isProposalInputBoundToCandidate,
-} from "./action-policy";
+import { describe, expect, test } from "@effect/vitest";
+import { isActionAuthorizedForExecution, isActiveExecutionAuthorization, isProposalInputBoundToCandidate } from "./action-policy";
 
 const nowIso = "2026-10-21T00:00:00.000Z";
 const proposal = {
@@ -36,9 +32,7 @@ const authorization = {
 
 describe("action execution policy", () => {
   test("requires a live explicit user execution grant", () => {
-    expect(
-      isActiveExecutionAuthorization({ authorization, proposal, nowIso })
-    ).toBe(true);
+    expect(isActiveExecutionAuthorization({ authorization, proposal, nowIso })).toBe(true);
     expect(
       isActiveExecutionAuthorization({
         authorization: { ...authorization, revokedAt: nowIso },

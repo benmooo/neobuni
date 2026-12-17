@@ -1,10 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@effect/vitest";
 
-import {
-  formatScheduleTiming,
-  resolveTaskRunErrorMessage,
-  resolveTaskRunResultPreview,
-} from "./view-model";
+import { formatScheduleTiming, resolveTaskRunErrorMessage, resolveTaskRunResultPreview } from "./view-model";
 
 describe("schedule view model helpers", () => {
   test("formats one-shot schedules from triggerAt", () => {

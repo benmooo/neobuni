@@ -21,13 +21,7 @@ import { BuniAvatar } from "@/components/chat/BuniAvatar";
 import { AssistantUiComposer } from "./composer";
 import { DotMatrix } from "./dot-matrix";
 import { AssistantStreamdownText } from "./streamdown-text";
-import {
-  AssistantReasoningGroup,
-  AssistantReasoningPart,
-  AssistantToolCall,
-  AssistantToolCallGroup,
-  AssistantWorkingIndicator,
-} from "./tool-ui";
+import { AssistantReasoningGroup, AssistantReasoningPart, AssistantToolCall, AssistantToolCallGroup, AssistantWorkingIndicator } from "./tool-ui";
 
 interface Props {
   aiName: string;
@@ -48,32 +42,21 @@ function UserTextPart({ text }: TextMessagePartProps) {
   return <span className="whitespace-pre-wrap break-words">{content}</span>;
 }
 
-const getUserAvatarFallback = (userName: string) =>
-  userName.trim().length > 0 ? userName.trim()[0] : "U";
+const getUserAvatarFallback = (userName: string) => (userName.trim().length > 0 ? userName.trim()[0] : "U");
 
 const latestMessageSelector = "[data-message-id]";
 const latestMessageVisibilityTolerance = 1;
 
-const getLatestMessageElement = (viewport: HTMLElement) =>
-  Array.from(viewport.querySelectorAll<HTMLElement>(latestMessageSelector)).at(
-    -1
-  ) ?? null;
+const getLatestMessageElement = (viewport: HTMLElement) => Array.from(viewport.querySelectorAll<HTMLElement>(latestMessageSelector)).at(-1) ?? null;
 
-const isFullyVisibleInViewport = (
-  messageBounds: Pick<DOMRectReadOnly, "top" | "bottom">,
-  viewportBounds: Pick<DOMRectReadOnly, "top" | "bottom">
-) =>
+const isFullyVisibleInViewport = (messageBounds: Pick<DOMRectReadOnly, "top" | "bottom">, viewportBounds: Pick<DOMRectReadOnly, "top" | "bottom">) =>
   messageBounds.top >= viewportBounds.top - latestMessageVisibilityTolerance &&
-  messageBounds.bottom <=
-    viewportBounds.bottom + latestMessageVisibilityTolerance;
+  messageBounds.bottom <= viewportBounds.bottom + latestMessageVisibilityTolerance;
 
 function UserMessage({ userName }: Pick<Props, "userName">) {
   return (
     <MessagePrimitive.Root className="flex items-start justify-end gap-3 px-4 py-1">
-      <Card
-        className="max-w-[80%] bg-primary text-primary-foreground"
-        size="sm"
-      >
+      <Card className="max-w-[80%] bg-primary text-primary-foreground" size="sm">
         <CardContent className="text-sm leading-relaxed">
           <MessagePrimitive.Parts
             components={{
@@ -84,27 +67,16 @@ function UserMessage({ userName }: Pick<Props, "userName">) {
       </Card>
 
       <Avatar className="mt-1">
-        <AvatarFallback className="rounded-xl font-semibold text-xs">
-          {getUserAvatarFallback(userName)}
-        </AvatarFallback>
+        <AvatarFallback className="rounded-xl font-semibold text-xs">{getUserAvatarFallback(userName)}</AvatarFallback>
       </Avatar>
     </MessagePrimitive.Root>
   );
 }
 
-function AssistantMessage({
-  aiName,
-  avatarUri,
-}: Pick<Props, "aiName" | "avatarUri">) {
+function AssistantMessage({ aiName, avatarUri }: Pick<Props, "aiName" | "avatarUri">) {
   return (
     <MessagePrimitive.Root className="flex items-start gap-3 px-4 py-1">
-      <BuniAvatar
-        aiName={aiName}
-        avatarUri={avatarUri}
-        className="mt-1 rounded-xl"
-        fallbackClassName="rounded-xl"
-        imageClassName="rounded-xl"
-      />
+      <BuniAvatar aiName={aiName} avatarUri={avatarUri} className="mt-1 rounded-xl" fallbackClassName="rounded-xl" imageClassName="rounded-xl" />
 
       <Card className="min-w-0 max-w-[82%]" size="sm">
         <CardContent className="flex flex-col gap-2 text-sm">
@@ -119,19 +91,10 @@ function AssistantMessage({
                 case "group-chain-of-thought":
                   return <div className="flex flex-col gap-2">{children}</div>;
                 case "group-reasoning":
-                  return (
-                    <AssistantReasoningGroup
-                      isRunning={part.status.type === "running"}
-                    >
-                      {children}
-                    </AssistantReasoningGroup>
-                  );
+                  return <AssistantReasoningGroup isRunning={part.status.type === "running"}>{children}</AssistantReasoningGroup>;
                 case "group-tool":
                   return (
-                    <AssistantToolCallGroup
-                      count={part.indices.length}
-                      isRunning={part.status.type === "running"}
-                    >
+                    <AssistantToolCallGroup count={part.indices.length} isRunning={part.status.type === "running"}>
                       {children}
                     </AssistantToolCallGroup>
                   );
@@ -175,17 +138,13 @@ function ThreadWelcome({ aiName }: Pick<Props, "aiName">) {
   return (
     <div className="mx-auto flex w-full max-w-md flex-col items-center gap-3 px-6 py-10 text-center">
       <h2 className="font-semibold text-foreground text-xl">{aiName}</h2>
-      <p className="text-muted-foreground text-sm leading-6">
-        告诉我你想完成什么。我可以帮你整理信息、制定计划、执行工具操作，或一起把问题想清楚。
-      </p>
+      <p className="text-muted-foreground text-sm leading-6">告诉我你想完成什么。我可以帮你整理信息、制定计划、执行工具操作，或一起把问题想清楚。</p>
     </div>
   );
 }
 
 function ScrollToLatestMessage() {
-  const latestMessageId = useAuiState(
-    (state) => state.thread.messages.at(-1)?.id ?? null
-  );
+  const latestMessageId = useAuiState((state) => state.thread.messages.at(-1)?.id ?? null);
   const viewport = useThreadViewport((state) => state.element.viewport);
   const footerHeight = useThreadViewport((state) => state.height.inset);
   const threadViewportStore = useThreadViewportStore();
@@ -209,12 +168,7 @@ function ScrollToLatestMessage() {
       ([entry]) => {
         setLatestMessageVisibility({
           messageId: latestMessageId,
-          isFullyVisible:
-            !entry?.rootBounds ||
-            isFullyVisibleInViewport(
-              entry.boundingClientRect,
-              entry.rootBounds
-            ),
+          isFullyVisible: !entry?.rootBounds || isFullyVisibleInViewport(entry.boundingClientRect, entry.rootBounds),
         });
       },
       {
@@ -228,9 +182,7 @@ function ScrollToLatestMessage() {
     return () => observer.disconnect();
   }, [footerHeight, latestMessageId, viewport]);
 
-  const isLatestMessageFullyVisible =
-    latestMessageVisibility.messageId !== latestMessageId ||
-    latestMessageVisibility.isFullyVisible;
+  const isLatestMessageFullyVisible = latestMessageVisibility.messageId !== latestMessageId || latestMessageVisibility.isFullyVisible;
 
   if (isLatestMessageFullyVisible) {
     return null;
@@ -249,25 +201,13 @@ function ScrollToLatestMessage() {
   );
 }
 
-function AssistantUiThread({
-  aiName,
-  avatarUri,
-  userName,
-  uiRenderSpec = null,
-  toolProgress = null,
-  error = null,
-}: Props) {
+function AssistantUiThread({ aiName, avatarUri, userName, uiRenderSpec = null, toolProgress = null, error = null }: Props) {
   const isEmpty = useAuiState((state) => state.thread.isEmpty);
 
   return (
     <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
       <ThreadPrimitive.Viewport className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <div
-          className={cn(
-            "mx-auto flex w-full max-w-4xl flex-1 flex-col px-4",
-            isEmpty && "justify-center"
-          )}
-        >
+        <div className={cn("mx-auto flex w-full max-w-4xl flex-1 flex-col px-4", isEmpty && "justify-center")}>
           <AuiIf condition={(state) => state.thread.isEmpty}>
             <ThreadWelcome aiName={aiName} />
           </AuiIf>
@@ -283,9 +223,7 @@ function AssistantUiThread({
                   return <SystemMessage />;
                 }
 
-                return (
-                  <AssistantMessage aiName={aiName} avatarUri={avatarUri} />
-                );
+                return <AssistantMessage aiName={aiName} avatarUri={avatarUri} />;
               }}
             </ThreadPrimitive.Messages>
           </div>
@@ -297,12 +235,7 @@ function AssistantUiThread({
             </div>
           )}
 
-          <ThreadPrimitive.ViewportFooter
-            className={cn(
-              "z-10 flex flex-col bg-background pb-4",
-              !isEmpty && "sticky bottom-0 mt-auto"
-            )}
-          >
+          <ThreadPrimitive.ViewportFooter className={cn("z-10 flex flex-col bg-background pb-4", !isEmpty && "sticky bottom-0 mt-auto")}>
             <div className="pointer-events-auto relative">
               <ScrollToLatestMessage />
 

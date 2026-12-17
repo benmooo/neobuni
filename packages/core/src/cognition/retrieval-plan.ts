@@ -1,9 +1,4 @@
-import type {
-  MemoryStoreKind,
-  RetrievalPlan,
-  RetrievalReason,
-  TurnContext,
-} from "@neobuni/contracts";
+import type { MemoryStoreKind, RetrievalPlan, RetrievalReason, TurnContext } from "@neobuni/contracts";
 
 import { planStoreActivation } from "./retrieval-activation";
 import { classifyRetrievalIntents } from "./retrieval-intent";
@@ -11,31 +6,14 @@ import { buildStoreQueries } from "./retrieval-queries";
 import { dedupe } from "./retrieval-shared";
 import { buildRetrievalSignals } from "./retrieval-signals";
 
-const inferRetrievalReasons = (input: {
-  retrievalPlan: Pick<RetrievalPlan, "intent" | "intentProfile" | "activation">;
-}): RetrievalReason[] =>
+const inferRetrievalReasons = (input: { retrievalPlan: Pick<RetrievalPlan, "intent" | "intentProfile" | "activation"> }): RetrievalReason[] =>
   dedupe(
     [
-      input.retrievalPlan.activation.temporal.reasons.includes(
-        "explicit_personal_reference"
-      )
-        ? "explicit_reference"
-        : null,
-      input.retrievalPlan.intentProfile.topicContinuity >= 0.34
-        ? "topic_continuity"
-        : null,
-      input.retrievalPlan.intentProfile.taskState >= 0.45
-        ? "task_followup"
-        : null,
-      input.retrievalPlan.activation.graph.reasons.includes(
-        "relationship_lookup"
-      )
-        ? "relationship_lookup"
-        : null,
-      input.retrievalPlan.intent === "world_knowledge" ||
-      input.retrievalPlan.intentProfile.worldKnowledge >= 0.45
-        ? "world_knowledge"
-        : null,
+      input.retrievalPlan.activation.temporal.reasons.includes("explicit_personal_reference") ? "explicit_reference" : null,
+      input.retrievalPlan.intentProfile.topicContinuity >= 0.34 ? "topic_continuity" : null,
+      input.retrievalPlan.intentProfile.taskState >= 0.45 ? "task_followup" : null,
+      input.retrievalPlan.activation.graph.reasons.includes("relationship_lookup") ? "relationship_lookup" : null,
+      input.retrievalPlan.intent === "world_knowledge" || input.retrievalPlan.intentProfile.worldKnowledge >= 0.45 ? "world_knowledge" : null,
       "hybrid",
     ].filter((reason): reason is RetrievalReason => reason !== null)
   );

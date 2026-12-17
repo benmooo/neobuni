@@ -1,9 +1,5 @@
-import type {
-  CompiledExpressionSet,
-  ExpressionContext,
-  ResponseSpec,
-} from "@neobuni/contracts";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@effect/vitest";
+import type { CompiledExpressionSet, ExpressionContext, ResponseSpec } from "@neobuni/contracts";
 
 import { buildRendererState } from "./build-renderer-state";
 

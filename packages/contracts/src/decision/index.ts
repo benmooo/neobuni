@@ -1,250 +1,411 @@
-import { z } from "zod";
-
 import { idSchema, isoDateTimeSchema } from "../platform/common/base";
+import {
+  array,
+  defaulted,
+  type Infer,
+  literal,
+  literals,
+  nullable,
+  nullableOptional,
+  optional,
+  record,
+  refine,
+  Schema,
+  standardSchema,
+  trimmedString,
+  union,
+} from "../schema";
 
-const goalStatusSchema = z.enum([
-  "draft",
-  "active",
-  "blocked",
-  "paused",
-  "completed",
-  "abandoned",
-]);
-const goalHorizonSchema = z.enum(["today", "week", "project", "ongoing"]);
-const autonomyModeSchema = z.enum([
-  "observe",
-  "collaborate",
-  "execute_reversible",
-  "delegate",
-]);
-const commitmentKindSchema = z.enum([
-  "task",
-  "promise",
-  "deadline",
-  "decision",
-  "dependency",
-]);
-const commitmentStatusSchema = z.enum(["open", "blocked", "done", "cancelled"]);
-const commitmentOwnerSchema = z.enum(["user", "buni", "external"]);
-const decisionKindSchema = z.enum([
-  "memory_retrieval",
-  "initiative",
-  "next_action",
-  "planning_escalation",
-]);
-const decisionRouteSchema = z.enum([
-  "deny",
-  "stay_silent",
-  "suggest",
-  "request_confirmation",
-  "execute",
-  "use_system_two",
-]);
-const decisionFeedbackKindSchema = z.enum([
-  "accepted",
-  "dismissed",
-  "deferred",
-]);
-const actionProposalStatusSchema = z.enum([
-  "proposed",
-  "authorized",
-  "cancelled",
-  "completed",
-]);
-const actionAuthorizationModeSchema = z.enum([
-  "deny",
-  "suggest",
-  "request_confirmation",
-  "execute",
-]);
-const actionAuthorizationGrantorSchema = z.enum(["user", "policy"]);
-const actionRunStatusSchema = z.enum([
-  "queued",
-  "claimed",
-  "running",
-  "succeeded",
-  "failed",
-  "cancelled",
-]);
-const actionReceiptStatusSchema = z.enum([
-  "pending",
-  "local_confirmed",
-  "external_unconfirmed",
-  "external_confirmed",
-  "reconciliation_required",
-]);
-const actionRunCheckpointSchema = z.object({
-  phase: z.string().trim().min(1).max(128),
-  recordedAt: isoDateTimeSchema,
-  data: z.record(z.string(), z.unknown()),
-});
-const actionReceiptSchema = z.object({
-  kind: z.string().trim().min(1).max(128),
-  status: actionReceiptStatusSchema,
-  confirmedAt: isoDateTimeSchema.nullable(),
-  evidence: z.record(z.string(), z.unknown()),
-});
-const actionReversibilitySchema = z.enum([
-  "reversible",
-  "partially_reversible",
-  "irreversible",
-]);
-const authorityLevelSchema = z.enum([
-  "none",
-  "suggest",
-  "confirmation",
-  "scoped_execution",
-]);
+const shortCodeSchema = trimmedString({ min: 1, max: 128 });
+const boundedTitleSchema = trimmedString({ min: 1, max: 1000 });
+const mediumTextSchema = trimmedString({ min: 1, max: 2000 });
+const longTextSchema = trimmedString({ min: 1, max: 4000 });
+const nonEmptyTrimmedSchema = trimmedString({ min: 1 });
+const jsonRecordSchema = record(Schema.Unknown);
+const nonNegativeIntSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+const positiveIntSchema = Schema.Int.check(Schema.isGreaterThan(0));
 
-const successCriterionSchema = z.object({
-  id: idSchema,
-  description: z.string().trim().min(1).max(2000),
-  satisfied: z.boolean(),
-});
-const goalConstraintSchema = z.object({
-  id: idSchema,
-  kind: z.string().trim().min(1).max(128),
-  description: z.string().trim().min(1).max(2000),
-});
-const goalSchema = z.object({
-  id: idSchema,
-  profileId: idSchema,
-  title: z.string().trim().min(1).max(500),
-  desiredOutcome: z.string().trim().min(1).max(4000),
-  status: goalStatusSchema,
-  horizon: goalHorizonSchema,
-  successCriteria: z.array(successCriterionSchema).max(32),
-  constraints: z.array(goalConstraintSchema).max(32),
-  autonomyMode: autonomyModeSchema,
-  planVersion: z.number().int().nonnegative(),
-  nextReviewAt: isoDateTimeSchema.nullable(),
-  createdAt: isoDateTimeSchema,
-  updatedAt: isoDateTimeSchema,
-});
-const commitmentSchema = z.object({
-  id: idSchema,
-  profileId: idSchema,
-  goalId: idSchema.nullable(),
-  kind: commitmentKindSchema,
-  status: commitmentStatusSchema,
-  owner: commitmentOwnerSchema,
-  title: z.string().trim().min(1).max(1000),
-  dueAt: isoDateTimeSchema.nullable(),
-  evidenceIds: z.array(idSchema).max(64),
-  createdAt: isoDateTimeSchema,
-  updatedAt: isoDateTimeSchema,
-});
-const decisionCandidateSchema = z.object({
-  id: idSchema,
-  kind: z.string().trim().min(1).max(128),
-  title: z.string().trim().min(1).max(1000),
-  rationale: z.string().trim().min(1).max(4000),
-  reversibility: actionReversibilitySchema,
-  authority: authorityLevelSchema,
-  eligible: z.boolean(),
-});
-const policyResultSchema = z.object({
-  permitted: z.boolean(),
-  route: decisionRouteSchema,
-  reasons: z.array(z.string().trim().min(1)).max(32),
-  policyVersion: z.string().trim().min(1).max(128),
-});
-const decisionSchema = z.object({
-  id: idSchema,
-  profileId: idSchema,
-  goalId: idSchema.nullable(),
-  kind: decisionKindSchema,
-  trigger: z.string().trim().min(1).max(128),
-  stateFingerprint: z.string().trim().min(1).max(256),
-  route: decisionRouteSchema,
-  policyResult: policyResultSchema,
-  createdAt: isoDateTimeSchema,
-});
-const decisionFeedbackSchema = z.object({
-  id: idSchema,
-  decisionId: idSchema,
-  profileId: idSchema,
-  kind: decisionFeedbackKindSchema,
-  candidateId: idSchema.nullable(),
-  note: z.string().trim().min(1).max(2000).nullable(),
-  createdAt: isoDateTimeSchema,
-});
-const actionProposalSchema = z.object({
-  id: idSchema,
-  profileId: idSchema,
-  goalId: idSchema.nullable(),
-  decisionId: idSchema,
-  candidateId: idSchema,
-  kind: z.string().trim().min(1).max(128),
-  title: z.string().trim().min(1).max(1000),
-  expectedOutcome: z.string().trim().min(1).max(4000),
-  reversibility: actionReversibilitySchema,
-  requiredAuthority: authorityLevelSchema,
-  input: z.record(z.string(), z.unknown()),
-  status: actionProposalStatusSchema,
-  createdAt: isoDateTimeSchema,
-  updatedAt: isoDateTimeSchema,
-});
-const actionAuthorizationSchema = z.object({
-  id: idSchema,
-  proposalId: idSchema,
-  profileId: idSchema,
-  mode: actionAuthorizationModeSchema,
-  grantedBy: actionAuthorizationGrantorSchema,
-  constraints: z.record(z.string(), z.unknown()),
-  expiresAt: isoDateTimeSchema.nullable(),
-  revokedAt: isoDateTimeSchema.nullable(),
-  createdAt: isoDateTimeSchema,
-});
-const commitmentStatusUpdateActionInputSchema = z.object({
-  operation: z.literal("commitment_status_update"),
+const goalStatusSchema = standardSchema(literals(["draft", "active", "blocked", "paused", "completed", "abandoned"]));
+const goalHorizonSchema = standardSchema(literals(["today", "week", "project", "ongoing"]));
+const autonomyModeSchema = standardSchema(literals(["observe", "collaborate", "execute_reversible", "delegate"]));
+const commitmentKindSchema = standardSchema(literals(["task", "promise", "deadline", "decision", "dependency"]));
+const commitmentStatusSchema = standardSchema(literals(["open", "blocked", "done", "cancelled"]));
+const commitmentOwnerSchema = standardSchema(literals(["user", "buni", "external"]));
+const decisionKindSchema = standardSchema(literals(["memory_retrieval", "initiative", "next_action", "planning_escalation"]));
+const decisionRouteSchema = standardSchema(literals(["deny", "stay_silent", "suggest", "request_confirmation", "execute", "use_system_two"]));
+const decisionFeedbackKindSchema = standardSchema(literals(["accepted", "dismissed", "deferred"]));
+const actionProposalStatusSchema = standardSchema(literals(["proposed", "authorized", "cancelled", "completed"]));
+const actionAuthorizationModeSchema = standardSchema(literals(["deny", "suggest", "request_confirmation", "execute"]));
+const actionAuthorizationGrantorSchema = standardSchema(literals(["user", "policy"]));
+const actionRunStatusSchema = standardSchema(literals(["queued", "claimed", "running", "succeeded", "failed", "cancelled"]));
+const actionReceiptStatusSchema = standardSchema(
+  literals(["pending", "local_confirmed", "external_unconfirmed", "external_confirmed", "reconciliation_required"])
+);
+const actionReversibilitySchema = standardSchema(literals(["reversible", "partially_reversible", "irreversible"]));
+const authorityLevelSchema = standardSchema(literals(["none", "suggest", "confirmation", "scoped_execution"]));
+
+const actionRunCheckpointSchema = standardSchema(
+  Schema.Struct({
+    phase: shortCodeSchema,
+    recordedAt: isoDateTimeSchema,
+    data: jsonRecordSchema,
+  })
+);
+
+const actionReceiptSchema = standardSchema(
+  Schema.Struct({
+    kind: shortCodeSchema,
+    status: actionReceiptStatusSchema,
+    confirmedAt: nullable(isoDateTimeSchema),
+    evidence: jsonRecordSchema,
+  })
+);
+
+const successCriterionSchema = standardSchema(
+  Schema.Struct({
+    id: idSchema,
+    description: mediumTextSchema,
+    satisfied: Schema.Boolean,
+  })
+);
+
+const goalConstraintSchema = standardSchema(
+  Schema.Struct({
+    id: idSchema,
+    kind: shortCodeSchema,
+    description: mediumTextSchema,
+  })
+);
+
+const goalTitleSchema = trimmedString({ min: 1, max: 500 });
+const goalDesiredOutcomeSchema = longTextSchema;
+
+const goalSchema = standardSchema(
+  Schema.Struct({
+    id: idSchema,
+    profileId: idSchema,
+    title: goalTitleSchema,
+    desiredOutcome: goalDesiredOutcomeSchema,
+    status: goalStatusSchema,
+    horizon: goalHorizonSchema,
+    successCriteria: array(successCriterionSchema, { max: 32 }),
+    constraints: array(goalConstraintSchema, { max: 32 }),
+    autonomyMode: autonomyModeSchema,
+    planVersion: nonNegativeIntSchema,
+    nextReviewAt: nullable(isoDateTimeSchema),
+    createdAt: isoDateTimeSchema,
+    updatedAt: isoDateTimeSchema,
+  })
+);
+
+const commitmentSchema = standardSchema(
+  Schema.Struct({
+    id: idSchema,
+    profileId: idSchema,
+    goalId: nullable(idSchema),
+    kind: commitmentKindSchema,
+    status: commitmentStatusSchema,
+    owner: commitmentOwnerSchema,
+    title: boundedTitleSchema,
+    dueAt: nullable(isoDateTimeSchema),
+    evidenceIds: array(idSchema, { max: 64 }),
+    createdAt: isoDateTimeSchema,
+    updatedAt: isoDateTimeSchema,
+  })
+);
+
+const decisionCandidateSchema = standardSchema(
+  Schema.Struct({
+    id: idSchema,
+    kind: shortCodeSchema,
+    title: boundedTitleSchema,
+    rationale: longTextSchema,
+    reversibility: actionReversibilitySchema,
+    authority: authorityLevelSchema,
+    eligible: Schema.Boolean,
+  })
+);
+
+const policyResultSchema = standardSchema(
+  Schema.Struct({
+    permitted: Schema.Boolean,
+    route: decisionRouteSchema,
+    reasons: array(nonEmptyTrimmedSchema, { max: 32 }),
+    policyVersion: shortCodeSchema,
+  })
+);
+
+const decisionSchema = standardSchema(
+  Schema.Struct({
+    id: idSchema,
+    profileId: idSchema,
+    goalId: nullable(idSchema),
+    kind: decisionKindSchema,
+    trigger: shortCodeSchema,
+    stateFingerprint: trimmedString({ min: 1, max: 256 }),
+    route: decisionRouteSchema,
+    policyResult: policyResultSchema,
+    createdAt: isoDateTimeSchema,
+  })
+);
+
+const decisionFeedbackSchema = standardSchema(
+  Schema.Struct({
+    id: idSchema,
+    decisionId: idSchema,
+    profileId: idSchema,
+    kind: decisionFeedbackKindSchema,
+    candidateId: nullable(idSchema),
+    note: nullable(mediumTextSchema),
+    createdAt: isoDateTimeSchema,
+  })
+);
+
+const actionProposalSchema = standardSchema(
+  Schema.Struct({
+    id: idSchema,
+    profileId: idSchema,
+    goalId: nullable(idSchema),
+    decisionId: idSchema,
+    candidateId: idSchema,
+    kind: shortCodeSchema,
+    title: boundedTitleSchema,
+    expectedOutcome: longTextSchema,
+    reversibility: actionReversibilitySchema,
+    requiredAuthority: authorityLevelSchema,
+    input: jsonRecordSchema,
+    status: actionProposalStatusSchema,
+    createdAt: isoDateTimeSchema,
+    updatedAt: isoDateTimeSchema,
+  })
+);
+
+const actionAuthorizationSchema = standardSchema(
+  Schema.Struct({
+    id: idSchema,
+    proposalId: idSchema,
+    profileId: idSchema,
+    mode: actionAuthorizationModeSchema,
+    grantedBy: actionAuthorizationGrantorSchema,
+    constraints: jsonRecordSchema,
+    expiresAt: nullable(isoDateTimeSchema),
+    revokedAt: nullable(isoDateTimeSchema),
+    createdAt: isoDateTimeSchema,
+  })
+);
+
+const commitmentStatusUpdateActionInputSchema = Schema.Struct({
+  operation: literal("commitment_status_update"),
   commitmentId: idSchema,
   expectedStatus: commitmentStatusSchema,
   nextStatus: commitmentStatusSchema,
 });
-const telegramMessageSendActionInputSchema = z
-  .object({
-    operation: z.literal("telegram_message_send"),
-    messageKind: z.literal("daily_summary"),
-    targetAlias: z.string().trim().min(1).max(120).nullable(),
-    targetId: z.string().trim().min(1).max(300).nullable(),
-    text: z.string().trim().min(1).max(20_000),
+
+const telegramMessageSendActionInputSchema = standardSchema(
+  Schema.Struct({
+    operation: literal("telegram_message_send"),
+    messageKind: literal("daily_summary"),
+    targetAlias: nullable(trimmedString({ min: 1, max: 120 })),
+    targetId: nullable(trimmedString({ min: 1, max: 300 })),
+    text: trimmedString({ min: 1, max: 20_000 }),
+  }).check(
+    Schema.makeFilter((value: { readonly targetAlias: string | null; readonly targetId: string | null }) =>
+      value.targetAlias !== null || value.targetId !== null
+        ? undefined
+        : {
+            path: ["targetAlias"],
+            issue: "A Telegram target alias or target ID is required",
+          }
+    )
+  )
+);
+
+const actionRunInputSchema = standardSchema(union([commitmentStatusUpdateActionInputSchema, telegramMessageSendActionInputSchema]));
+
+const actionRunSchema = standardSchema(
+  Schema.Struct({
+    id: idSchema,
+    profileId: idSchema,
+    proposalId: idSchema,
+    authorizationId: idSchema,
+    idempotencyKey: trimmedString({ min: 1, max: 256 }),
+    status: actionRunStatusSchema,
+    input: actionRunInputSchema,
+    attempt: nonNegativeIntSchema,
+    maxAttempts: positiveIntSchema,
+    leaseOwner: nullable(nonEmptyTrimmedSchema),
+    leaseExpiresAt: nullable(isoDateTimeSchema),
+    checkpoint: nullable(actionRunCheckpointSchema),
+    receipt: nullable(actionReceiptSchema),
+    result: nullable(jsonRecordSchema),
+    error: nullable(jsonRecordSchema),
+    createdAt: isoDateTimeSchema,
+    startedAt: nullable(isoDateTimeSchema),
+    finishedAt: nullable(isoDateTimeSchema),
+    updatedAt: isoDateTimeSchema,
   })
-  .superRefine((value, ctx) => {
-    if (value.targetAlias !== null || value.targetId !== null) {
-      return;
-    }
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["targetAlias"],
-      message: "A Telegram target alias or target ID is required",
-    });
-  });
-const actionRunInputSchema = z.discriminatedUnion("operation", [
-  commitmentStatusUpdateActionInputSchema,
-  telegramMessageSendActionInputSchema,
-]);
-const actionRunSchema = z.object({
-  id: idSchema,
-  profileId: idSchema,
-  proposalId: idSchema,
-  authorizationId: idSchema,
-  idempotencyKey: z.string().trim().min(1).max(256),
-  status: actionRunStatusSchema,
-  input: actionRunInputSchema,
-  attempt: z.number().int().nonnegative(),
-  maxAttempts: z.number().int().positive(),
-  leaseOwner: z.string().trim().min(1).nullable(),
-  leaseExpiresAt: isoDateTimeSchema.nullable(),
-  checkpoint: actionRunCheckpointSchema.nullable(),
-  receipt: actionReceiptSchema.nullable(),
-  result: z.record(z.string(), z.unknown()).nullable(),
-  error: z.record(z.string(), z.unknown()).nullable(),
-  createdAt: isoDateTimeSchema,
-  startedAt: isoDateTimeSchema.nullable(),
-  finishedAt: isoDateTimeSchema.nullable(),
-  updatedAt: isoDateTimeSchema,
-});
+);
+
+const goalCreateSchema = standardSchema(
+  Schema.Struct({
+    title: goalTitleSchema,
+    desiredOutcome: goalDesiredOutcomeSchema,
+    status: optional(goalStatusSchema),
+    horizon: optional(goalHorizonSchema),
+    successCriteria: optional(array(successCriterionSchema, { max: 32 })),
+    constraints: optional(array(goalConstraintSchema, { max: 32 })),
+    autonomyMode: optional(autonomyModeSchema),
+    planVersion: optional(nonNegativeIntSchema),
+    nextReviewAt: optional(nullable(isoDateTimeSchema)),
+  })
+);
+
+const commitmentCreateSchema = standardSchema(
+  Schema.Struct({
+    goalId: nullable(idSchema),
+    kind: commitmentKindSchema,
+    status: commitmentStatusSchema,
+    owner: commitmentOwnerSchema,
+    title: boundedTitleSchema,
+    dueAt: nullable(isoDateTimeSchema),
+    evidenceIds: array(idSchema, { max: 64 }),
+  })
+);
+
+const goalUpdateSchema = standardSchema(
+  refine(
+    Schema.Struct({
+      title: optional(goalTitleSchema),
+      desiredOutcome: optional(goalDesiredOutcomeSchema),
+      status: optional(goalStatusSchema),
+      horizon: optional(goalHorizonSchema),
+      successCriteria: optional(array(successCriterionSchema, { max: 32 })),
+      constraints: optional(array(goalConstraintSchema, { max: 32 })),
+      autonomyMode: optional(autonomyModeSchema),
+      planVersion: optional(nonNegativeIntSchema),
+      nextReviewAt: optional(nullable(isoDateTimeSchema)),
+    }),
+    (value) => Object.keys(value).length > 0,
+    "At least one goal field is required"
+  )
+);
+
+const commitmentUpdateSchema = standardSchema(
+  refine(
+    Schema.Struct({
+      status: optional(commitmentStatusSchema),
+      title: optional(boundedTitleSchema),
+      dueAt: optional(nullable(isoDateTimeSchema)),
+      evidenceIds: optional(array(idSchema, { max: 64 })),
+    }),
+    (value) => Object.keys(value).length > 0,
+    "At least one commitment field is required"
+  )
+);
+
+const goalParamSchema = standardSchema(
+  Schema.Struct({
+    goalId: idSchema,
+  })
+);
+
+const nextActionEvaluationCreateSchema = standardSchema(
+  Schema.Struct({
+    goalId: optional(idSchema),
+  })
+);
+
+const decisionFeedbackCreateSchema = standardSchema(
+  Schema.Struct({
+    kind: decisionFeedbackKindSchema,
+    candidateId: optional(idSchema),
+    note: optional(mediumTextSchema),
+  })
+);
+
+const actionProposalCreateSchema = standardSchema(
+  Schema.Struct({
+    candidateId: idSchema,
+    expectedOutcome: longTextSchema,
+    input: defaulted(jsonRecordSchema, {}),
+  })
+);
+
+const actionAuthorizationCreateSchema = standardSchema(
+  Schema.Struct({
+    mode: actionAuthorizationModeSchema,
+    constraints: defaulted(jsonRecordSchema, {}),
+    expiresAt: nullableOptional(isoDateTimeSchema),
+  })
+);
+
+const actionRunCreateSchema = standardSchema(
+  Schema.Struct({
+    authorizationId: idSchema,
+    input: actionRunInputSchema,
+  })
+);
+
+const telegramChannelTargetSchema = standardSchema(
+  Schema.Struct({
+    alias: trimmedString({ min: 1, max: 120 }),
+    label: trimmedString({ min: 1, max: 120 }),
+  })
+);
+
+const telegramDraftCreateSchema = standardSchema(
+  Schema.Struct({
+    goalId: optional(idSchema),
+    targetAlias: nullableOptional(trimmedString({ min: 1, max: 120 })),
+    targetId: nullableOptional(trimmedString({ min: 1, max: 300 })),
+    text: trimmedString({ min: 1, max: 20_000 }),
+    title: optional(boundedTitleSchema),
+    expectedOutcome: longTextSchema,
+  }).check(
+    Schema.makeFilter((value: { readonly targetAlias?: string | null | undefined; readonly targetId?: string | null | undefined }) =>
+      value.targetAlias || value.targetId
+        ? undefined
+        : {
+            path: ["targetAlias"],
+            issue: "A Telegram target alias or target ID is required",
+          }
+    )
+  )
+);
+
+const goalPromptContextSchema = standardSchema(
+  Schema.Struct({
+    activeGoals: array(
+      Schema.Struct({
+        id: idSchema,
+        title: goalTitleSchema,
+        desiredOutcome: goalDesiredOutcomeSchema,
+        horizon: goalHorizonSchema,
+      }),
+      { max: 5 }
+    ),
+    openCommitments: array(
+      Schema.Struct({
+        goalId: nullable(idSchema),
+        title: boundedTitleSchema,
+        status: literals(["open", "blocked"]),
+        dueAt: nullable(isoDateTimeSchema),
+      }),
+      { max: 12 }
+    ),
+  })
+);
+
+const nowOverviewSchema = standardSchema(
+  Schema.Struct({
+    activeGoals: array(goalSchema),
+    openCommitments: array(commitmentSchema),
+    recentDecisions: array(decisionSchema),
+    nextReviewAt: nullable(isoDateTimeSchema),
+    suggestedAction: nullable(decisionCandidateSchema),
+    suggestedDecisionId: nullable(idSchema),
+  })
+);
 
 export {
   actionAuthorizationGrantorSchema,
@@ -279,111 +440,22 @@ export {
   successCriterionSchema,
   telegramMessageSendActionInputSchema,
 };
-export type Goal = z.infer<typeof goalSchema>;
-export type Commitment = z.infer<typeof commitmentSchema>;
-export type Decision = z.infer<typeof decisionSchema>;
-export type DecisionCandidate = z.infer<typeof decisionCandidateSchema>;
-export type DecisionFeedback = z.infer<typeof decisionFeedbackSchema>;
-export type ActionProposal = z.infer<typeof actionProposalSchema>;
-export type ActionAuthorization = z.infer<typeof actionAuthorizationSchema>;
-export type ActionRun = z.infer<typeof actionRunSchema>;
-export type ActionRunInput = z.infer<typeof actionRunInputSchema>;
-export type ActionReceipt = z.infer<typeof actionReceiptSchema>;
-export type ActionRunCheckpoint = z.infer<typeof actionRunCheckpointSchema>;
-export type PolicyResult = z.infer<typeof policyResultSchema>;
-export type DecisionRoute = z.infer<typeof decisionRouteSchema>;
-export type AutonomyMode = z.infer<typeof autonomyModeSchema>;
-export type TelegramChannelTarget = z.infer<typeof telegramChannelTargetSchema>;
 
-const goalCreateSchema = goalSchema
-  .omit({ id: true, profileId: true, createdAt: true, updatedAt: true })
-  .partial({
-    status: true,
-    horizon: true,
-    successCriteria: true,
-    constraints: true,
-    autonomyMode: true,
-    planVersion: true,
-    nextReviewAt: true,
-  })
-  .extend({
-    title: z.string().trim().min(1).max(500),
-    desiredOutcome: z.string().trim().min(1).max(4000),
-  });
-const commitmentCreateSchema = commitmentSchema.omit({
-  id: true,
-  profileId: true,
-  createdAt: true,
-  updatedAt: true,
-});
-const goalUpdateSchema = goalSchema
-  .pick({
-    title: true,
-    desiredOutcome: true,
-    status: true,
-    horizon: true,
-    successCriteria: true,
-    constraints: true,
-    autonomyMode: true,
-    planVersion: true,
-    nextReviewAt: true,
-  })
-  .partial()
-  .refine((value) => Object.keys(value).length > 0, {
-    message: "At least one goal field is required",
-  });
-const commitmentUpdateSchema = commitmentSchema
-  .pick({ status: true, title: true, dueAt: true, evidenceIds: true })
-  .partial()
-  .refine((value) => Object.keys(value).length > 0, {
-    message: "At least one commitment field is required",
-  });
-const goalParamSchema = z.object({ goalId: idSchema });
-const nextActionEvaluationCreateSchema = z.object({
-  goalId: idSchema.optional(),
-});
-const decisionFeedbackCreateSchema = z.object({
-  kind: decisionFeedbackKindSchema,
-  candidateId: idSchema.optional(),
-  note: z.string().trim().min(1).max(2000).optional(),
-});
-const actionProposalCreateSchema = z.object({
-  candidateId: idSchema,
-  expectedOutcome: z.string().trim().min(1).max(4000),
-  input: z.record(z.string(), z.unknown()).default({}),
-});
-const actionAuthorizationCreateSchema = z.object({
-  mode: actionAuthorizationModeSchema,
-  constraints: z.record(z.string(), z.unknown()).default({}),
-  expiresAt: isoDateTimeSchema.nullable().optional(),
-});
-const actionRunCreateSchema = z.object({
-  authorizationId: idSchema,
-  input: actionRunInputSchema,
-});
-const telegramChannelTargetSchema = z.object({
-  alias: z.string().trim().min(1).max(120),
-  label: z.string().trim().min(1).max(120),
-});
-const telegramDraftCreateSchema = z
-  .object({
-    goalId: idSchema.optional(),
-    targetAlias: z.string().trim().min(1).max(120).nullable().optional(),
-    targetId: z.string().trim().min(1).max(300).nullable().optional(),
-    text: z.string().trim().min(1).max(20_000),
-    title: z.string().trim().min(1).max(1000).optional(),
-    expectedOutcome: z.string().trim().min(1).max(4000),
-  })
-  .superRefine((value, ctx) => {
-    if (value.targetAlias || value.targetId) {
-      return;
-    }
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["targetAlias"],
-      message: "A Telegram target alias or target ID is required",
-    });
-  });
+export type Goal = Infer<typeof goalSchema>;
+export type Commitment = Infer<typeof commitmentSchema>;
+export type Decision = Infer<typeof decisionSchema>;
+export type DecisionCandidate = Infer<typeof decisionCandidateSchema>;
+export type DecisionFeedback = Infer<typeof decisionFeedbackSchema>;
+export type ActionProposal = Infer<typeof actionProposalSchema>;
+export type ActionAuthorization = Infer<typeof actionAuthorizationSchema>;
+export type ActionRun = Infer<typeof actionRunSchema>;
+export type ActionRunInput = Infer<typeof actionRunInputSchema>;
+export type ActionReceipt = Infer<typeof actionReceiptSchema>;
+export type ActionRunCheckpoint = Infer<typeof actionRunCheckpointSchema>;
+export type PolicyResult = Infer<typeof policyResultSchema>;
+export type DecisionRoute = Infer<typeof decisionRouteSchema>;
+export type AutonomyMode = Infer<typeof autonomyModeSchema>;
+export type TelegramChannelTarget = Infer<typeof telegramChannelTargetSchema>;
 
 export {
   actionAuthorizationCreateSchema,
@@ -394,46 +466,14 @@ export {
   decisionFeedbackCreateSchema,
   goalCreateSchema,
   goalParamSchema,
+  goalPromptContextSchema,
   goalUpdateSchema,
   nextActionEvaluationCreateSchema,
+  nowOverviewSchema,
   telegramChannelTargetSchema,
   telegramDraftCreateSchema,
 };
-
-const goalPromptContextSchema = z.object({
-  activeGoals: z
-    .array(
-      z.object({
-        id: idSchema,
-        title: z.string().trim().min(1).max(500),
-        desiredOutcome: z.string().trim().min(1).max(4000),
-        horizon: goalHorizonSchema,
-      })
-    )
-    .max(5),
-  openCommitments: z
-    .array(
-      z.object({
-        goalId: idSchema.nullable(),
-        title: z.string().trim().min(1).max(1000),
-        status: z.enum(["open", "blocked"]),
-        dueAt: isoDateTimeSchema.nullable(),
-      })
-    )
-    .max(12),
-});
-
-const nowOverviewSchema = z.object({
-  activeGoals: z.array(goalSchema),
-  openCommitments: z.array(commitmentSchema),
-  recentDecisions: z.array(decisionSchema),
-  nextReviewAt: isoDateTimeSchema.nullable(),
-  suggestedAction: decisionCandidateSchema.nullable(),
-  suggestedDecisionId: idSchema.nullable(),
-});
-
-export { goalPromptContextSchema, nowOverviewSchema };
-export type GoalPromptContext = z.infer<typeof goalPromptContextSchema>;
-export type NowOverview = z.infer<typeof nowOverviewSchema>;
-export type GoalUpdate = z.infer<typeof goalUpdateSchema>;
-export type CommitmentUpdate = z.infer<typeof commitmentUpdateSchema>;
+export type GoalPromptContext = Infer<typeof goalPromptContextSchema>;
+export type NowOverview = Infer<typeof nowOverviewSchema>;
+export type GoalUpdate = Infer<typeof goalUpdateSchema>;
+export type CommitmentUpdate = Infer<typeof commitmentUpdateSchema>;

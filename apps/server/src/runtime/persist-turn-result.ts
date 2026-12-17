@@ -1,33 +1,25 @@
 import type { RendererState } from "@neobuni/contracts";
+import { createMessage } from "@neobuni/db";
+import { Effect } from "effect";
 
-import { createMessage as createMessageFx, runRepo } from "@neobuni/db";
-
-const createMessage = (...args: Parameters<typeof createMessageFx>) =>
-  runRepo(createMessageFx(...args));
-
-const persistUserTurnMessage = async (input: {
-  conversationId: string;
-  turnId: string;
-  latestUserText: string;
-}) =>
-  createMessage(input.conversationId, {
+const persistUserTurnMessage = Effect.fn("persistUserTurnMessage")(function* (input: { conversationId: string; turnId: string; latestUserText: string }) {
+  return yield* createMessage(input.conversationId, {
     turnId: input.turnId,
     role: "user",
     kind: "text",
     content: input.latestUserText,
-    metadata: {
-      source: "server_chat_stream",
-    },
+    metadata: { source: "server_chat_stream" },
   });
+});
 
-const persistAssistantTurnMessage = async (input: {
+const persistAssistantTurnMessage = Effect.fn("persistAssistantTurnMessage")(function* (input: {
   conversationId: string;
   turnId: string;
   assistantText: string;
   rendererState: RendererState;
   metadata?: Record<string, unknown>;
-}) =>
-  createMessage(input.conversationId, {
+}) {
+  return yield* createMessage(input.conversationId, {
     turnId: input.turnId,
     role: "assistant",
     kind: "generated",
@@ -38,5 +30,6 @@ const persistAssistantTurnMessage = async (input: {
       ...input.metadata,
     },
   });
+});
 
 export { persistAssistantTurnMessage, persistUserTurnMessage };

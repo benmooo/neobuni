@@ -1,7 +1,7 @@
-import {
-  createChatCompletion,
-  type OpenAICompatibleConfig,
-} from "../providers/openai-compatible-client";
+import { Effect, Option, Schema } from "effect";
+
+import { type OpenAICompatibleConfig, ProviderService } from "../providers/ProviderService";
+import { decodeModelJson } from "./llm-json";
 
 interface ExtractedMemory {
   content: string;
@@ -15,6 +15,20 @@ interface InstantDigestResult {
   keywords: string[];
   shouldRecall: boolean;
 }
+
+const defaulted = <S extends Schema.Top>(schema: S, value: S["Type"]) => schema.pipe(Schema.withDecodingDefault(Effect.succeed(value)));
+
+const extractedMemorySchema = Schema.Struct({
+  content: Schema.String,
+  importance: defaulted(Schema.Finite, 0.5),
+  keywords: defaulted(Schema.Array(Schema.String), []),
+  type: Schema.Literals(["event", "thought", "preference", "fact", "task"]),
+  unresolved: defaulted(Schema.Boolean, false),
+});
+
+const extractedMemoriesSchema = Schema.Array(extractedMemorySchema);
+
+const instantDigestSchema = Schema.Struct({ keywords: defaulted(Schema.Array(Schema.String), []), shouldRecall: defaulted(Schema.Boolean, false) });
 
 const EXTRACT_PROMPT = `You are a memory extraction assistant. Analyze the conversation below and extract important memories.
 
@@ -45,62 +59,27 @@ Say shouldRecall=false for:
 
 Return valid JSON only, with no markdown fences or extra prose.`;
 
-const parseJson = <T>(text: string, fallback: T): T => {
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    return fallback;
-  }
-};
-
-const extractMemories = async (
-  config: OpenAICompatibleConfig,
-  messagesText: string
-): Promise<ExtractedMemory[]> => {
-  const text = await createChatCompletion(config, [
-    {
-      role: "system",
-      content: EXTRACT_PROMPT,
-    },
-    {
-      role: "user",
-      content: messagesText,
-    },
+const extractMemories = Effect.fn("memoryReasoning.extractMemories")(function* (config: OpenAICompatibleConfig, messagesText: string) {
+  const provider = yield* ProviderService;
+  const text = yield* provider.createChatCompletion(config, [
+    { role: "system", content: EXTRACT_PROMPT },
+    { role: "user", content: messagesText },
   ]);
+  return Option.getOrElse(decodeModelJson(extractedMemoriesSchema, text), () => [] as ExtractedMemory[]).map((memory) => ({
+    ...memory,
+    keywords: [...memory.keywords],
+  }));
+});
 
-  const parsed = parseJson<unknown>(text, []);
-  return Array.isArray(parsed) ? (parsed as ExtractedMemory[]) : [];
-};
-
-const runInstantDigestLLM = async (
-  config: OpenAICompatibleConfig,
-  userMessage: string
-): Promise<InstantDigestResult> => {
-  const text = await createChatCompletion(config, [
-    {
-      role: "system",
-      content: INSTANT_DIGEST_PROMPT,
-    },
-    {
-      role: "user",
-      content: userMessage,
-    },
+const runInstantDigestLLM = Effect.fn("memoryReasoning.runInstantDigestLLM")(function* (config: OpenAICompatibleConfig, userMessage: string) {
+  const provider = yield* ProviderService;
+  const text = yield* provider.createChatCompletion(config, [
+    { role: "system", content: INSTANT_DIGEST_PROMPT },
+    { role: "user", content: userMessage },
   ]);
-
-  const parsed = parseJson<{
-    shouldRecall?: unknown;
-    keywords?: unknown;
-  }>(text, {});
-
-  return {
-    shouldRecall: Boolean(parsed.shouldRecall),
-    keywords: Array.isArray(parsed.keywords)
-      ? parsed.keywords.filter(
-          (value): value is string => typeof value === "string"
-        )
-      : [],
-  };
-};
+  const parsed = Option.getOrElse(decodeModelJson(instantDigestSchema, text), (): InstantDigestResult => ({ shouldRecall: false, keywords: [] }));
+  return { shouldRecall: parsed.shouldRecall, keywords: [...parsed.keywords] };
+});
 
 export type { ExtractedMemory, InstantDigestResult, OpenAICompatibleConfig };
 export { extractMemories, runInstantDigestLLM };

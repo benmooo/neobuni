@@ -6,529 +6,308 @@ import {
   type StudyPlan,
   type StudyPlanNode,
   type StudySession,
+  studyCheckKindSchema,
+  studyCheckSpecSchema,
   studyGoalConfigSchema,
+  studyGradedBySchema,
+  studyLessonEnrichmentSchema,
+  studyNodeKindSchema,
+  studyPaperSchema,
+  studyPlanDiagnosticSchema,
+  studyPlanStatusSchema,
+  studySessionStatusSchema,
 } from "@neobuni/contracts";
 import { and, asc, desc, eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
-import { db, fromPromise } from "../client";
-import {
-  goalsTable,
-  studyChecksTable,
-  studyGoalConfigsTable,
-  studyMasteryTable,
-  studyPlanNodesTable,
-  studyPlansTable,
-  studySessionsTable,
-} from "../schema";
+import { runQuery, runQueryFirstMap, runQueryMap, runWrite } from "../repo-helpers";
+import { goalsTable, studyChecksTable, studyGoalConfigsTable, studyMasteryTable, studyPlanNodesTable, studyPlansTable, studySessionsTable } from "../schema";
+import { arrayOf, decodeValue, encodeJson, jsonStringArraySchema, parseJson } from "../schema-codec";
 
-const parseJson = <T>(value: string, fallback: T): T => {
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return fallback;
-  }
+const diagnosticsSchema = arrayOf(studyPlanDiagnosticSchema);
+const checkSpecsSchema = arrayOf(studyCheckSpecSchema);
+const nullableEnrichmentSchema = Schema.NullOr(studyLessonEnrichmentSchema);
+
+const parseConfig = (value: string): StudyGoalConfig => decodeValue(studyGoalConfigSchema, JSON.parse(value));
+
+const toStudyPlan = (row: typeof studyPlansTable.$inferSelect): StudyPlan => {
+  const { diagnosticsJson, status, ...rest } = row;
+  return {
+    ...rest,
+    status: decodeValue(studyPlanStatusSchema, status),
+    diagnostics: parseJson(diagnosticsSchema, diagnosticsJson, []),
+  };
 };
 
-const parseConfig = (value: string): StudyGoalConfig =>
-  studyGoalConfigSchema.parse(JSON.parse(value));
+const toStudyPlanNode = (row: typeof studyPlanNodesTable.$inferSelect): StudyPlanNode => {
+  const { resourcesJson, kind, paper, syllabusRefsJson, prerequisitesJson, checkSpecsJson, enrichmentJson, ...rest } = row;
+  return {
+    ...rest,
+    kind: decodeValue(studyNodeKindSchema, kind),
+    resources: parseJson(jsonStringArraySchema, resourcesJson, []),
+    paper: decodeValue(studyPaperSchema, paper),
+    syllabusRefs: parseJson(jsonStringArraySchema, syllabusRefsJson, []),
+    prerequisites: parseJson(jsonStringArraySchema, prerequisitesJson, []),
+    checkSpecs: parseJson(checkSpecsSchema, checkSpecsJson, []),
+    enrichment: parseJson(nullableEnrichmentSchema, enrichmentJson, null),
+  };
+};
 
-const toStudyPlan = (row: typeof studyPlansTable.$inferSelect): StudyPlan => ({
-  id: row.id,
-  profileId: row.profileId,
-  goalId: row.goalId,
-  version: row.version,
-  status: row.status as StudyPlan["status"],
-  templateId: row.templateId,
-  diagnostics: parseJson(row.diagnosticsJson, []),
-  createdAt: row.createdAt,
-  activatedAt: row.activatedAt,
-});
+const toStudySession = (row: typeof studySessionsTable.$inferSelect): StudySession => {
+  const { status, ...rest } = row;
+  return { ...rest, status: decodeValue(studySessionStatusSchema, status) };
+};
 
-const toStudyPlanNode = (
-  row: typeof studyPlanNodesTable.$inferSelect
-): StudyPlanNode => ({
-  id: row.id,
-  planId: row.planId,
-  parentId: row.parentId,
-  kind: row.kind as StudyPlanNode["kind"],
-  order: row.order,
-  title: row.title,
-  objective: row.objective,
-  whatText: row.whatText,
-  howText: row.howText,
-  resources: parseJson(row.resourcesJson, []),
-  estimatedMinutes: row.estimatedMinutes,
-  weight: row.weight,
-  paper: row.paper as StudyPlanNode["paper"],
-  syllabusRefs: parseJson(row.syllabusRefsJson, []),
-  prerequisites: parseJson(row.prerequisitesJson, []),
-  checkSpecs: parseJson(row.checkSpecsJson, []),
-  enrichment: row.enrichmentJson
-    ? parseJson<StudyLessonEnrichment | null>(row.enrichmentJson, null)
-    : null,
-});
+const toStudyCheck = (row: typeof studyChecksTable.$inferSelect): StudyCheck => {
+  const { kind, passed, gradedBy, ...rest } = row;
+  return {
+    ...rest,
+    kind: decodeValue(studyCheckKindSchema, kind),
+    passed: passed === null ? null : passed === 1,
+    gradedBy: gradedBy === null ? null : decodeValue(studyGradedBySchema, gradedBy),
+  };
+};
 
-const toStudySession = (
-  row: typeof studySessionsTable.$inferSelect
-): StudySession => ({
-  id: row.id,
-  profileId: row.profileId,
-  goalId: row.goalId,
-  planNodeId: row.planNodeId,
-  scheduledFor: row.scheduledFor,
-  timezone: row.timezone,
-  durationMinutes: row.durationMinutes,
-  status: row.status as StudySession["status"],
-  startedAt: row.startedAt,
-  completedAt: row.completedAt,
-  actualMinutes: row.actualMinutes,
-  rescheduledFrom: row.rescheduledFrom,
-  notes: row.notes,
-  createdAt: row.createdAt,
-  updatedAt: row.updatedAt,
-});
+const toStudyMastery = (row: typeof studyMasteryTable.$inferSelect): StudyMastery => {
+  const { id: _id, ...rest } = row;
+  return rest;
+};
 
-const toStudyCheck = (
-  row: typeof studyChecksTable.$inferSelect
-): StudyCheck => ({
-  id: row.id,
-  profileId: row.profileId,
-  goalId: row.goalId,
-  sessionId: row.sessionId,
-  planNodeId: row.planNodeId,
-  kind: row.kind as StudyCheck["kind"],
-  prompt: row.prompt,
-  answer: row.answer,
-  rubric: row.rubric,
-  score: row.score,
-  maxScore: row.maxScore,
-  passed: row.passed === null ? null : row.passed === 1,
-  gradedBy: row.gradedBy as StudyCheck["gradedBy"],
-  feedback: row.feedback,
-  createdAt: row.createdAt,
-});
-
-const toStudyMastery = (
-  row: typeof studyMasteryTable.$inferSelect
-): StudyMastery => ({
-  goalId: row.goalId,
-  planNodeId: row.planNodeId,
-  score: row.score,
-  confidence: row.confidence,
-  attempts: row.attempts,
-  lastScore: row.lastScore,
-  lastAssessedAt: row.lastAssessedAt,
-  nextReviewAt: row.nextReviewAt,
-  updatedAt: row.updatedAt,
-});
-
-const upsertStudyGoalConfig = Effect.fnUntraced(function* (input: {
-  goalId: string;
-  profileId: string;
-  config: StudyGoalConfig;
-}) {
-  const now = new Date().toISOString();
-  const configJson = JSON.stringify(input.config);
-  yield* fromPromise("upsertStudyGoalConfig", () =>
-    db
-      .insert(studyGoalConfigsTable)
-      .values({
-        goalId: input.goalId,
-        profileId: input.profileId,
-        targetAt: input.config.targetAt,
-        dailyMinutes: input.config.dailyMinutes,
-        timezone: input.config.timezone,
-        configJson,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: studyGoalConfigsTable.goalId,
-        set: {
+const upsertStudyGoalConfig = (input: { goalId: string; profileId: string; config: StudyGoalConfig }) =>
+  Effect.gen(function* () {
+    const now = new Date().toISOString();
+    const configJson = encodeJson(studyGoalConfigSchema, input.config);
+    yield* runWrite("upsertStudyGoalConfig", (db) =>
+      db
+        .insert(studyGoalConfigsTable)
+        .values({
+          goalId: input.goalId,
+          profileId: input.profileId,
           targetAt: input.config.targetAt,
           dailyMinutes: input.config.dailyMinutes,
           timezone: input.config.timezone,
           configJson,
+          createdAt: now,
           updatedAt: now,
-        },
-      })
-  );
-  return input.config;
-});
+        })
+        .onConflictDoUpdate({
+          target: studyGoalConfigsTable.goalId,
+          set: {
+            targetAt: input.config.targetAt,
+            dailyMinutes: input.config.dailyMinutes,
+            timezone: input.config.timezone,
+            configJson,
+            updatedAt: now,
+          },
+        })
+    );
+    return input.config;
+  });
 
-const getStudyGoalConfig = Effect.fnUntraced(function* (goalId: string) {
-  const row = yield* fromPromise("getStudyGoalConfig", () =>
-    db
-      .select()
-      .from(studyGoalConfigsTable)
-      .where(eq(studyGoalConfigsTable.goalId, goalId))
-      .limit(1)
-      .then((rows) => rows[0] ?? null)
+const getStudyGoalConfig = (goalId: string) =>
+  runQueryFirstMap(
+    "getStudyGoalConfig",
+    (db) => db.select().from(studyGoalConfigsTable).where(eq(studyGoalConfigsTable.goalId, goalId)).limit(1),
+    (row) => parseConfig(row.configJson)
   );
-  return row ? parseConfig(row.configJson) : null;
-});
 
-const createStudyPlan = Effect.fnUntraced(function* (input: {
+const createStudyPlan = (input: {
   plan: Omit<StudyPlan, "createdAt" | "activatedAt"> & {
     createdAt?: string;
     activatedAt?: string | null;
   };
   nodes: StudyPlanNode[];
-}) {
-  const createdAt = input.plan.createdAt ?? new Date().toISOString();
-  const record = {
-    id: input.plan.id,
-    profileId: input.plan.profileId,
-    goalId: input.plan.goalId,
-    version: input.plan.version,
-    status: input.plan.status,
-    templateId: input.plan.templateId,
-    diagnosticsJson: JSON.stringify(input.plan.diagnostics),
-    createdAt,
-    activatedAt: input.plan.activatedAt ?? null,
-  };
-
-  yield* fromPromise("createStudyPlan", () =>
-    db.insert(studyPlansTable).values(record)
-  );
-
-  if (input.nodes.length > 0) {
-    yield* fromPromise("createStudyPlan", () =>
-      db.insert(studyPlanNodesTable).values(
-        input.nodes.map((node) => ({
-          id: node.id,
-          planId: node.planId,
-          parentId: node.parentId,
-          kind: node.kind,
-          order: node.order,
-          title: node.title,
-          objective: node.objective,
-          whatText: node.whatText,
-          howText: node.howText,
-          resourcesJson: JSON.stringify(node.resources),
-          estimatedMinutes: node.estimatedMinutes,
-          weight: node.weight,
-          paper: node.paper,
-          syllabusRefsJson: JSON.stringify(node.syllabusRefs),
-          prerequisitesJson: JSON.stringify(node.prerequisites),
-          checkSpecsJson: JSON.stringify(node.checkSpecs),
+}) =>
+  runQuery("createStudyPlan", async (db) => {
+    const { diagnostics, createdAt: inputCreatedAt, activatedAt = null, ...plan } = input.plan;
+    const createdAt = inputCreatedAt ?? new Date().toISOString();
+    const record = {
+      ...plan,
+      diagnosticsJson: encodeJson(diagnosticsSchema, diagnostics),
+      createdAt,
+      activatedAt,
+    };
+    await db.insert(studyPlansTable).values(record);
+    if (input.nodes.length > 0) {
+      await db.insert(studyPlanNodesTable).values(
+        input.nodes.map(({ resources, syllabusRefs, prerequisites, checkSpecs, ...node }) => ({
+          ...node,
+          resourcesJson: encodeJson(jsonStringArraySchema, resources),
+          syllabusRefsJson: encodeJson(jsonStringArraySchema, syllabusRefs),
+          prerequisitesJson: encodeJson(jsonStringArraySchema, prerequisites),
+          checkSpecsJson: encodeJson(checkSpecsSchema, checkSpecs),
           createdAt,
         }))
-      )
-    );
-  }
+      );
+    }
+    return { plan: toStudyPlan(record), nodes: input.nodes };
+  });
 
-  return {
-    plan: toStudyPlan(record),
-    nodes: input.nodes,
-  };
-});
-
-const getStudyPlan = Effect.fnUntraced(function* (planId: string) {
-  const row = yield* fromPromise("getStudyPlan", () =>
-    db
+const getStudyPlan = (planId: string) =>
+  runQuery("getStudyPlan", async (db) => {
+    const row = await db
       .select()
       .from(studyPlansTable)
       .where(eq(studyPlansTable.id, planId))
       .limit(1)
-      .then((rows) => rows[0] ?? null)
-  );
-  if (!row) {
-    return null;
-  }
-  const nodes = yield* fromPromise("getStudyPlan", () =>
-    db
-      .select()
-      .from(studyPlanNodesTable)
-      .where(eq(studyPlanNodesTable.planId, planId))
-      .orderBy(asc(studyPlanNodesTable.order))
-  );
-  return { plan: toStudyPlan(row), nodes: nodes.map(toStudyPlanNode) };
-});
-
-const getLatestStudyPlan = Effect.fnUntraced(function* (input: {
-  goalId: string;
-  status?: StudyPlan["status"];
-}) {
-  const row = yield* fromPromise("getLatestStudyPlan", () =>
-    db
-      .select()
-      .from(studyPlansTable)
-      .where(
-        and(
-          eq(studyPlansTable.goalId, input.goalId),
-          ...(input.status ? [eq(studyPlansTable.status, input.status)] : [])
-        )
-      )
-      .orderBy(desc(studyPlansTable.version))
-      .limit(1)
-      .then((rows) => rows[0] ?? null)
-  );
-  if (!row) {
-    return null;
-  }
-  return yield* getStudyPlan(row.id);
-});
-
-const activateStudyPlan = Effect.fnUntraced(function* (input: {
-  goalId: string;
-  planId: string;
-}) {
-  const plan = yield* fromPromise("activateStudyPlan", () =>
-    db
-      .select()
-      .from(studyPlansTable)
-      .where(eq(studyPlansTable.id, input.planId))
-      .limit(1)
-      .then((rows) => rows[0] ?? null)
-  );
-  if (!plan || plan.goalId !== input.goalId) {
-    return null;
-  }
-  const now = new Date().toISOString();
-  yield* fromPromise("activateStudyPlan", async () => {
-    await db
-      .update(studyPlansTable)
-      .set({ status: "superseded" })
-      .where(
-        and(
-          eq(studyPlansTable.goalId, input.goalId),
-          eq(studyPlansTable.status, "active")
-        )
-      );
-    await db
-      .update(studyPlansTable)
-      .set({ status: "active", activatedAt: now })
-      .where(eq(studyPlansTable.id, input.planId));
-    await db
-      .update(goalsTable)
-      .set({ planVersion: plan.version, updatedAt: now })
-      .where(eq(goalsTable.id, input.goalId));
+      .then((rows) => rows[0] ?? null);
+    if (!row) {
+      return null;
+    }
+    const nodes = await db.select().from(studyPlanNodesTable).where(eq(studyPlanNodesTable.planId, planId)).orderBy(asc(studyPlanNodesTable.order));
+    return { plan: toStudyPlan(row), nodes: nodes.map(toStudyPlanNode) };
   });
-  return yield* getStudyPlan(input.planId);
-});
 
-const updateStudyNodeEnrichment = Effect.fnUntraced(function* (input: {
-  enrichment: StudyLessonEnrichment;
-  planNodeId: string;
-}) {
-  const row = yield* fromPromise("updateStudyNodeEnrichment", () =>
-    db
-      .select()
-      .from(studyPlanNodesTable)
-      .where(eq(studyPlanNodesTable.id, input.planNodeId))
-      .limit(1)
-      .then((rows) => rows[0] ?? null)
-  );
-  if (!row) {
-    return null;
-  }
-  const enrichmentJson = JSON.stringify(input.enrichment);
-  yield* fromPromise("updateStudyNodeEnrichment", () =>
-    db
-      .update(studyPlanNodesTable)
-      .set({ enrichmentJson })
-      .where(eq(studyPlanNodesTable.id, input.planNodeId))
-  );
-  return toStudyPlanNode({ ...row, enrichmentJson });
-});
+const getLatestStudyPlan = (input: { goalId: string; status?: StudyPlan["status"] }) =>
+  Effect.gen(function* () {
+    const row = yield* runQueryFirstMap(
+      "getLatestStudyPlan",
+      (db) =>
+        db
+          .select()
+          .from(studyPlansTable)
+          .where(and(eq(studyPlansTable.goalId, input.goalId), ...(input.status ? [eq(studyPlansTable.status, input.status)] : [])))
+          .orderBy(desc(studyPlansTable.version))
+          .limit(1),
+      (row) => row
+    );
+    return row ? yield* getStudyPlan(row.id) : null;
+  });
 
-const createStudySessions = Effect.fnUntraced(function* (
-  inputs: Array<
-    Omit<StudySession, "id" | "createdAt" | "updatedAt"> & { id?: string }
-  >
-) {
-  if (inputs.length === 0) {
-    return [];
-  }
-  const now = new Date().toISOString();
-  const records = inputs.map((input) => ({
-    id: input.id ?? crypto.randomUUID(),
-    profileId: input.profileId,
-    goalId: input.goalId,
-    planNodeId: input.planNodeId,
-    scheduledFor: input.scheduledFor,
-    timezone: input.timezone,
-    durationMinutes: input.durationMinutes,
-    status: input.status,
-    startedAt: input.startedAt,
-    completedAt: input.completedAt,
-    actualMinutes: input.actualMinutes,
-    rescheduledFrom: input.rescheduledFrom,
-    notes: input.notes,
-    createdAt: now,
-    updatedAt: now,
-  }));
-  yield* fromPromise("createStudySessions", () =>
-    db.insert(studySessionsTable).values(records)
-  );
-  return records.map(toStudySession);
-});
+const activateStudyPlan = (input: { goalId: string; planId: string }) =>
+  Effect.gen(function* () {
+    const plan = yield* runQuery("activateStudyPlan", async (db) => {
+      const plan = await db
+        .select()
+        .from(studyPlansTable)
+        .where(eq(studyPlansTable.id, input.planId))
+        .limit(1)
+        .then((rows) => rows[0] ?? null);
+      if (!plan || plan.goalId !== input.goalId) {
+        return null;
+      }
+      const now = new Date().toISOString();
+      await db
+        .update(studyPlansTable)
+        .set({ status: "superseded" })
+        .where(and(eq(studyPlansTable.goalId, input.goalId), eq(studyPlansTable.status, "active")));
+      await db.update(studyPlansTable).set({ status: "active", activatedAt: now }).where(eq(studyPlansTable.id, input.planId));
+      await db.update(goalsTable).set({ planVersion: plan.version, updatedAt: now }).where(eq(goalsTable.id, input.goalId));
+      return plan;
+    });
+    return plan ? yield* getStudyPlan(input.planId) : null;
+  });
 
-const getStudySession = Effect.fnUntraced(function* (sessionId: string) {
-  const row = yield* fromPromise("getStudySession", () =>
-    db
-      .select()
-      .from(studySessionsTable)
-      .where(eq(studySessionsTable.id, sessionId))
-      .limit(1)
-      .then((rows) => rows[0] ?? null)
+const updateStudyNodeEnrichment = (input: { enrichment: StudyLessonEnrichment; planNodeId: string }) =>
+  runQueryFirstMap(
+    "updateStudyNodeEnrichment",
+    (db) =>
+      db
+        .update(studyPlanNodesTable)
+        .set({ enrichmentJson: encodeJson(studyLessonEnrichmentSchema, input.enrichment) })
+        .where(eq(studyPlanNodesTable.id, input.planNodeId))
+        .returning(),
+    toStudyPlanNode
   );
-  return row ? toStudySession(row) : null;
-});
 
-const listStudySessions = Effect.fnUntraced(function* (goalId: string) {
-  const rows = yield* fromPromise("listStudySessions", () =>
-    db
-      .select()
-      .from(studySessionsTable)
-      .where(eq(studySessionsTable.goalId, goalId))
-      .orderBy(asc(studySessionsTable.scheduledFor))
+const createStudySessions = (inputs: Array<Omit<StudySession, "id" | "createdAt" | "updatedAt"> & { id?: string }>) =>
+  runQueryMap(
+    "createStudySessions",
+    (db) => {
+      if (inputs.length === 0) {
+        return Promise.resolve([]);
+      }
+      const now = new Date().toISOString();
+      return db
+        .insert(studySessionsTable)
+        .values(
+          inputs.map((input) => ({
+            ...input,
+            id: input.id ?? crypto.randomUUID(),
+            createdAt: now,
+            updatedAt: now,
+          }))
+        )
+        .returning();
+    },
+    toStudySession
   );
-  return rows.map(toStudySession);
-});
 
-const updateStudySession = Effect.fnUntraced(function* (input: {
+const getStudySession = (sessionId: string) =>
+  runQueryFirstMap("getStudySession", (db) => db.select().from(studySessionsTable).where(eq(studySessionsTable.id, sessionId)).limit(1), toStudySession);
+
+const listStudySessions = (goalId: string) =>
+  runQueryMap(
+    "listStudySessions",
+    (db) => db.select().from(studySessionsTable).where(eq(studySessionsTable.goalId, goalId)).orderBy(asc(studySessionsTable.scheduledFor)),
+    toStudySession
+  );
+
+const updateStudySession = (input: {
   sessionId: string;
-  patch: Partial<
-    Pick<
-      StudySession,
-      | "status"
-      | "startedAt"
-      | "completedAt"
-      | "actualMinutes"
-      | "rescheduledFrom"
-      | "notes"
-      | "scheduledFor"
-    >
-  >;
-}) {
-  const current = yield* fromPromise("updateStudySession", () =>
-    db
-      .select()
-      .from(studySessionsTable)
-      .where(eq(studySessionsTable.id, input.sessionId))
-      .limit(1)
-      .then((rows) => rows[0] ?? null)
+  patch: Partial<Pick<StudySession, "status" | "startedAt" | "completedAt" | "actualMinutes" | "rescheduledFrom" | "notes" | "scheduledFor">>;
+}) =>
+  runQueryFirstMap(
+    "updateStudySession",
+    (db) => {
+      const patch = Object.fromEntries(Object.entries(input.patch).filter(([, value]) => value !== undefined));
+      return db
+        .update(studySessionsTable)
+        .set({ ...patch, updatedAt: new Date().toISOString() })
+        .where(eq(studySessionsTable.id, input.sessionId))
+        .returning();
+    },
+    toStudySession
   );
-  if (!current) {
-    return null;
-  }
-  const updatedAt = new Date().toISOString();
-  const next = {
-    status: input.patch.status ?? current.status,
-    startedAt:
-      input.patch.startedAt === undefined
-        ? current.startedAt
-        : input.patch.startedAt,
-    completedAt:
-      input.patch.completedAt === undefined
-        ? current.completedAt
-        : input.patch.completedAt,
-    actualMinutes:
-      input.patch.actualMinutes === undefined
-        ? current.actualMinutes
-        : input.patch.actualMinutes,
-    rescheduledFrom:
-      input.patch.rescheduledFrom === undefined
-        ? current.rescheduledFrom
-        : input.patch.rescheduledFrom,
-    notes: input.patch.notes === undefined ? current.notes : input.patch.notes,
-    scheduledFor: input.patch.scheduledFor ?? current.scheduledFor,
-    updatedAt,
-  };
-  yield* fromPromise("updateStudySession", () =>
-    db
-      .update(studySessionsTable)
-      .set(next)
-      .where(eq(studySessionsTable.id, input.sessionId))
-  );
-  return toStudySession({ ...current, ...next });
-});
 
-const createStudyCheck = Effect.fnUntraced(function* (
-  input: Omit<StudyCheck, "id" | "createdAt"> & { id?: string }
-) {
-  const record = {
-    id: input.id ?? crypto.randomUUID(),
-    profileId: input.profileId,
-    goalId: input.goalId,
-    sessionId: input.sessionId,
-    planNodeId: input.planNodeId,
-    kind: input.kind,
-    prompt: input.prompt,
-    answer: input.answer,
-    rubric: input.rubric,
-    score: input.score,
-    maxScore: input.maxScore,
-    passed: input.passed === null ? null : input.passed ? 1 : 0,
-    gradedBy: input.gradedBy,
-    feedback: input.feedback,
-    createdAt: new Date().toISOString(),
-  };
-  yield* fromPromise("createStudyCheck", () =>
-    db.insert(studyChecksTable).values(record)
-  );
-  return toStudyCheck(record);
-});
-
-const listStudyChecks = Effect.fnUntraced(function* (goalId: string) {
-  const rows = yield* fromPromise("listStudyChecks", () =>
-    db
-      .select()
-      .from(studyChecksTable)
-      .where(eq(studyChecksTable.goalId, goalId))
-      .orderBy(asc(studyChecksTable.createdAt))
-  );
-  return rows.map(toStudyCheck);
-});
-
-const upsertStudyMastery = Effect.fnUntraced(function* (
-  input: Omit<StudyMastery, "updatedAt">
-) {
-  const updatedAt = new Date().toISOString();
-  const record = {
-    id: crypto.randomUUID(),
-    goalId: input.goalId,
-    planNodeId: input.planNodeId,
-    score: input.score,
-    confidence: input.confidence,
-    attempts: input.attempts,
-    lastScore: input.lastScore,
-    lastAssessedAt: input.lastAssessedAt,
-    nextReviewAt: input.nextReviewAt,
-    updatedAt,
-  };
-  yield* fromPromise("upsertStudyMastery", () =>
-    db
-      .insert(studyMasteryTable)
-      .values(record)
-      .onConflictDoUpdate({
-        target: [studyMasteryTable.goalId, studyMasteryTable.planNodeId],
-        set: {
-          score: record.score,
-          confidence: record.confidence,
-          attempts: record.attempts,
-          lastScore: record.lastScore,
-          lastAssessedAt: record.lastAssessedAt,
-          nextReviewAt: record.nextReviewAt,
-          updatedAt,
-        },
+const createStudyCheck = (input: Omit<StudyCheck, "id" | "createdAt"> & { id?: string }) =>
+  runQuery("createStudyCheck", (db) => {
+    const { passed, ...rest } = input;
+    return db
+      .insert(studyChecksTable)
+      .values({
+        ...rest,
+        id: input.id ?? crypto.randomUUID(),
+        passed: passed === null ? null : passed ? 1 : 0,
+        createdAt: new Date().toISOString(),
       })
-  );
-  return toStudyMastery(record);
-});
+      .returning()
+      .then((rows) => rows[0]!);
+  }).pipe(Effect.map(toStudyCheck));
 
-const listStudyMastery = Effect.fnUntraced(function* (goalId: string) {
-  const rows = yield* fromPromise("listStudyMastery", () =>
-    db
-      .select()
-      .from(studyMasteryTable)
-      .where(eq(studyMasteryTable.goalId, goalId))
+const listStudyChecks = (goalId: string) =>
+  runQueryMap(
+    "listStudyChecks",
+    (db) => db.select().from(studyChecksTable).where(eq(studyChecksTable.goalId, goalId)).orderBy(asc(studyChecksTable.createdAt)),
+    toStudyCheck
   );
-  return rows.map(toStudyMastery);
-});
+
+const upsertStudyMastery = (input: Omit<StudyMastery, "updatedAt">) =>
+  Effect.gen(function* () {
+    const updatedAt = new Date().toISOString();
+    const record = { ...input, id: crypto.randomUUID(), updatedAt };
+    yield* runWrite("upsertStudyMastery", (db) =>
+      db
+        .insert(studyMasteryTable)
+        .values(record)
+        .onConflictDoUpdate({
+          target: [studyMasteryTable.goalId, studyMasteryTable.planNodeId],
+          set: {
+            score: record.score,
+            confidence: record.confidence,
+            attempts: record.attempts,
+            lastScore: record.lastScore,
+            lastAssessedAt: record.lastAssessedAt,
+            nextReviewAt: record.nextReviewAt,
+            updatedAt,
+          },
+        })
+    );
+    return toStudyMastery(record);
+  });
+
+const listStudyMastery = (goalId: string) =>
+  runQueryMap("listStudyMastery", (db) => db.select().from(studyMasteryTable).where(eq(studyMasteryTable.goalId, goalId)), toStudyMastery);
 
 export {
   activateStudyPlan,

@@ -1,5 +1,6 @@
 export * from "./client";
 export * from "./relations";
+export * from "./repo-helpers";
 export * from "./repos/action-proposals";
 export * from "./repos/action-runs";
 export * from "./repos/agent-config";
@@ -27,5 +28,5 @@ export * from "./repos/study";
 export * from "./repos/task-runs";
 export * from "./repos/vec-knowledge-chunks";
 export * from "./repos/vec-memories";
-export * from "./run";
 export * from "./schema";
+export * from "./schema-codec";

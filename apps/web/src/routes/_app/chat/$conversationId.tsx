@@ -2,20 +2,12 @@ import type { RendererState } from "@neobuni/contracts";
 import { Spinner } from "@neobuni/ui/components/spinner";
 import type { UIMessage } from "@tanstack/ai-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  createFileRoute,
-  Outlet,
-  useNavigate,
-  useRouterState,
-} from "@tanstack/react-router";
+import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { AssistantUiRuntimeProvider } from "@/components/assistant-ui/runtime-provider";
 import { AssistantUiThread } from "@/components/assistant-ui/thread";
 import { ChatHeader } from "@/components/chat/ChatHeader";
-import {
-  getLatestAssistantUiRenderSpec,
-  getMessageRendererState,
-} from "@/components/chat/message-render-metadata";
+import { getLatestAssistantUiRenderSpec, getMessageRendererState } from "@/components/chat/message-render-metadata";
 import { RenameDialog } from "@/components/chat/RenameDialog";
 import { type DbMessage, usePersistentChat } from "@/hooks/use-persistent-chat";
 import { api } from "@/lib/api";
@@ -23,8 +15,6 @@ import { api } from "@/lib/api";
 export const Route = createFileRoute("/_app/chat/$conversationId")({
   component: ConversationPage,
 });
-
-// ─── Inner chat view — keyed on conversationId so useChat reinitialises ───────
 
 interface ChatViewProps {
   aiName: string;
@@ -36,16 +26,10 @@ interface ChatViewProps {
 }
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 
-const getLatestRuntimeRendererState = (
-  spans: Array<{ stage: string; output: unknown }>
-) => {
-  const responseSpecSpan = [...spans]
-    .reverse()
-    .find((span) => span.stage === "response_spec_build");
+const getLatestRuntimeRendererState = (spans: Array<{ stage: string; output: unknown }>) => {
+  const responseSpecSpan = [...spans].reverse().find((span) => span.stage === "response_spec_build");
 
   const output = asRecord(responseSpecSpan?.output);
   const rendererState = asRecord(output?.rendererState);
@@ -53,20 +37,12 @@ const getLatestRuntimeRendererState = (
   return rendererState ? (rendererState as RendererState) : null;
 };
 
-function ChatView({
-  conversationId,
-  conversationTitle,
-  initialDbMessages,
-  aiName,
-  avatarUri,
-  userName,
-}: ChatViewProps) {
+function ChatView({ conversationId, conversationTitle, initialDbMessages, aiName, avatarUri, userName }: ChatViewProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [renameOpen, setRenameOpen] = useState(false);
   const showRuntimeInspector = import.meta.env.DEV;
-  const { messages, send, isLoading, stop, setMessages, toolProgress, error } =
-    usePersistentChat(conversationId, initialDbMessages);
+  const { messages, send, isLoading, stop, setMessages, toolProgress, error } = usePersistentChat(conversationId, initialDbMessages);
   const prevIsLoadingRef = useRef(false);
 
   const runtimeTurnsQuery = useQuery({
@@ -74,9 +50,7 @@ function ChatView({
     queryFn: async () => api.runtime.listTurns({ conversationId }),
     refetchInterval: (query) => {
       const turns = query.state.data;
-      return isLoading || turns?.some((turn) => turn.status === "running")
-        ? 1000
-        : false;
+      return isLoading || turns?.some((turn) => turn.status === "running") ? 1000 : false;
     },
   });
 
@@ -84,18 +58,12 @@ function ChatView({
   const latestTurnSpansQuery = useQuery({
     enabled: latestTurnId !== null,
     queryKey: ["runtime-spans", latestTurnId],
-    queryFn: async () =>
-      latestTurnId === null
-        ? []
-        : await api.runtime.listTurnSpans({ turnId: latestTurnId }),
+    queryFn: async () => (latestTurnId === null ? [] : await api.runtime.listTurnSpans({ turnId: latestTurnId })),
     refetchInterval: isLoading ? 1000 : false,
   });
 
-  const runtimeRendererState = getLatestRuntimeRendererState(
-    latestTurnSpansQuery.data ?? []
-  );
-  const latestUiRenderSpec =
-    runtimeRendererState?.ui ?? getLatestAssistantUiRenderSpec([...messages]);
+  const runtimeRendererState = getLatestRuntimeRendererState(latestTurnSpansQuery.data ?? []);
+  const latestUiRenderSpec = runtimeRendererState?.ui ?? getLatestAssistantUiRenderSpec([...messages]);
 
   useEffect(() => {
     const justFinished = prevIsLoadingRef.current && !isLoading;
@@ -113,23 +81,15 @@ function ChatView({
       return;
     }
 
-    const latestAssistantMessage = [...messages]
-      .reverse()
-      .find((message) => message.role === "assistant");
+    const latestAssistantMessage = [...messages].reverse().find((message) => message.role === "assistant");
 
     if (!latestAssistantMessage) {
       return;
     }
 
-    const existingRendererState = getMessageRendererState(
-      latestAssistantMessage
-    );
+    const existingRendererState = getMessageRendererState(latestAssistantMessage);
 
-    if (
-      existingRendererState &&
-      JSON.stringify(existingRendererState) ===
-        JSON.stringify(runtimeRendererState)
-    ) {
+    if (existingRendererState && JSON.stringify(existingRendererState) === JSON.stringify(runtimeRendererState)) {
       return;
     }
 
@@ -138,8 +98,7 @@ function ChatView({
         ? ({
             ...message,
             metadata: {
-              ...(message as UIMessage & { metadata?: Record<string, unknown> })
-                .metadata,
+              ...(message as UIMessage & { metadata?: Record<string, unknown> }).metadata,
               render: runtimeRendererState,
             },
           } as UIMessage)
@@ -183,12 +142,7 @@ function ChatView({
         showRuntimeInspector={showRuntimeInspector}
       />
 
-      <AssistantUiRuntimeProvider
-        isLoading={isLoading}
-        messages={[...messages]}
-        onSend={send}
-        onStop={stop}
-      >
+      <AssistantUiRuntimeProvider isLoading={isLoading} messages={[...messages]} onSend={send} onStop={stop}>
         <AssistantUiThread
           aiName={aiName}
           avatarUri={avatarUri}
@@ -199,17 +153,10 @@ function ChatView({
         />
       </AssistantUiRuntimeProvider>
 
-      <RenameDialog
-        conversationId={conversationId}
-        currentTitle={conversationTitle}
-        onClose={() => setRenameOpen(false)}
-        open={renameOpen}
-      />
+      <RenameDialog conversationId={conversationId} currentTitle={conversationTitle} onClose={() => setRenameOpen(false)} open={renameOpen} />
     </div>
   );
 }
-
-// ─── Page — loads data, then renders ChatView ─────────────────────────────────
 
 function ConversationPage() {
   const { conversationId } = Route.useParams();

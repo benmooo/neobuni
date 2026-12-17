@@ -1,38 +1,19 @@
+import { createHash } from "node:crypto";
+
 import { extractMemoryKeywords } from "@neobuni/core";
 import {
-  createKnowledgeChunk as createKnowledgeChunkFx,
-  createKnowledgeDocument as createKnowledgeDocumentFx,
-  createKnowledgeFacts as createKnowledgeFactsFx,
-  findKnowledgeDocumentByChecksum as findKnowledgeDocumentByChecksumFx,
-  runRepo,
-  upsertKnowledgeChunkEmbedding as upsertKnowledgeChunkEmbeddingFx,
-  upsertKnowledgeChunkFts as upsertKnowledgeChunkFtsFx,
+  createKnowledgeChunk,
+  createKnowledgeDocument,
+  createKnowledgeFacts,
+  findKnowledgeDocumentByChecksum,
+  upsertKnowledgeChunkEmbedding,
+  upsertKnowledgeChunkFts,
 } from "@neobuni/db";
-
-const createKnowledgeChunk = (
-  ...args: Parameters<typeof createKnowledgeChunkFx>
-) => runRepo(createKnowledgeChunkFx(...args));
-const createKnowledgeDocument = (
-  ...args: Parameters<typeof createKnowledgeDocumentFx>
-) => runRepo(createKnowledgeDocumentFx(...args));
-const createKnowledgeFacts = (
-  ...args: Parameters<typeof createKnowledgeFactsFx>
-) => runRepo(createKnowledgeFactsFx(...args));
-const findKnowledgeDocumentByChecksum = (
-  ...args: Parameters<typeof findKnowledgeDocumentByChecksumFx>
-) => runRepo(findKnowledgeDocumentByChecksumFx(...args));
-const upsertKnowledgeChunkEmbedding = (
-  ...args: Parameters<typeof upsertKnowledgeChunkEmbeddingFx>
-) => runRepo(upsertKnowledgeChunkEmbeddingFx(...args));
-const upsertKnowledgeChunkFts = (
-  ...args: Parameters<typeof upsertKnowledgeChunkFtsFx>
-) => runRepo(upsertKnowledgeChunkFtsFx(...args));
+import { Effect, Option, Schema } from "effect";
 
 import { embedQueryForSearch } from "../digest/embedding-service";
-import {
-  createChatCompletion,
-  type OpenAICompatibleConfig,
-} from "../providers/openai-compatible-client";
+import { decodeModelJson } from "../digest/llm-json";
+import { type OpenAICompatibleConfig, ProviderService } from "../providers/ProviderService";
 
 interface KnowledgeIngestResult {
   chunkCount: number;
@@ -57,18 +38,15 @@ Rules:
 - If the chunk has no clear factual statements, return [].
 - Return valid JSON only.`;
 
-const parseJson = <T>(text: string, fallback: T): T => {
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    return fallback;
-  }
-};
+const rawFactSchema = Schema.Struct({
+  confidence: Schema.optional(Schema.Unknown),
+  object: Schema.optional(Schema.Unknown),
+  predicate: Schema.optional(Schema.Unknown),
+  subject: Schema.optional(Schema.Unknown),
+});
+const factResponseSchema = Schema.Array(rawFactSchema);
 
-const unique = <T>(values: T[]) => Array.from(new Set(values));
-
-const estimateTokenCount = (text: string) =>
-  Math.max(1, Math.round(text.trim().length / 4));
+const estimateTokenCount = (text: string) => Math.max(1, Math.round(text.trim().length / 4));
 
 const splitIntoChunks = (content: string, maxChars = 900) => {
   const paragraphs = content
@@ -77,13 +55,9 @@ const splitIntoChunks = (content: string, maxChars = 900) => {
     .filter((part) => part.length > 0);
   const chunks: string[] = [];
   let current = "";
-
-  for (const paragraph of paragraphs.length > 0
-    ? paragraphs
-    : [content.trim()]) {
+  for (const paragraph of paragraphs.length > 0 ? paragraphs : [content.trim()]) {
     if (paragraph.length > maxChars) {
-      const sentences = paragraph.split(/(?<=[.!?。！？])\s+/);
-      for (const sentence of sentences) {
+      for (const sentence of paragraph.split(/(?<=[.!?。！？])\s+/)) {
         if ((current + sentence).length > maxChars && current.length > 0) {
           chunks.push(current.trim());
           current = sentence;
@@ -93,75 +67,39 @@ const splitIntoChunks = (content: string, maxChars = 900) => {
       }
       continue;
     }
-
     if ((current + paragraph).length > maxChars && current.length > 0) {
       chunks.push(current.trim());
       current = paragraph;
       continue;
     }
-
     current = `${current}\n\n${paragraph}`.trim();
   }
-
   if (current.length > 0) {
     chunks.push(current.trim());
   }
-
   return chunks.filter((chunk) => chunk.length > 0);
 };
 
-const sha256 = async (input: string) => {
-  const bytes = new TextEncoder().encode(input);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)]
-    .map((part) => part.toString(16).padStart(2, "0"))
-    .join("");
-};
+const trimString = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
-const extractFactsForChunk = async (
-  reasoningConfig: OpenAICompatibleConfig,
-  content: string
-) => {
-  const response = await createChatCompletion(reasoningConfig, [
-    {
-      role: "system",
-      content: FACT_EXTRACTION_PROMPT,
-    },
-    {
-      role: "user",
-      content,
-    },
+const extractFactsForChunk = Effect.fnUntraced(function* (reasoningConfig: OpenAICompatibleConfig, content: string) {
+  const provider = yield* ProviderService;
+  const response = yield* provider.createChatCompletion(reasoningConfig, [
+    { role: "system", content: FACT_EXTRACTION_PROMPT },
+    { role: "user", content },
   ]);
-
-  const parsed = parseJson<
-    Array<{
-      subject?: unknown;
-      predicate?: unknown;
-      object?: unknown;
-      confidence?: unknown;
-    }>
-  >(response, []);
-
+  const parsed = Option.getOrElse(decodeModelJson(factResponseSchema, response), () => [] as (typeof rawFactSchema.Type)[]);
   return parsed
     .map((item) => ({
-      subject: typeof item.subject === "string" ? item.subject.trim() : "",
-      predicate:
-        typeof item.predicate === "string" ? item.predicate.trim() : "",
-      object: typeof item.object === "string" ? item.object.trim() : "",
-      confidence:
-        typeof item.confidence === "number" && Number.isFinite(item.confidence)
-          ? item.confidence
-          : 0.7,
+      subject: trimString(item.subject),
+      predicate: trimString(item.predicate),
+      object: trimString(item.object),
+      confidence: typeof item.confidence === "number" && Number.isFinite(item.confidence) ? item.confidence : 0.7,
     }))
-    .filter(
-      (item) =>
-        item.subject.length > 0 &&
-        item.predicate.length > 0 &&
-        item.object.length > 0
-    );
-};
+    .filter((item) => item.subject && item.predicate && item.object);
+});
 
-const ingestKnowledgeDocument = async (input: {
+const ingestKnowledgeDocument = Effect.fn("knowledge.ingestKnowledgeDocument")(function* (input: {
   profileId: string | null;
   title: string;
   content: string;
@@ -171,23 +109,13 @@ const ingestKnowledgeDocument = async (input: {
   trustLevel?: "imported" | "curated" | "system";
   embeddingConfig?: OpenAICompatibleConfig | null;
   reasoningConfig?: OpenAICompatibleConfig | null;
-}): Promise<KnowledgeIngestResult> => {
-  const checksum = await sha256(`${input.title}\n${input.content}`);
-  const existing = await findKnowledgeDocumentByChecksum({
-    checksum,
-    profileId: input.profileId,
-  });
-
+}) {
+  const checksum = createHash("sha256").update(`${input.title}\n${input.content}`).digest("hex");
+  const existing = yield* findKnowledgeDocumentByChecksum({ checksum, profileId: input.profileId });
   if (existing) {
-    return {
-      documentId: existing.id,
-      created: false,
-      chunkCount: 0,
-      factCount: 0,
-    };
+    return { documentId: existing.id, created: false, chunkCount: 0, factCount: 0 };
   }
-
-  const document = await createKnowledgeDocument({
+  const document = yield* createKnowledgeDocument({
     profileId: input.profileId,
     scope: input.scope ?? "profile",
     title: input.title,
@@ -196,40 +124,25 @@ const ingestKnowledgeDocument = async (input: {
     trustLevel: input.trustLevel ?? "imported",
     checksum,
   });
-
   const chunks = splitIntoChunks(input.content);
-  let factCount = 0;
-
-  for (const [chunkIndex, content] of chunks.entries()) {
-    const keywords = unique(extractMemoryKeywords(content)).slice(0, 8);
-    const chunk = await createKnowledgeChunk({
-      documentId: document.id,
-      chunkIndex,
-      content,
-      keywords,
-      tokenCount: estimateTokenCount(content),
-    });
-
-    upsertKnowledgeChunkFts({
-      chunkId: chunk.id,
-      content: chunk.content,
-      keywords: chunk.keywords,
-    });
-
-    if (input.embeddingConfig) {
-      const embedding = await embedQueryForSearch(
-        input.embeddingConfig,
-        chunk.content
-      );
-      upsertKnowledgeChunkEmbedding(chunk.id, embedding);
-    }
-
-    if (input.reasoningConfig) {
-      const facts = await extractFactsForChunk(
-        input.reasoningConfig,
-        chunk.content
-      );
-      const createdFacts = await createKnowledgeFacts(
+  const factCounts = yield* Effect.forEach(chunks, (content, chunkIndex) =>
+    Effect.gen(function* () {
+      const chunk = yield* createKnowledgeChunk({
+        documentId: document.id,
+        chunkIndex,
+        content,
+        keywords: Array.from(new Set(extractMemoryKeywords(content))).slice(0, 8),
+        tokenCount: estimateTokenCount(content),
+      });
+      yield* upsertKnowledgeChunkFts({ chunkId: chunk.id, content: chunk.content, keywords: chunk.keywords });
+      if (input.embeddingConfig) {
+        yield* upsertKnowledgeChunkEmbedding(chunk.id, yield* embedQueryForSearch(input.embeddingConfig, chunk.content));
+      }
+      if (!input.reasoningConfig) {
+        return 0;
+      }
+      const facts = yield* extractFactsForChunk(input.reasoningConfig, chunk.content);
+      const created = yield* createKnowledgeFacts(
         facts.map((fact) => ({
           documentId: document.id,
           chunkId: chunk.id,
@@ -239,17 +152,16 @@ const ingestKnowledgeDocument = async (input: {
           confidence: fact.confidence,
         }))
       );
-      factCount += createdFacts.length;
-    }
-  }
-
+      return created.length;
+    })
+  );
   return {
     documentId: document.id,
     created: true,
     chunkCount: chunks.length,
-    factCount,
-  };
-};
+    factCount: factCounts.reduce((sum, count) => sum + count, 0),
+  } satisfies KnowledgeIngestResult;
+});
 
 export type { KnowledgeIngestResult };
 export { ingestKnowledgeDocument };

@@ -1,50 +1,23 @@
-import {
-  getMemoryReasoningProviderConfig,
-  getProviderConfig,
-  runRepo,
-} from "@neobuni/db";
+import { getMemoryReasoningProviderConfig, getProviderConfig } from "@neobuni/db";
+import { Effect } from "effect";
 
 import { toOpenAICompatibleConfig } from "../digest/memory-provider-config";
 import type { OpenAICompatibleConfig } from "../providers/openai-compatible-client";
 import { buildOpenCodeHeaders } from "../providers/opencode";
 
-type ProviderConfigRecord = Parameters<typeof toOpenAICompatibleConfig>[0];
+type ProviderConfigRecord = Effect.Success<ReturnType<typeof getProviderConfig>>;
 
-const buildStudySessionId = (profileId: string) => `study:${profileId}`;
-
-const toStudyConfig = (
-  config: ProviderConfigRecord,
-  profileId: string
-): OpenAICompatibleConfig | null => {
+const toStudyConfig = (config: ProviderConfigRecord | null, profileId: string): OpenAICompatibleConfig | null => {
   const base = toOpenAICompatibleConfig(config);
-
   if (!base) {
     return null;
   }
-
-  // OpenCode asks every non-OpenCode client to identify itself and to send a
-  // stable session id, which also lets their prompt cache do its job across the
-  // enrichment and grading calls for the same learner.
-  if (config?.provider === "opencode") {
-    return {
-      ...base,
-      headers: buildOpenCodeHeaders({
-        sessionId: buildStudySessionId(profileId),
-      }),
-    };
-  }
-
-  return base;
+  return config?.provider === "opencode" ? { ...base, headers: buildOpenCodeHeaders({ sessionId: `study:${profileId}` }) } : base;
 };
 
-const resolveStudyReasoningConfig = async (
-  profileId: string
-): Promise<OpenAICompatibleConfig | null> => {
-  const [reasoning, chat] = await Promise.all([
-    runRepo(getMemoryReasoningProviderConfig(profileId)),
-    runRepo(getProviderConfig(profileId)),
-  ]);
+const resolveStudyReasoningConfig = Effect.fn("study.resolveReasoningConfig")(function* (profileId: string) {
+  const [reasoning, chat] = yield* Effect.all([getMemoryReasoningProviderConfig(profileId), getProviderConfig(profileId)], { concurrency: "unbounded" });
   return toStudyConfig(reasoning, profileId) ?? toStudyConfig(chat, profileId);
-};
+});
 
 export { resolveStudyReasoningConfig };

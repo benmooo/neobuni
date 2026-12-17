@@ -40,10 +40,4 @@ interface WebSearchResult<TProvider extends WebProviderName = "deepseek"> {
   query: string;
 }
 
-export type {
-  WebPageDocument,
-  WebPageResult,
-  WebProviderName,
-  WebSearchResult,
-  WebSearchResultItem,
-};
+export type { WebPageDocument, WebPageResult, WebProviderName, WebSearchResult, WebSearchResultItem };

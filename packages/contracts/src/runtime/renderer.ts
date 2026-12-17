@@ -1,51 +1,50 @@
-import { z } from "zod";
+import { array, type Infer, literal, literals, nullable, Schema, standardSchema, trimmedString } from "../schema";
 
-const voiceStylePresetSchema = z.enum([
-  "calm_grounded",
-  "warm_supportive",
-  "clear_guiding",
-]);
+const voiceStylePresetSchema = standardSchema(literals(["calm_grounded", "warm_supportive", "clear_guiding"]));
 
-const voiceBoundaryModeSchema = z.enum(["soft", "steady"]);
+const voiceBoundaryModeSchema = standardSchema(literals(["soft", "steady"]));
 
-const voiceRenderSpecSchema = z.object({
-  channel: z.literal("voice"),
-  stylePreset: voiceStylePresetSchema,
-  speakingRate: z.number().min(0.85).max(1.1),
-  pauseMs: z.number().int().min(120).max(600),
-  boundaryMode: voiceBoundaryModeSchema,
-  repairPreface: z.string().trim().min(1).nullable(),
-});
+const voiceRenderSpecSchema = standardSchema(
+  Schema.Struct({
+    channel: literal("voice"),
+    stylePreset: voiceStylePresetSchema,
+    speakingRate: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0.85), Schema.isLessThanOrEqualTo(1.1)),
+    pauseMs: Schema.Int.check(Schema.isGreaterThanOrEqualTo(120), Schema.isLessThanOrEqualTo(600)),
+    boundaryMode: voiceBoundaryModeSchema,
+    repairPreface: nullable(trimmedString({ min: 1 })),
+  })
+);
 
-const uiBubbleVariantSchema = z.enum([
-  "default",
-  "support",
-  "reflection",
-  "plan",
-]);
+const uiBubbleVariantSchema = standardSchema(literals(["default", "support", "reflection", "plan"]));
 
-const uiAlertToneSchema = z.enum(["none", "gentle", "protective"]);
+const uiAlertToneSchema = standardSchema(literals(["none", "gentle", "protective"]));
 
-const uiSuggestedActionSchema = z.object({
-  id: z.string().trim().min(1),
-  label: z.string().trim().min(1).max(48),
-  prompt: z.string().trim().min(1).max(200),
-});
+const uiSuggestedActionSchema = standardSchema(
+  Schema.Struct({
+    id: trimmedString({ min: 1 }),
+    label: trimmedString({ min: 1, max: 48 }),
+    prompt: trimmedString({ min: 1, max: 200 }),
+  })
+);
 
-const uiRenderSpecSchema = z.object({
-  channel: z.literal("ui"),
-  bubbleVariant: uiBubbleVariantSchema,
-  alertTone: uiAlertToneSchema,
-  alertTitle: z.string().trim().min(1).nullable(),
-  alertBody: z.string().trim().min(1).nullable(),
-  composerPlaceholder: z.string().trim().min(1).max(120),
-  suggestedActions: z.array(uiSuggestedActionSchema).max(3),
-});
+const uiRenderSpecSchema = standardSchema(
+  Schema.Struct({
+    channel: literal("ui"),
+    bubbleVariant: uiBubbleVariantSchema,
+    alertTone: uiAlertToneSchema,
+    alertTitle: nullable(trimmedString({ min: 1 })),
+    alertBody: nullable(trimmedString({ min: 1 })),
+    composerPlaceholder: trimmedString({ min: 1, max: 120 }),
+    suggestedActions: array(uiSuggestedActionSchema, { max: 3 }),
+  })
+);
 
-const rendererStateSchema = z.object({
-  voice: voiceRenderSpecSchema,
-  ui: uiRenderSpecSchema,
-});
+const rendererStateSchema = standardSchema(
+  Schema.Struct({
+    voice: voiceRenderSpecSchema,
+    ui: uiRenderSpecSchema,
+  })
+);
 
 export {
   rendererStateSchema,
@@ -58,11 +57,11 @@ export {
   voiceStylePresetSchema,
 };
 
-export type RendererState = z.infer<typeof rendererStateSchema>;
-export type UiAlertTone = z.infer<typeof uiAlertToneSchema>;
-export type UiBubbleVariant = z.infer<typeof uiBubbleVariantSchema>;
-export type UiRenderSpec = z.infer<typeof uiRenderSpecSchema>;
-export type UiSuggestedAction = z.infer<typeof uiSuggestedActionSchema>;
-export type VoiceBoundaryMode = z.infer<typeof voiceBoundaryModeSchema>;
-export type VoiceRenderSpec = z.infer<typeof voiceRenderSpecSchema>;
-export type VoiceStylePreset = z.infer<typeof voiceStylePresetSchema>;
+export type RendererState = Infer<typeof rendererStateSchema>;
+export type UiAlertTone = Infer<typeof uiAlertToneSchema>;
+export type UiBubbleVariant = Infer<typeof uiBubbleVariantSchema>;
+export type UiRenderSpec = Infer<typeof uiRenderSpecSchema>;
+export type UiSuggestedAction = Infer<typeof uiSuggestedActionSchema>;
+export type VoiceBoundaryMode = Infer<typeof voiceBoundaryModeSchema>;
+export type VoiceRenderSpec = Infer<typeof voiceRenderSpecSchema>;
+export type VoiceStylePreset = Infer<typeof voiceStylePresetSchema>;

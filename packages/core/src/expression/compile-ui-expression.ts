@@ -1,11 +1,6 @@
-import type {
-  CompiledUiExpression,
-  UiExpressionCompilerInput,
-} from "@neobuni/contracts";
+import type { CompiledUiExpression, UiExpressionCompilerInput } from "@neobuni/contracts";
 
-const compileUiExpression = (
-  input: UiExpressionCompilerInput
-): CompiledUiExpression => {
+const compileUiExpression = (input: UiExpressionCompilerInput): CompiledUiExpression => {
   const messageFrame =
     input.context.protectiveLevel >= 2 || input.context.userIntent === "support"
       ? "support_panel"
@@ -16,33 +11,17 @@ const compileUiExpression = (
           : "plain_reply";
 
   const ctaMode =
-    input.responseSpec.shouldSuggestAction ||
-    input.responseSpec.shouldAskFollowup
+    input.responseSpec.shouldSuggestAction || input.responseSpec.shouldAskFollowup
       ? input.responseSpec.shouldSuggestAction
         ? "primary_and_secondary"
         : "soft_actions"
       : "none";
 
-  const cardDensity =
-    input.responseSpec.verbosity === "high"
-      ? "rich"
-      : input.responseSpec.verbosity === "low"
-        ? "minimal"
-        : "balanced";
+  const cardDensity = input.responseSpec.verbosity === "high" ? "rich" : input.responseSpec.verbosity === "low" ? "minimal" : "balanced";
 
-  const alertStyle =
-    input.context.protectiveLevel >= 2
-      ? "protective_notice"
-      : input.context.protectiveLevel >= 1
-        ? "gentle_notice"
-        : "none";
+  const alertStyle = input.context.protectiveLevel >= 2 ? "protective_notice" : input.context.protectiveLevel >= 1 ? "gentle_notice" : "none";
 
-  const composerMode =
-    input.context.protectiveLevel >= 2
-      ? "guided_checkin"
-      : input.responseSpec.shouldAskFollowup
-        ? "followup_invite"
-        : "default";
+  const composerMode = input.context.protectiveLevel >= 2 ? "guided_checkin" : input.responseSpec.shouldAskFollowup ? "followup_invite" : "default";
 
   return {
     channel: "ui",
@@ -58,9 +37,7 @@ const compileUiExpression = (
       `frame:${messageFrame}`,
       `cta:${ctaMode}`,
       `alert:${alertStyle}`,
-      ...input.signalDrivers
-        .slice(0, 2)
-        .map((signal) => `driver:${signal.kind}`),
+      ...input.signalDrivers.slice(0, 2).map((signal) => `driver:${signal.kind}`),
     ],
   };
 };

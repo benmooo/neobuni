@@ -1,58 +1,41 @@
+import { toORPCError } from "@neobuni/api";
 import type { Context as ApiContext } from "@neobuni/api/context";
-import { ORPCError } from "@orpc/server";
+import { Auth } from "@neobuni/auth";
 import { Effect } from "effect";
 import type { Context as HonoContext } from "hono";
 
-import { requireActiveProfile } from "./auth/context";
-import { auth, db } from "./services";
+import { serverRuntimeFacade } from "./runtime/server-runtime";
 
 export interface CreateContextOptions {
-  context: HonoContext;
+  readonly context: HonoContext;
 }
 
-export async function createContext({
-  context,
-}: CreateContextOptions): Promise<ApiContext> {
-  const session = await auth.api.getSession({
-    headers: context.req.raw.headers,
-  });
+export const createContext = ({ context }: CreateContextOptions): Promise<ApiContext> =>
+  serverRuntimeFacade.runPromise(
+    Effect.gen(function* () {
+      const auth = yield* Auth;
+      const session = yield* auth.getSession(context.req.raw.headers);
 
-  if (!session) {
-    return {
-      db,
-      session: null,
-      userId: null,
-      profileId: null,
-      profile: null,
-    };
-  }
+      if (!session) {
+        return {
+          profile: null,
+          profileId: null,
+          runtime: serverRuntimeFacade,
+          session: null,
+          userId: null,
+        } satisfies ApiContext;
+      }
 
-  try {
-    const active = await Effect.runPromise(
-      requireActiveProfile(auth, context.req.raw)
-    );
+      const active = yield* auth.getActiveProfile(session);
 
-    return {
-      db,
-      session,
-      userId: active.userId,
-      profileId: active.profileId,
-      profile: active.profile,
-    };
-  } catch (error) {
-    const tag =
-      typeof error === "object" && error !== null && "_tag" in error
-        ? String(error._tag)
-        : "";
+      return {
+        profile: active.profile,
+        profileId: active.profileId,
+        runtime: serverRuntimeFacade,
+        session: active.session,
+        userId: active.userId,
+      } satisfies ApiContext;
+    }).pipe(Effect.mapError(toORPCError), Effect.withSpan("http.context"))
+  );
 
-    if (tag === "UnauthorizedError") {
-      throw new ORPCError("UNAUTHORIZED");
-    }
-
-    throw new ORPCError("FORBIDDEN", {
-      message: "No active profile available",
-    });
-  }
-}
-
-export type Context = Awaited<ReturnType<typeof createContext>>;
+export type Context = ApiContext;

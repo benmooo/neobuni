@@ -22,35 +22,18 @@ const dbMessageToUIMessage = (msg: DbMessage): UIMessage =>
     createdAt: new Date(msg.createdAt),
   }) as UIMessage;
 
-const dbMessagesToUIMessages = (messages: DbMessage[]): UIMessage[] =>
-  expandPersistedMessagesToHydratedUiMessages(
-    messages
-  ) as unknown as UIMessage[];
+const dbMessagesToUIMessages = (messages: DbMessage[]): UIMessage[] => expandPersistedMessagesToHydratedUiMessages(messages) as unknown as UIMessage[];
 
 const getClientTimezone = () => {
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return typeof timezone === "string" && timezone.trim().length > 0
-    ? timezone
-    : undefined;
+  return typeof timezone === "string" && timezone.trim().length > 0 ? timezone : undefined;
 };
 
-function usePersistentChat(
-  conversationId: string,
-  initialDbMessages: DbMessage[]
-) {
+function usePersistentChat(conversationId: string, initialDbMessages: DbMessage[]) {
   const initialMessages = dbMessagesToUIMessages(initialDbMessages);
   const [toolProgress, setToolProgress] = useState<string | null>(null);
 
-  const {
-    messages,
-    sendMessage,
-    isLoading,
-    status,
-    stop,
-    clear,
-    error,
-    setMessages,
-  } = useChat({
+  const { messages, sendMessage, isLoading, status, stop, clear, error, setMessages } = useChat({
     threadId: conversationId,
     forwardedProps: {
       conversationId,

@@ -2,57 +2,80 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { type Client, createClient } from "@libsql/client";
+import { ConflictError, DbError } from "@neobuni/contracts";
 import { drizzle } from "drizzle-orm/libsql";
-import { Effect, Schema } from "effect";
+import { Context, Effect, Layer, Predicate } from "effect";
 
 import { relations } from "../relations";
 import * as schema from "../schema";
 
+export { ConflictError, DbError };
+
 export const MEMORY_EMBEDDING_DIMENSIONS = 1024;
 
-export class DbError extends Schema.TaggedError<DbError>()("DbError", {
-  operation: Schema.String,
-  cause: Schema.Defect(),
-}) {}
-
-/**
- * Adapter between the promise-based libsql drizzle driver and Effect.
- *
- * drizzle's native Effect driver is unusable with Effect 4.0.5 (it references
- * `Schema.TaggedErrorClass`, which no longer exists), so repos keep the async
- * driver internally and expose Effects through this boundary.
- */
-export const fromPromise = <A>(
-  operation: string,
-  run: () => Promise<A>
-): Effect.Effect<A, DbError> =>
-  Effect.tryPromise({
-    try: run,
-    catch: (cause) => new DbError({ operation, cause }),
-  });
-
 interface DatabaseConfig {
-  authToken?: string;
-  url: string;
+  readonly authToken?: string;
+  readonly url: string;
 }
 
-const resolveDefaultUrl = () => {
-  if (process.env.DATABASE_URL) {
-    return process.env.DATABASE_URL;
+const UNIQUE_CONSTRAINT_CODES = new Set(["SQLITE_CONSTRAINT_PRIMARYKEY", "SQLITE_CONSTRAINT_UNIQUE"]);
+
+const MAX_CAUSE_DEPTH = 10;
+
+const isUniqueConstraint = (cause: unknown): boolean => {
+  let current: unknown = cause;
+
+  for (let depth = 0; depth <= MAX_CAUSE_DEPTH; depth += 1) {
+    if (current === null || current === undefined) {
+      return false;
+    }
+
+    if (!Predicate.isObject(current)) {
+      return false;
+    }
+
+    const code = current.code;
+    const extendedCode = current.extendedCode;
+
+    if ((Predicate.isString(code) && UNIQUE_CONSTRAINT_CODES.has(code)) || (Predicate.isString(extendedCode) && UNIQUE_CONSTRAINT_CODES.has(extendedCode))) {
+      return true;
+    }
+
+    current = current.cause;
   }
 
-  return `file:${process.cwd()}/.data/neobuni.db`;
+  return false;
 };
+
+const mapDatabaseError = (operation: string, cause: unknown) =>
+  isUniqueConstraint(cause)
+    ? new ConflictError({
+        resource: operation,
+        message: "Database constraint violation",
+        cause,
+      })
+    : new DbError({ operation, cause });
+
+export const fromPromise = <A>(operation: string, run: () => Promise<A>): Effect.Effect<A, DbError | ConflictError> =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => mapDatabaseError(operation, cause),
+  });
 
 const createDrizzle = (client: Client) => drizzle({ client, relations });
 
-export type Database = ReturnType<typeof createDrizzle>;
+export type DatabaseClient = ReturnType<typeof createDrizzle>;
 
-interface DatabaseState {
-  client: Client;
-  config: DatabaseConfig;
-  db: Database;
+export interface DatabaseShape {
+  readonly client: Client;
+  readonly db: DatabaseClient;
+  readonly url: string;
 }
+
+const resolveDefaultConfig = (): DatabaseConfig => ({
+  url: process.env.DATABASE_URL ?? `file:${process.cwd()}/.data/neobuni.db`,
+  authToken: process.env.DATABASE_AUTH_TOKEN,
+});
 
 const ensureDirectory = (url: string) => {
   if (!url.startsWith("file:")) {
@@ -68,92 +91,88 @@ const ensureDirectory = (url: string) => {
   mkdirSync(dirname(path), { recursive: true });
 };
 
-const openDatabase = (config: DatabaseConfig): DatabaseState => {
+const openClient = (config: DatabaseConfig): Client => {
   ensureDirectory(config.url);
-  const client = createClient(config);
-  return { config, client, db: createDrizzle(client) };
+  return createClient(config.authToken === undefined ? { url: config.url } : { url: config.url, authToken: config.authToken });
 };
 
-let state: DatabaseState | null = null;
+export class Database extends Context.Service<Database, DatabaseShape>()("@neobuni/db/Database") {
+  static readonly layerFromConfig = (config: DatabaseConfig): Layer.Layer<Database> =>
+    Layer.effect(
+      Database,
+      Effect.gen(function* () {
+        const client = yield* Effect.acquireRelease(
+          Effect.sync(() => openClient(config)),
+          (open) => Effect.sync(() => open.close())
+        );
 
-const ensureState = (): DatabaseState => {
-  if (!state) {
-    state = openDatabase({ url: resolveDefaultUrl() });
-  }
+        return Database.of({
+          client,
+          db: createDrizzle(client),
+          url: config.url,
+        });
+      })
+    );
 
-  return state;
-};
+  static readonly layer = Database.layerFromConfig(resolveDefaultConfig());
 
-export const configureDatabase = (config: DatabaseConfig) => {
-  if (
-    state &&
-    state.config.url === config.url &&
-    state.config.authToken === config.authToken
-  ) {
-    return state.db;
-  }
+  static readonly layerFromClient = (client: Client, url: string, db?: DatabaseClient): Layer.Layer<Database> =>
+    Layer.succeed(
+      Database,
+      Database.of({
+        client,
+        db: db ?? createDrizzle(client),
+        url,
+      })
+    );
+}
 
-  state = openDatabase(config);
-  return state.db;
-};
-
-/** Configured drizzle client. Use `configureDatabase` at process bootstrap. */
-export const db = new Proxy({} as Database, {
-  get: (_target, property, receiver) =>
-    Reflect.get(ensureState().db, property, receiver),
-});
-
-export const getClient = (): Client => ensureState().client;
-
-const ensureKnowledgeSchema = async () => {
-  await getClient().execute(`
+const ensureKnowledgeSchema = Effect.gen(function* () {
+  const database = yield* Database;
+  yield* fromPromise("ensureKnowledgeSchema", () =>
+    database.client.execute(`
     CREATE VIRTUAL TABLE IF NOT EXISTS fts_knowledge_chunks USING fts5(
       chunk_id UNINDEXED,
       content,
       keywords
     );
-  `);
-};
+  `)
+  );
+});
 
-const ensureVectorSchema = async () => {
-  await getClient().execute(`
-    CREATE TABLE IF NOT EXISTS vec_memories (
-      memory_id TEXT PRIMARY KEY,
-      embedding F32_BLOB(${MEMORY_EMBEDDING_DIMENSIONS})
-    );
-  `);
-  await getClient().execute(`
-    CREATE TABLE IF NOT EXISTS vec_knowledge_chunks (
-      chunk_id TEXT PRIMARY KEY,
-      embedding F32_BLOB(${MEMORY_EMBEDDING_DIMENSIONS})
-    );
-  `);
-  await getClient().execute(`
-    CREATE INDEX IF NOT EXISTS vec_memories_idx
-      ON vec_memories (libsql_vector_idx(embedding));
-  `);
-  await getClient().execute(`
-    CREATE INDEX IF NOT EXISTS vec_knowledge_chunks_idx
-      ON vec_knowledge_chunks (libsql_vector_idx(embedding));
-  `);
-};
+const ensureVectorSchema = Effect.gen(function* () {
+  const database = yield* Database;
+  yield* fromPromise("ensureVectorSchema", async () => {
+    await database.client.execute(`
+      CREATE TABLE IF NOT EXISTS vec_memories (
+        memory_id TEXT PRIMARY KEY,
+        embedding F32_BLOB(${MEMORY_EMBEDDING_DIMENSIONS})
+      );
+    `);
+    await database.client.execute(`
+      CREATE TABLE IF NOT EXISTS vec_knowledge_chunks (
+        chunk_id TEXT PRIMARY KEY,
+        embedding F32_BLOB(${MEMORY_EMBEDDING_DIMENSIONS})
+      );
+    `);
+    await database.client.execute(`
+      CREATE INDEX IF NOT EXISTS vec_memories_idx
+        ON vec_memories (libsql_vector_idx(embedding));
+    `);
+    await database.client.execute(`
+      CREATE INDEX IF NOT EXISTS vec_knowledge_chunks_idx
+        ON vec_knowledge_chunks (libsql_vector_idx(embedding));
+    `);
+  });
+});
 
-/**
- * Runtime-only structures (virtual tables, vector indexes). The main schema is
- * owned by drizzle-kit.
- */
-export const ensureSchema = async () => {
-  await ensureKnowledgeSchema();
-  await ensureVectorSchema();
-};
+export const ensureSchema = Effect.gen(function* () {
+  yield* ensureKnowledgeSchema;
+  yield* ensureVectorSchema;
+});
 
-export const ensureSchemaEffect = fromPromise("ensureSchema", ensureSchema);
+export const ensureSchemaEffect = ensureSchema;
 
-/**
- * Database URLs can carry credentials, and the server's env guard rejects any
- * payload that contains a sensitive env value, so runtime summaries only ever
- * expose a redacted form.
- */
 export const redactDatabaseUrl = (url: string): string => {
   if (url.startsWith("file:")) {
     const name = url.split("/").filter(Boolean).at(-1) ?? "database";
@@ -167,8 +186,6 @@ export const redactDatabaseUrl = (url: string): string => {
   }
 };
 
-const resolveDatabaseUrl = () => state?.config.url ?? resolveDefaultUrl();
-
 const filePathOf = (url: string): string => {
   if (!url.startsWith("file:")) {
     return redactDatabaseUrl(url);
@@ -178,11 +195,10 @@ const filePathOf = (url: string): string => {
   return path.split("/").filter(Boolean).at(-1) ?? "database";
 };
 
-const localPathOf = (url: string): string | null =>
-  url.startsWith("file:") ? url.slice("file:".length) : null;
+const localPathOf = (url: string): string | null => (url.startsWith("file:") ? url.slice("file:".length) : null);
 
-const vectorTableStatus = async () => {
-  const client = ensureState().client;
+const vectorTableStatus = Effect.gen(function* () {
+  const { client } = yield* Database;
   const status = {
     actualDimensions: null as number | null,
     extensionLoaded: false,
@@ -191,77 +207,59 @@ const vectorTableStatus = async () => {
     tableQueryable: false,
   };
 
-  try {
-    await client.execute("SELECT vector_extract(vector('[1.0]')) AS probe");
-    status.extensionLoaded = true;
-  } catch {
-    status.extensionLoaded = false;
-  }
+  const probeExtension = yield* Effect.tryPromise(() => client.execute("SELECT vector_extract(vector('[1.0]')) AS probe")).pipe(
+    Effect.as(true),
+    Effect.catch(() => Effect.succeed(false))
+  );
+  status.extensionLoaded = probeExtension;
 
-  try {
-    const tables = await client.execute(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'vec_memories'"
-    );
-    status.tableExists = tables.rows.length > 0;
-  } catch {
+  const tableResult = yield* Effect.tryPromise(() => client.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'vec_memories'")).pipe(
+    Effect.map((result) => result.rows.length > 0),
+    Effect.catch(() => Effect.succeed(null))
+  );
+
+  if (tableResult === null) {
     return status;
   }
+
+  status.tableExists = tableResult;
 
   if (!(status.tableExists && status.extensionLoaded)) {
     return status;
   }
 
-  try {
+  status.schemaReady = yield* Effect.tryPromise(async () => {
     const columns = await client.execute("PRAGMA table_info(vec_memories)");
-    const embedding = columns.rows.find(
-      (row) => String(row.name ?? "") === "embedding"
-    );
+    const embedding = columns.rows.find((row) => String(row.name ?? "") === "embedding");
     const declared = String(embedding?.type ?? "");
     const match = /F32_BLOB\((\d+)\)/.exec(declared);
     status.actualDimensions = match?.[1] ? Number(match[1]) : null;
-    const hasMemoryId = columns.rows.some(
-      (row) => String(row.name ?? "") === "memory_id"
-    );
-    status.schemaReady =
-      hasMemoryId && status.actualDimensions === MEMORY_EMBEDDING_DIMENSIONS;
-  } catch {
-    status.schemaReady = false;
-  }
+    const hasMemoryId = columns.rows.some((row) => String(row.name ?? "") === "memory_id");
+    return hasMemoryId && status.actualDimensions === MEMORY_EMBEDDING_DIMENSIONS;
+  }).pipe(Effect.catch(() => Effect.succeed(false)));
 
-  try {
-    await client.execute("SELECT memory_id FROM vec_memories LIMIT 1");
-    status.tableQueryable = true;
-  } catch {
-    status.tableQueryable = false;
-  }
+  status.tableQueryable = yield* Effect.tryPromise(() => client.execute("SELECT memory_id FROM vec_memories LIMIT 1")).pipe(
+    Effect.as(true),
+    Effect.catch(() => Effect.succeed(false))
+  );
 
   return status;
-};
+});
 
-/**
- * Live readiness probe behind the ops dashboard. Reports only the database
- * file name (or the redacted remote origin) so the runtime summary can never
- * echo a sensitive env value.
- */
-export const getDatabaseHealth = async () => {
-  const url = resolveDatabaseUrl();
+export const getDatabaseHealth = Effect.gen(function* () {
+  const database = yield* Database;
+  const url = database.url;
   const localPath = localPathOf(url);
   const filePath = filePathOf(url);
-  const fileExists =
-    localPath === null
-      ? true
-      : localPath.startsWith(":memory:") || existsSync(localPath);
+  const fileExists = localPath === null ? true : localPath.startsWith(":memory:") || existsSync(localPath);
 
-  let reachable = false;
-  try {
-    await ensureState().client.execute("SELECT 1");
-    reachable = true;
-  } catch {
-    reachable = false;
-  }
+  const reachable = yield* Effect.tryPromise(() => database.client.execute("SELECT 1")).pipe(
+    Effect.as(true),
+    Effect.catch(() => Effect.succeed(false))
+  );
 
   const vector = reachable
-    ? await vectorTableStatus()
+    ? yield* vectorTableStatus
     : {
         actualDimensions: null,
         extensionLoaded: false,
@@ -271,11 +269,7 @@ export const getDatabaseHealth = async () => {
       };
 
   return {
-    overallReady:
-      reachable &&
-      vector.extensionLoaded &&
-      vector.schemaReady &&
-      vector.tableQueryable,
+    overallReady: reachable && vector.extensionLoaded && vector.schemaReady && vector.tableQueryable,
     main: { fileExists, filePath, reachable },
     vector: {
       ...vector,
@@ -285,6 +279,6 @@ export const getDatabaseHealth = async () => {
       reachable: vector.tableQueryable,
     },
   };
-};
+});
 
 export { schema };

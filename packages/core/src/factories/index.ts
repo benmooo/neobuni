@@ -159,13 +159,7 @@ interface MemoryInput {
   memoryClass?: "episodic" | "semantic" | "task";
   profileId: string;
   sourceEndTs: string | null;
-  sourceKind?:
-    | "digest"
-    | "manual"
-    | "chat_tool"
-    | "conflict_resolution"
-    | "imported"
-    | "learned";
+  sourceKind?: "digest" | "manual" | "chat_tool" | "conflict_resolution" | "imported" | "learned";
   sourceStartTs: string | null;
   status?: "active" | "done" | "superseded" | "archived";
   type: "event" | "thought" | "preference" | "fact" | "task";
@@ -292,14 +286,4 @@ const makeRuntimeSpan =
     errorJson: null,
   });
 
-export {
-  makeConversation,
-  makeEvent,
-  makeMemory,
-  makeMemoryConflict,
-  makeMessage,
-  makeRuntimeSpan,
-  makeRuntimeTurn,
-  makeSchedule,
-  makeTaskRun,
-};
+export { makeConversation, makeEvent, makeMemory, makeMemoryConflict, makeMessage, makeRuntimeSpan, makeRuntimeTurn, makeSchedule, makeTaskRun };

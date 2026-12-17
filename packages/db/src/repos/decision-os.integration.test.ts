@@ -1,24 +1,9 @@
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "vitest";
+import { expect, layer } from "@effect/vitest";
+import { Effect } from "effect";
 
-import { getClient } from "../client";
-import { runRepo } from "../run";
-import {
-  executeStatements,
-  setupTestDatabase,
-  type TestDatabase,
-} from "../testing/test-database";
-import {
-  createActionAuthorization,
-  createActionProposal,
-  listActionAuthorizationsByProposal,
-} from "./action-proposals";
+import { Database, fromPromise } from "../client";
+import { resetTables, seedTestProfile, testDatabaseLayer } from "../testing/test-database";
+import { createActionAuthorization, createActionProposal, listActionAuthorizationsByProposal } from "./action-proposals";
 import {
   claimActionRun,
   completeActionRun,
@@ -28,85 +13,42 @@ import {
   listClaimableActionRuns,
   startActionRun,
 } from "./action-runs";
-import {
-  getDecisionTrace,
-  recordDecisionFeedback,
-  recordDecisionTrace,
-} from "./decisions";
+import { getDecisionTrace, recordDecisionFeedback, recordDecisionTrace } from "./decisions";
 import { createCommitment, createGoal } from "./goals";
 
-let testDatabase: TestDatabase;
+const reset = () =>
+  resetTables(
+    "action_runs",
+    "action_authorizations",
+    "action_proposals",
+    "decision_feedback",
+    "decision_judgments",
+    "decision_candidates",
+    "decisions",
+    "commitments",
+    "goals",
+    "profiles",
+    "`user`"
+  );
 
-const resetTables = () =>
-  executeStatements([
-    "DELETE FROM action_runs",
-    "DELETE FROM action_authorizations",
-    "DELETE FROM action_proposals",
-    "DELETE FROM decision_feedback",
-    "DELETE FROM decision_judgments",
-    "DELETE FROM decision_candidates",
-    "DELETE FROM decisions",
-    "DELETE FROM commitments",
-    "DELETE FROM goals",
-    "DELETE FROM profiles",
-    "DELETE FROM `user`",
-  ]);
-
-const seedProfile = async () => {
-  const client = getClient();
-  const now = Date.now();
-
-  await client.execute({
-    sql: "INSERT INTO `user` (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)",
-    args: ["user-1", "Test", "decision@example.com", now, now],
-  });
-
-  await client.execute({
-    sql: "INSERT INTO profiles (id, owner_user_id, name, kind, timezone, created_at, updated_at) VALUES (?, ?, ?, 'personal', ?, ?, ?)",
-    args: [
-      "profile-1",
-      "user-1",
-      "Test",
-      "Asia/Shanghai",
-      "2026-10-21T00:00:00.000Z",
-      "2026-10-21T00:00:00.000Z",
-    ],
-  });
-};
-
-describe("Decision OS repositories", () => {
-  beforeAll(async () => {
-    testDatabase = await setupTestDatabase("decision-os");
-  });
-
-  beforeEach(async () => {
-    await resetTables();
-    await seedProfile();
-  });
-
-  afterAll(() => {
-    testDatabase.cleanup();
-  });
-
-  test("persists a goal, commitment, and replayable decision trace", async () => {
-    const goal = await runRepo(
-      createGoal({
+layer(testDatabaseLayer("decision-os"))("Decision OS repositories", (it) => {
+  it.effect("persists a goal, commitment, and replayable decision trace", () =>
+    Effect.gen(function* () {
+      yield* reset();
+      yield* seedTestProfile({ email: "decision@example.com" });
+      const goal = yield* createGoal({
         profileId: "profile-1",
         title: "Ship Decision OS",
         desiredOutcome: "A traceable decision foundation exists.",
         status: "active",
         horizon: "project",
-        successCriteria: [
-          { id: "criterion-1", description: "Trace stored", satisfied: false },
-        ],
+        successCriteria: [{ id: "criterion-1", description: "Trace stored", satisfied: false }],
         constraints: [],
         autonomyMode: "collaborate",
         planVersion: 0,
         nextReviewAt: null,
-      })
-    );
-    const commitment = await runRepo(
-      createCommitment({
+      });
+      const commitment = yield* createCommitment({
         profileId: "profile-1",
         goalId: goal.id,
         kind: "task",
@@ -115,11 +57,9 @@ describe("Decision OS repositories", () => {
         title: "Persist decision trace",
         dueAt: null,
         evidenceIds: [],
-      })
-    );
-    expect(commitment.goalId).toBe(goal.id);
-    const decision = await runRepo(
-      recordDecisionTrace({
+      });
+      expect(commitment.goalId).toBe(goal.id);
+      const decision = yield* recordDecisionTrace({
         decision: {
           profileId: "profile-1",
           goalId: goal.id,
@@ -145,25 +85,19 @@ describe("Decision OS repositories", () => {
             eligible: true,
           },
         ],
-      })
-    );
-    const trace = await runRepo(getDecisionTrace(decision.id));
-    expect(trace?.decision.policyResult.reasons).toEqual(["not_reversible"]);
-    expect(trace?.candidates).toHaveLength(1);
-    await runRepo(
-      recordDecisionFeedback({
+      });
+      const trace = yield* getDecisionTrace(decision.id);
+      expect(trace?.decision.policyResult.reasons).toEqual(["not_reversible"]);
+      expect(trace?.candidates).toHaveLength(1);
+      yield* recordDecisionFeedback({
         decisionId: decision.id,
         profileId: "profile-1",
         kind: "accepted",
         candidateId: "candidate-1",
         note: "Proceed.",
-      })
-    );
-    expect(
-      (await runRepo(getDecisionTrace(decision.id)))?.feedback
-    ).toMatchObject([{ kind: "accepted", candidateId: "candidate-1" }]);
-    const proposal = await runRepo(
-      createActionProposal({
+      });
+      expect((yield* getDecisionTrace(decision.id))?.feedback).toMatchObject([{ kind: "accepted", candidateId: "candidate-1" }]);
+      const proposal = yield* createActionProposal({
         profileId: "profile-1",
         goalId: goal.id,
         decisionId: decision.id,
@@ -175,27 +109,17 @@ describe("Decision OS repositories", () => {
         requiredAuthority: "confirmation",
         input: { source: "test" },
         status: "proposed",
-      })
-    );
-    const authorization = await runRepo(
-      createActionAuthorization({
+      });
+      const authorization = yield* createActionAuthorization({
         proposalId: proposal.id,
         profileId: "profile-1",
         mode: "request_confirmation",
         grantedBy: "user",
         constraints: { expires: "one review" },
         expiresAt: null,
-      })
-    );
-    expect(
-      await runRepo(
-        listActionAuthorizationsByProposal("profile-1", proposal.id)
-      )
-    ).toMatchObject([
-      { proposalId: proposal.id, mode: "request_confirmation" },
-    ]);
-    const actionRun = await runRepo(
-      createActionRun({
+      });
+      expect(yield* listActionAuthorizationsByProposal("profile-1", proposal.id)).toMatchObject([{ proposalId: proposal.id, mode: "request_confirmation" }]);
+      const actionRun = yield* createActionRun({
         profileId: "profile-1",
         proposalId: proposal.id,
         authorizationId: authorization.id,
@@ -205,50 +129,37 @@ describe("Decision OS repositories", () => {
           expectedStatus: "open",
           nextStatus: "done",
         },
-      })
-    );
-    expect(await runRepo(getActionRun(actionRun.id))).toMatchObject({
-      proposalId: proposal.id,
-      status: "queued",
-      idempotencyKey: `action-run:${actionRun.id}`,
-      checkpoint: { phase: "queued" },
-    });
-    const firstClaim = await runRepo(
-      claimActionRun({
+      });
+      expect(yield* getActionRun(actionRun.id)).toMatchObject({
+        proposalId: proposal.id,
+        status: "queued",
+        idempotencyKey: `action-run:${actionRun.id}`,
+        checkpoint: { phase: "queued" },
+      });
+      const firstClaim = yield* claimActionRun({
         actionRunId: actionRun.id,
         nowIso: "2026-10-21T00:00:00.000Z",
         leaseOwner: "worker-1",
         leaseExpiresAt: "2026-10-21T00:00:30.000Z",
-      })
-    );
-    const competingClaim = await runRepo(
-      claimActionRun({
+      });
+      const competingClaim = yield* claimActionRun({
         actionRunId: actionRun.id,
         nowIso: "2026-10-21T00:00:00.000Z",
         leaseOwner: "worker-2",
         leaseExpiresAt: "2026-10-21T00:00:30.000Z",
-      })
-    );
-    expect(firstClaim?.leaseOwner).toBe("worker-1");
-    expect(firstClaim?.checkpoint).toMatchObject({ phase: "claimed" });
-    expect(competingClaim).toBeNull();
-    expect(
-      await runRepo(
-        listClaimableActionRuns({
+      });
+      expect(firstClaim?.leaseOwner).toBe("worker-1");
+      expect(firstClaim?.checkpoint).toMatchObject({ phase: "claimed" });
+      expect(competingClaim).toBeNull();
+      expect(
+        yield* listClaimableActionRuns({
           profileId: "profile-1",
           nowIso: "2026-10-21T00:01:00.000Z",
           limit: 10,
         })
-      )
-    ).toMatchObject([{ id: actionRun.id, status: "claimed" }]);
-    expect(
-      await runRepo(startActionRun(actionRun.id, "2026-10-21T00:01:00.000Z"))
-    ).toMatchObject({
-      status: "running",
-      checkpoint: { phase: "running" },
-    });
-    await runRepo(
-      completeActionRun(
+      ).toMatchObject([{ id: actionRun.id, status: "claimed" }]);
+      expect(yield* startActionRun(actionRun.id, "2026-10-21T00:01:00.000Z")).toMatchObject({ status: "running", checkpoint: { phase: "running" } });
+      yield* completeActionRun(
         actionRun.id,
         { operation: "commitment_status_update" },
         {
@@ -258,40 +169,36 @@ describe("Decision OS repositories", () => {
           evidence: { commitmentId: commitment.id },
         },
         "2026-10-21T00:01:01.000Z"
-      )
-    );
-    expect(await runRepo(getActionRun(actionRun.id))).toMatchObject({
-      status: "succeeded",
-      checkpoint: { phase: "completed" },
-      receipt: {
-        kind: "local_commitment_state_updated",
-        status: "local_confirmed",
-      },
-    });
-    await getClient().execute({
-      sql: "UPDATE action_runs SET receipt_json = ? WHERE id = ?",
-      args: [
-        JSON.stringify({
+      );
+      expect(yield* getActionRun(actionRun.id)).toMatchObject({
+        status: "succeeded",
+        checkpoint: { phase: "completed" },
+        receipt: { kind: "local_commitment_state_updated", status: "local_confirmed" },
+      });
+      const { client } = yield* Database;
+      yield* fromPromise("seedUnconfirmedReceipt", () =>
+        client.execute({
+          sql: "UPDATE action_runs SET receipt_json = ? WHERE id = ?",
+          args: [
+            JSON.stringify({
+              kind: "telegram_send_message",
+              status: "external_unconfirmed",
+              confirmedAt: null,
+              evidence: { messageId: "telegram-message-1" },
+            }),
+            actionRun.id,
+          ],
+        })
+      );
+      expect(yield* confirmActionRunReceipt(actionRun.id, "2026-10-21T00:01:02.000Z")).toMatchObject({
+        checkpoint: { phase: "externally_confirmed" },
+        receipt: {
           kind: "telegram_send_message",
-          status: "external_unconfirmed",
-          confirmedAt: null,
-          evidence: { messageId: "telegram-message-1" },
-        }),
-        actionRun.id,
-      ],
-    });
-    expect(
-      await runRepo(
-        confirmActionRunReceipt(actionRun.id, "2026-10-21T00:01:02.000Z")
-      )
-    ).toMatchObject({
-      checkpoint: { phase: "externally_confirmed" },
-      receipt: {
-        kind: "telegram_send_message",
-        status: "external_confirmed",
-        confirmedAt: "2026-10-21T00:01:02.000Z",
-      },
-    });
-    expect(await runRepo(confirmActionRunReceipt(actionRun.id))).toBeNull();
-  });
+          status: "external_confirmed",
+          confirmedAt: "2026-10-21T00:01:02.000Z",
+        },
+      });
+      expect(yield* confirmActionRunReceipt(actionRun.id)).toBeNull();
+    })
+  );
 });

@@ -1,6 +1,8 @@
-import { z } from "zod";
+import { array, boundedString, defaulted, Schema } from "@neobuni/contracts";
+import { Effect, Option } from "effect";
 
-import { createChatCompletion } from "../providers/openai-compatible-client";
+import { decodeModelJson } from "../digest/llm-json";
+import { ProviderService } from "../providers/ProviderService";
 import { resolveStudyReasoningConfig } from "./reasoning-config";
 
 interface StudyCheckToGrade {
@@ -9,7 +11,6 @@ interface StudyCheckToGrade {
   prompt: string;
   rubric: string | null;
 }
-
 interface StudyGrade {
   feedback: string;
   missingPoints: string[];
@@ -17,25 +18,22 @@ interface StudyGrade {
   promptId: string;
   score: number;
 }
-
 interface StudyGradeResult {
   gradedBy: "deterministic" | "llm";
   grades: StudyGrade[];
 }
 
 const PASS_THRESHOLD = 0.6;
-
-const gradeResponseSchema = z.object({
-  grades: z.array(
-    z.object({
-      feedback: z.string().max(8000),
-      missingPoints: z.array(z.string().max(500)).max(16).default([]),
-      promptId: z.string().min(1),
-      score: z.number().min(0).max(1),
+const gradeResponseSchema = Schema.Struct({
+  grades: Schema.Array(
+    Schema.Struct({
+      feedback: boundedString({ max: 8000 }),
+      missingPoints: defaulted(array(boundedString({ max: 500 }), { max: 16 }), []),
+      promptId: boundedString({ min: 1 }),
+      score: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
     })
   ),
 });
-
 const GRADING_SYSTEM_PROMPT = `You are grading a study check for the Chinese 系统架构设计师 exam.
 
 Grade each answer from 0 to 1 against the lesson objective and the question.
@@ -50,61 +48,45 @@ Keep "feedback" to at most 120 characters and each missing point to at most 40 c
 Return JSON only, with no markdown fences or extra prose:
 {"grades":[{"promptId":"...","score":0.0,"feedback":"...","missingPoints":["..."]}]}`;
 
-const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
-
-const parseJson = (text: string): unknown => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-};
-
 const fallbackGrade = (check: StudyCheckToGrade): StudyGrade => {
   const length = check.answer.trim().length;
   const score = length === 0 ? 0 : length < 20 ? 0.25 : length < 80 ? 0.5 : 0.7;
   return {
-    feedback:
-      "评分模型暂不可用，已按答案完整度兜底。请把这题当作未完全掌握，稍后重试或重学。",
+    feedback: "评分模型暂不可用，已按答案完整度兜底。请把这题当作未完全掌握，稍后重试或重学。",
     missingPoints: [],
     passed: score >= PASS_THRESHOLD,
     promptId: check.id,
     score,
   };
 };
-
 const fallbackResult = (checks: StudyCheckToGrade[]): StudyGradeResult => ({
   grades: checks.map(fallbackGrade),
   gradedBy: "deterministic",
 });
 
-const gradeStudyChecks = async (input: {
+const gradeStudyChecks = Effect.fn("study.grading")(function* (input: {
   checks: StudyCheckToGrade[];
   lessonTitle: string;
   objective: string;
   profileId: string;
-}): Promise<StudyGradeResult> => {
+}) {
   if (input.checks.length === 0) {
-    return { grades: [], gradedBy: "deterministic" };
+    return { grades: [], gradedBy: "deterministic" as const };
   }
-
-  const config = await resolveStudyReasoningConfig(input.profileId);
+  const config = yield* resolveStudyReasoningConfig(input.profileId);
   if (!config) {
     return fallbackResult(input.checks);
   }
-
-  try {
-    const text = await createChatCompletion(
+  const provider = yield* ProviderService;
+  const text = yield* provider
+    .createChatCompletion(
       config,
       [
         { role: "system", content: GRADING_SYSTEM_PROMPT },
         {
           role: "user",
           content: JSON.stringify({
-            lesson: {
-              title: input.lessonTitle,
-              objective: input.objective,
-            },
+            lesson: { title: input.lessonTitle, objective: input.objective },
             checks: input.checks.map((check) => ({
               promptId: check.id,
               question: check.prompt,
@@ -114,32 +96,30 @@ const gradeStudyChecks = async (input: {
           }),
         },
       ],
-      // See enrichment-service: reasoning tokens count against maxTokens.
       { maxTokens: 2500, temperature: 0 }
-    );
-    const parsed = gradeResponseSchema.parse(parseJson(text));
-    const byPrompt = new Map(
-      parsed.grades.map((grade) => [grade.promptId, grade])
-    );
-    const grades = input.checks.map((check) => {
-      const grade = byPrompt.get(check.id);
-      if (!grade) {
-        return fallbackGrade(check);
-      }
-      const score = clamp01(grade.score);
-      return {
-        feedback: grade.feedback,
-        missingPoints: grade.missingPoints,
-        passed: score >= PASS_THRESHOLD,
-        promptId: check.id,
-        score,
-      };
-    });
-    return { grades, gradedBy: "llm" };
-  } catch {
+    )
+    .pipe(Effect.catch(() => Effect.succeed(null)));
+  const parsed = text === null ? Option.none() : decodeModelJson(gradeResponseSchema, text);
+  if (Option.isNone(parsed)) {
     return fallbackResult(input.checks);
   }
-};
+  const byPrompt = new Map(parsed.value.grades.map((grade) => [grade.promptId, grade]));
+  return {
+    grades: input.checks.map((check) => {
+      const grade = byPrompt.get(check.id);
+      return grade
+        ? {
+            feedback: grade.feedback,
+            missingPoints: [...grade.missingPoints],
+            passed: grade.score >= PASS_THRESHOLD,
+            promptId: check.id,
+            score: grade.score,
+          }
+        : fallbackGrade(check);
+    }),
+    gradedBy: "llm" as const,
+  };
+});
 
 export type { StudyCheckToGrade, StudyGrade, StudyGradeResult };
 export { gradeStudyChecks, PASS_THRESHOLD };

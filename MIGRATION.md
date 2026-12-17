@@ -12,7 +12,7 @@
 | 2   | API           | Hybrid. oRPC for JSON CRUD/queries, raw Hono for SSE chat and inbound webhooks.                                                     |
 | 3   | Database      | Single libsql/Turso DB. Native libsql vectors replace `sqlite-vec`. FTS5 kept.                                                      |
 | 4   | FP style      | Effect v4 in `packages/db`, `packages/api`, `apps/server`. `packages/core` stays pure sync, no Effect imports.                      |
-| 5   | Schemas       | Zod 4 for contracts. Effect Schema only for internal runtime errors/config if needed.                                               |
+| 5   | Schemas       | Effect Schema for contracts, persistence, external I/O and forms. Zod removed.                                                        |
 | 6   | Scope         | Everything except reflection. Keep messaging, news, web tools, decision-os/goals. Drop the Discord gateway sidecar and dev scripts. |
 | 7   | Reflection    | Delete all code (core, contracts, db, routes, tools, UI, scripts). Archive its docs.                                                |
 | 8   | Observability | Keep `runtime_turns` / `runtime_spans` as product traces. Add evlog for request-level wide events.                                  |
@@ -28,7 +28,7 @@ apps/
   fumadocs/    ← buni docs/ (reflection docs archived)
 packages/
   core/        ← buni packages/core minus reflection; pure sync FP
-  contracts/   ← buni packages/contracts minus reflection; Zod 4
+  contracts/   ← buni packages/contracts minus reflection; Effect Schema
   db/          ← drizzle + effect-libsql + libsql vectors + FTS5, all repos return Effect
   api/         ← oRPC routers, effectProcedure bridge, request context
   auth/        ← better-auth 1.7.7 + profiles/activeProfileId + reset mail
@@ -140,7 +140,7 @@ Everything else becomes oRPC procedures under `/rpc`:
 
 `conversations`, `messages`, `memories`, `knowledge`, `goals`, `decisions`, `schedules`, `task-runs`, `runtime` (turns/spans/activity), `events`, `config` (providers/agent/soul), `profile`, `integrations` (config CRUD only), `news`.
 
-OpenAPI handler stays mounted for the public surface. oRPC zod converter keeps Zod contracts as the single source.
+OpenAPI handler stays mounted for the public surface. oRPC Effect Schema converter keeps Effect Schema contracts as the single source.
 
 Frontend: the `hc` client is gone. `apps/web/src/lib/api.ts` exposes an oRPC
 client typed as `ServerRouterClient`; chat still uses `fetchServerSentEvents`
@@ -195,7 +195,7 @@ Reflection's `reflection.*` tools are removed from every tool set, including hea
 ### Phase 2 — Core kernel + contracts
 
 - Port `packages/core` (signals, cognition, soul, prompt, expression, decision) untouched except imports.
-- Port contracts; fix Zod 4.5 strictness and `z.infer` usage.
+- Port contracts; migrate contracts and boundaries to Effect Schema (`Infer` types, Standard Schema wrappers).
 - Gate: all ported core unit tests green under Vitest.
 
 ### Phase 3 — DB repos on Effect
@@ -248,7 +248,7 @@ Reflection's `reflection.*` tools are removed from every tool set, including hea
 
 ## 9. Conventions
 
-- Core: pure functions, immutable data, Zod at the boundary, no `effect`, no I/O.
+- Core: pure functions, immutable data, contract schema validation at the boundary, no direct `effect` dependency, no I/O.
 - Shell: `Effect.gen` for orchestration, one tag per capability, no `try/catch` around Effect code.
 - Errors: `Data.TaggedError` per domain; translate to `ORPCError` only at the edge.
 - Naming: `*.service.ts` for Effect services, `*.layer.ts` for Layers, `*.repo.ts` for db access.

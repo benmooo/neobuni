@@ -2,19 +2,8 @@ import { Slider as SliderPrimitive } from "@base-ui/react/slider";
 
 import { cn } from "@neobuni/ui/lib/utils";
 
-function Slider({
-  className,
-  defaultValue,
-  value,
-  min = 0,
-  max = 100,
-  ...props
-}: SliderPrimitive.Root.Props) {
-  const _values = Array.isArray(value)
-    ? value
-    : Array.isArray(defaultValue)
-      ? defaultValue
-      : [min, max];
+function Slider({ className, defaultValue, value, min = 0, max = 100, ...props }: SliderPrimitive.Root.Props) {
+  const _values = Array.isArray(value) ? value : Array.isArray(defaultValue) ? defaultValue : [min, max];
 
   return (
     <SliderPrimitive.Root
@@ -32,10 +21,7 @@ function Slider({
           className="relative grow select-none overflow-hidden rounded-md bg-muted data-horizontal:h-1 data-vertical:h-full data-horizontal:w-full data-vertical:w-1"
           data-slot="slider-track"
         >
-          <SliderPrimitive.Indicator
-            className="select-none bg-primary data-horizontal:h-full data-vertical:w-full"
-            data-slot="slider-range"
-          />
+          <SliderPrimitive.Indicator className="select-none bg-primary data-horizontal:h-full data-vertical:w-full" data-slot="slider-range" />
         </SliderPrimitive.Track>
         {Array.from({ length: _values.length }, (_, index) => (
           <SliderPrimitive.Thumb

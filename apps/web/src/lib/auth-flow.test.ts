@@ -1,10 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@effect/vitest";
 
-import {
-  resolvePostSignUpRedirect,
-  resolveSignInFailureToast,
-  resolveVerifyEmailRedirect,
-} from "./auth-flow";
+import { resolvePostSignUpRedirect, resolveSignInFailureToast, resolveVerifyEmailRedirect } from "./auth-flow";
 
 describe("auth flow redirects", () => {
   test("sends authenticated sign-ups into chat", () => {

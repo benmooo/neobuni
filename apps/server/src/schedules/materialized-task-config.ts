@@ -18,21 +18,15 @@ interface MaterializedToolPolicySnapshot {
 }
 
 const asRecord = (value: unknown): Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 
-const readNullableNumber = (value: unknown) =>
-  typeof value === "number" && Number.isFinite(value) ? value : null;
+const readNullableNumber = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
-const readBlueprint = (schedule: MaterializableSchedule) =>
-  asRecord(schedule.blueprint);
+const readBlueprint = (schedule: MaterializableSchedule) => asRecord(schedule.blueprint);
 
 const readBlueprintPrompt = (schedule: MaterializableSchedule) => {
   const prompt = readBlueprint(schedule).prompt;
-  return typeof prompt === "string" && prompt.trim().length > 0
-    ? prompt.trim()
-    : null;
+  return typeof prompt === "string" && prompt.trim().length > 0 ? prompt.trim() : null;
 };
 
 const readToolAllowlist = (schedule: MaterializableSchedule) => {
@@ -42,18 +36,12 @@ const readToolAllowlist = (schedule: MaterializableSchedule) => {
     return null;
   }
 
-  const sanitized = toolAllowlist.filter(
-    (value): value is string =>
-      typeof value === "string" && value.trim().length > 0
-  );
+  const sanitized = toolAllowlist.filter((value): value is string => typeof value === "string" && value.trim().length > 0);
 
   return sanitized.length > 0 ? sanitized : null;
 };
 
-const buildExecutionContext = (input: {
-  schedule: MaterializableSchedule;
-  scheduledFor: string;
-}) => {
+const buildExecutionContext = (input: { schedule: MaterializableSchedule; scheduledFor: string }) => {
   const blueprint = readBlueprint(input.schedule);
 
   return {
@@ -73,20 +61,13 @@ const buildFallbackOriginalTask = (schedule: MaterializableSchedule) =>
   [
     `Title: ${schedule.title}`,
     `Task: ${schedule.content}`,
-    schedule.metadata && Object.keys(schedule.metadata).length > 0
-      ? `Context metadata: ${JSON.stringify(schedule.metadata, null, 2)}`
-      : null,
+    schedule.metadata && Object.keys(schedule.metadata).length > 0 ? `Context metadata: ${JSON.stringify(schedule.metadata, null, 2)}` : null,
   ]
     .filter(Boolean)
     .join("\n\n");
 
-const compileScheduleExecutionPrompt = (input: {
-  schedule: MaterializableSchedule;
-  scheduledFor: string;
-}) => {
-  const originalPrompt =
-    readBlueprintPrompt(input.schedule) ??
-    buildFallbackOriginalTask(input.schedule);
+const compileScheduleExecutionPrompt = (input: { schedule: MaterializableSchedule; scheduledFor: string }) => {
+  const originalPrompt = readBlueprintPrompt(input.schedule) ?? buildFallbackOriginalTask(input.schedule);
   const executionContext = buildExecutionContext(input);
 
   return [
@@ -109,9 +90,7 @@ const buildFallbackPrompt = (schedule: MaterializableSchedule) =>
     scheduledFor: schedule.triggerAt ?? "unscheduled",
   });
 
-const buildMaterializedToolPolicySnapshot = (
-  schedule: MaterializableSchedule
-): MaterializedToolPolicySnapshot => {
+const buildMaterializedToolPolicySnapshot = (schedule: MaterializableSchedule): MaterializedToolPolicySnapshot => {
   const blueprint = readBlueprint(schedule);
   const explicitAllowlist = readToolAllowlist(schedule);
 
@@ -123,8 +102,4 @@ const buildMaterializedToolPolicySnapshot = (
 };
 
 export type { MaterializableSchedule, MaterializedToolPolicySnapshot };
-export {
-  buildFallbackPrompt,
-  buildMaterializedToolPolicySnapshot,
-  compileScheduleExecutionPrompt,
-};
+export { buildFallbackPrompt, buildMaterializedToolPolicySnapshot, compileScheduleExecutionPrompt };

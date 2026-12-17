@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { defaulted, isoDateTimeString, nullable, refine, Schema, standardSchema, trimmedString } from "../../schema";
 
 const isHttpUrl = (value: string) => {
   try {
@@ -9,32 +9,30 @@ const isHttpUrl = (value: string) => {
   }
 };
 
-const avatarUriSchema = z
-  .string()
-  .trim()
-  .max(1_000_000)
-  .default("")
-  .refine(
-    (value) =>
-      value.length === 0 || value.startsWith("data:image/") || isHttpUrl(value),
-    {
-      message: "Avatar URI must be empty, an http(s) URL, or a data:image URI.",
-    }
-  );
+const avatarUriSchema = refine(
+  defaulted(trimmedString({ max: 1_000_000 }), ""),
+  (value) => value.length === 0 || value.startsWith("data:image/") || isHttpUrl(value),
+  "Avatar URI must be empty, an http(s) URL, or a data:image URI."
+);
 
-const agentConfigInputSchema = z.object({
-  aiName: z.string().trim().min(1).max(80),
+const agentConfigInputFields = {
+  aiName: trimmedString({ min: 1, max: 80 }),
   avatarUri: avatarUriSchema,
-  userName: z.string().trim().min(1).max(80),
-  userPersona: z.string().trim().max(6000).default(""),
-});
+  userName: trimmedString({ min: 1, max: 80 }),
+  userPersona: defaulted(trimmedString({ max: 6000 }), ""),
+} satisfies Schema.Struct.Fields;
 
-const agentConfigSchema = agentConfigInputSchema.extend({
-  id: z.string(),
-  profileId: z.string(),
-  soulConfigId: z.string().nullable(),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
-});
+const agentConfigInputSchema = standardSchema(Schema.Struct(agentConfigInputFields));
+
+const agentConfigSchema = standardSchema(
+  Schema.Struct({
+    ...agentConfigInputFields,
+    id: Schema.String,
+    profileId: Schema.String,
+    soulConfigId: nullable(Schema.String),
+    createdAt: isoDateTimeString,
+    updatedAt: isoDateTimeString,
+  })
+);
 
 export { agentConfigInputSchema, agentConfigSchema };

@@ -33,6 +33,7 @@
     "assistant-stream": "^0.3.53",
     "better-auth": "catalog:",
     "clsx": "^2.1.1",
+    "effect": "4.0.5",
     "katex": "^0.16.45",
     "lucide-react": "^1.56.0",
     "next-themes": "catalog:",
@@ -42,10 +43,10 @@
     "sonner": "catalog:",
     "streamdown": "^2.5.0",
     "tailwind-merge": "^3.6.0",
-    "varlock": "catalog:",
-    "zod": "catalog:"
+    "varlock": "catalog:"
   },
   "devDependencies": {
+    "@effect/vitest": "4.0.5",
     "@neobuni/config": "workspace:*",
     "@tanstack/react-query-devtools": "^5.104.2",
     "@tanstack/react-router-devtools": "^1.167.2",

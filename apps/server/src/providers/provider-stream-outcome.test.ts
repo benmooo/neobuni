@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
 
 import {
   abortProviderStream,
@@ -12,72 +12,55 @@ import {
 
 const providerKey = "openai";
 const modelKey = "gpt-4.1";
+const resolve = (evidence: ReturnType<typeof createProviderStreamEvidence>) => resolveTurnFromProviderOutcome({ evidence, providerKey, modelKey });
+const emptyOutput = {
+  contributionKinds: [],
+  firstTokenAt: null,
+  finishReason: null,
+  durationMs: 120,
+  contentLength: 0,
+  textCharCount: 0,
+  textPreview: null,
+  textPreviewTruncated: false,
+  toolCallCount: 0,
+  usage: null,
+};
+const finishInput = {
+  finishReason: "stop",
+  durationMs: 120,
+  contentLength: 0,
+  usage: null,
+};
 
 describe("resolveTurnFromProviderOutcome", () => {
-  test("maps text evidence to completed", () => {
+  it("maps text evidence to completed", () => {
     const evidence = finishProviderStream(
       recordProviderTextContribution(createProviderStreamEvidence(), {
         delta: "hello",
         timestampIso: "2026-04-30T00:00:00.000Z",
       }),
-      {
-        finishReason: "stop",
-        durationMs: 120,
-        contentLength: 5,
-        usage: null,
-      }
+      { ...finishInput, contentLength: 5 }
     );
-
-    expect(
-      resolveTurnFromProviderOutcome({
-        evidence,
-        providerKey,
-        modelKey,
-      })
-    ).toEqual({
+    expect(resolve(evidence)).toEqual({
       providerOutcome: "text",
       status: "completed",
     });
   });
 
-  test("maps tool-only evidence to completed", () => {
-    const evidence = finishProviderStream(
-      recordProviderToolActivity(createProviderStreamEvidence()),
-      {
-        finishReason: "tool_calls",
-        durationMs: 120,
-        contentLength: 0,
-        usage: null,
-      }
-    );
-
-    expect(
-      resolveTurnFromProviderOutcome({
-        evidence,
-        providerKey,
-        modelKey,
-      })
-    ).toEqual({
+  it("maps tool-only evidence to completed", () => {
+    const evidence = finishProviderStream(recordProviderToolActivity(createProviderStreamEvidence()), { ...finishInput, finishReason: "tool_calls" });
+    expect(resolve(evidence)).toEqual({
       providerOutcome: "tool_only",
       status: "completed",
     });
   });
 
-  test("maps empty evidence to empty_provider_response", () => {
+  it("maps empty evidence to empty_provider_response", () => {
     const evidence = finishProviderStream(createProviderStreamEvidence(), {
+      ...finishInput,
       finishReason: null,
-      durationMs: 120,
-      contentLength: 0,
-      usage: null,
     });
-
-    expect(
-      resolveTurnFromProviderOutcome({
-        evidence,
-        providerKey,
-        modelKey,
-      })
-    ).toEqual({
+    expect(resolve(evidence)).toEqual({
       providerOutcome: "empty",
       status: "failed",
       errorCode: "empty_provider_response",
@@ -85,36 +68,17 @@ describe("resolveTurnFromProviderOutcome", () => {
         providerOutcome: "empty",
         providerKey,
         modelKey,
-        providerStream: {
-          providerOutcome: "empty",
-          contributionKinds: [],
-          firstTokenAt: null,
-          finishReason: null,
-          durationMs: 120,
-          contentLength: 0,
-          textCharCount: 0,
-          textPreview: null,
-          textPreviewTruncated: false,
-          toolCallCount: 0,
-          usage: null,
-        },
+        providerStream: { ...emptyOutput, providerOutcome: "empty" },
       },
     });
   });
 
-  test("maps aborted evidence to aborted", () => {
+  it("maps aborted evidence to aborted", () => {
     const evidence = abortProviderStream(createProviderStreamEvidence(), {
       durationMs: 120,
       reason: "aborted",
     });
-
-    expect(
-      resolveTurnFromProviderOutcome({
-        evidence,
-        providerKey,
-        modelKey,
-      })
-    ).toEqual({
+    expect(resolve(evidence)).toEqual({
       providerOutcome: "aborted",
       status: "aborted",
       errorCode: "aborted",
@@ -123,39 +87,20 @@ describe("resolveTurnFromProviderOutcome", () => {
         providerKey,
         modelKey,
         providerStream: {
+          ...emptyOutput,
           providerOutcome: "aborted",
-          contributionKinds: [],
-          firstTokenAt: null,
-          finishReason: null,
-          durationMs: 120,
-          contentLength: 0,
-          textCharCount: 0,
-          textPreview: null,
-          textPreviewTruncated: false,
-          toolCallCount: 0,
-          usage: null,
           abortReason: "aborted",
         },
       },
     });
   });
 
-  test("maps provider errors to provider_stream_failed", () => {
+  it("maps provider errors to provider_stream_failed", () => {
     const evidence = errorProviderStream(createProviderStreamEvidence(), {
       durationMs: 120,
-      error: {
-        name: "ProviderError",
-        message: "boom",
-      },
+      error: { name: "ProviderError", message: "boom" },
     });
-
-    expect(
-      resolveTurnFromProviderOutcome({
-        evidence,
-        providerKey,
-        modelKey,
-      })
-    ).toEqual({
+    expect(resolve(evidence)).toEqual({
       providerOutcome: "error",
       status: "failed",
       errorCode: "provider_stream_failed",
@@ -163,23 +108,8 @@ describe("resolveTurnFromProviderOutcome", () => {
         providerOutcome: "error",
         providerKey,
         modelKey,
-        providerStream: {
-          providerOutcome: "error",
-          contributionKinds: [],
-          firstTokenAt: null,
-          finishReason: null,
-          durationMs: 120,
-          contentLength: 0,
-          textCharCount: 0,
-          textPreview: null,
-          textPreviewTruncated: false,
-          toolCallCount: 0,
-          usage: null,
-        },
-        providerError: {
-          name: "ProviderError",
-          message: "boom",
-        },
+        providerStream: { ...emptyOutput, providerOutcome: "error" },
+        providerError: { name: "ProviderError", message: "boom" },
       },
     });
   });

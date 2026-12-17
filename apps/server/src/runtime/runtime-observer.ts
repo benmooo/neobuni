@@ -1,42 +1,21 @@
-import {
-  abortRuntimeTurn as abortRuntimeTurnFx,
-  attachRuntimeTurnMessages as attachRuntimeTurnMessagesFx,
-  completeRuntimeSpan as completeRuntimeSpanFx,
-  completeRuntimeTurn as completeRuntimeTurnFx,
-  createRuntimeSpan as createRuntimeSpanFx,
-  createRuntimeTurn as createRuntimeTurnFx,
-  failRuntimeSpan as failRuntimeSpanFx,
-  failRuntimeTurn as failRuntimeTurnFx,
-  runRepo,
-  skipRuntimeSpan as skipRuntimeSpanFx,
-} from "@neobuni/db";
-
-const abortRuntimeTurn = (...args: Parameters<typeof abortRuntimeTurnFx>) =>
-  runRepo(abortRuntimeTurnFx(...args));
-const attachRuntimeTurnMessages = (
-  ...args: Parameters<typeof attachRuntimeTurnMessagesFx>
-) => runRepo(attachRuntimeTurnMessagesFx(...args));
-const completeRuntimeSpan = (
-  ...args: Parameters<typeof completeRuntimeSpanFx>
-) => runRepo(completeRuntimeSpanFx(...args));
-const completeRuntimeTurn = (
-  ...args: Parameters<typeof completeRuntimeTurnFx>
-) => runRepo(completeRuntimeTurnFx(...args));
-const createRuntimeSpan = (...args: Parameters<typeof createRuntimeSpanFx>) =>
-  runRepo(createRuntimeSpanFx(...args));
-const createRuntimeTurn = (...args: Parameters<typeof createRuntimeTurnFx>) =>
-  runRepo(createRuntimeTurnFx(...args));
-const failRuntimeSpan = (...args: Parameters<typeof failRuntimeSpanFx>) =>
-  runRepo(failRuntimeSpanFx(...args));
-const failRuntimeTurn = (...args: Parameters<typeof failRuntimeTurnFx>) =>
-  runRepo(failRuntimeTurnFx(...args));
-const skipRuntimeSpan = (...args: Parameters<typeof skipRuntimeSpanFx>) =>
-  runRepo(skipRuntimeSpanFx(...args));
-
 import type { runtimeStageSchema } from "@neobuni/contracts";
-import type { z } from "zod";
+import {
+  abortRuntimeTurn,
+  attachRuntimeTurnMessages,
+  type ConflictError,
+  completeRuntimeSpan,
+  completeRuntimeTurn,
+  createRuntimeSpan,
+  createRuntimeTurn,
+  type Database,
+  type DbError,
+  failRuntimeSpan,
+  failRuntimeTurn,
+  skipRuntimeSpan,
+} from "@neobuni/db";
+import { Effect } from "effect";
 
-type RuntimeStage = z.infer<typeof runtimeStageSchema>;
+type RuntimeStage = typeof runtimeStageSchema.Type;
 
 interface RuntimeSummary {
   hadToolFailures: boolean;
@@ -51,43 +30,49 @@ interface RuntimeSummary {
   toolCallCount: number;
 }
 
-interface ActiveSpan {
-  id: string;
-  seq: number;
-  stage: RuntimeStage;
+interface RuntimeObserver {
+  abortTurn: (error?: unknown) => Effect.Effect<void, DbError | ConflictError, Database>;
+  completeSpan: (spanId: string, output?: Record<string, unknown> | null) => Effect.Effect<void, DbError | ConflictError, Database>;
+  completeTurn: () => Effect.Effect<void, DbError | ConflictError, Database>;
+  failSpan: (spanId: string, error?: unknown, output?: Record<string, unknown> | null) => Effect.Effect<void, DbError | ConflictError, Database>;
+  failTurn: (errorCode: string, error?: unknown) => Effect.Effect<void, DbError | ConflictError, Database>;
+  recordPreRecall: (strategy: "pre_recall" | "tool_fallback" | "skip") => void;
+  recordToolCall: (input: { ok: boolean; toolName?: string }) => void;
+  setRequestMessageId: (messageId: string) => Effect.Effect<void, DbError | ConflictError, Database>;
+  setResponseMessageId: (messageId: string) => Effect.Effect<void, DbError | ConflictError, Database>;
+  skipStage: (
+    stage: RuntimeStage,
+    payload?: Record<string, unknown> | null,
+    output?: Record<string, unknown> | null
+  ) => Effect.Effect<void, DbError | ConflictError, Database>;
+  stage: (stage: RuntimeStage, payload: Record<string, unknown>, output: Record<string, unknown>) => Effect.Effect<void, DbError | ConflictError, Database>;
+  startSpan: (stage: RuntimeStage, payload?: Record<string, unknown> | null) => Effect.Effect<{ id: string }, DbError | ConflictError, Database>;
+  readonly turnId: string;
+  updateSummary: (patch: Partial<RuntimeSummary>) => void;
 }
 
 const serializeError = (error: unknown): Record<string, unknown> => {
   if (error instanceof Error) {
-    return {
-      name: error.name,
-      message: error.message,
-      stack: error.stack,
-    };
+    return { name: error.name, message: error.message, stack: error.stack };
   }
-
   if (typeof error === "object" && error !== null) {
     return error as Record<string, unknown>;
   }
-
-  return {
-    message: String(error),
-  };
+  return { message: String(error) };
 };
 
-const createRuntimeObserver = async (input: {
+const createRuntimeObserver = Effect.fn("createRuntimeObserver")(function* (input: {
   profileId: string;
   conversationId?: string | null;
   providerKey: string;
   modelKey: string;
   executionSource?: "chat" | "task_run";
   taskRunId?: string | null;
-}) => {
-  const turn = await createRuntimeTurn(input);
-
+}): Effect.fn.Return<RuntimeObserver, DbError | ConflictError, Database> {
+  const turn = yield* createRuntimeTurn(input);
   let nextSeq = 0;
-  const activeSpans = new Map<string, ActiveSpan>();
-  let summary: RuntimeSummary = {
+  const activeSpans = new Map<string, { id: string; seq: number }>();
+  const summary: RuntimeSummary = {
     protectiveLevel: null,
     primaryStance: null,
     memoryCount: 0,
@@ -100,92 +85,43 @@ const createRuntimeObserver = async (input: {
     responseMessageId: null,
   };
 
-  const rememberSpan = <T extends { id: string; stage: string; seq: number }>(
-    span: T
-  ) => {
-    activeSpans.set(span.id, {
-      id: span.id,
-      stage: span.stage as RuntimeStage,
-      seq: span.seq,
+  const startSpan = Effect.fnUntraced(function* (stage: RuntimeStage, payload?: Record<string, unknown> | null) {
+    const span = yield* createRuntimeSpan({
+      turnId: turn.id,
+      conversationId: input.conversationId ?? null,
+      stage,
+      seq: nextSeq++,
+      payload,
     });
-
-    return span;
-  };
-
-  const startSpan = async (
-    stage: RuntimeStage,
-    payload?: Record<string, unknown> | null
-  ) =>
-    rememberSpan(
-      await createRuntimeSpan({
-        turnId: turn.id,
-        conversationId: input.conversationId ?? null,
-        stage,
-        seq: nextSeq++,
-        payload,
-      })
-    );
-
-  const completeSpan = async (
-    spanId: string,
-    output?: Record<string, unknown> | null
-  ) => {
-    const span = await completeRuntimeSpan(spanId, output);
+    activeSpans.set(span.id, { id: span.id, seq: span.seq });
+    return { id: span.id };
+  });
+  const completeSpan = Effect.fnUntraced(function* (spanId: string, output?: Record<string, unknown> | null) {
+    yield* completeRuntimeSpan(spanId, output);
     activeSpans.delete(spanId);
-    return span;
-  };
-
-  const failSpan = async (
-    spanId: string,
-    error?: unknown,
-    output?: Record<string, unknown> | null
-  ) => {
-    const span = await failRuntimeSpan(
-      spanId,
-      error ? serializeError(error) : null,
-      output
-    );
+  });
+  const failSpan = Effect.fnUntraced(function* (spanId: string, error?: unknown, output?: Record<string, unknown> | null) {
+    yield* failRuntimeSpan(spanId, error ? serializeError(error) : null, output);
     activeSpans.delete(spanId);
-    return span;
-  };
+  });
+  const skipStage: RuntimeObserver["skipStage"] = Effect.fnUntraced(function* (stage, payload, output) {
+    const span = yield* startSpan(stage, payload);
+    yield* skipRuntimeSpan(span.id, output);
+    activeSpans.delete(span.id);
+  });
+  const stage: RuntimeObserver["stage"] = Effect.fnUntraced(function* (name, payload, output) {
+    const span = yield* startSpan(name, payload);
+    yield* completeSpan(span.id, output);
+  });
 
-  const skipSpan = async (
-    spanId: string,
-    output?: Record<string, unknown> | null
-  ) => {
-    const span = await skipRuntimeSpan(spanId, output);
-    activeSpans.delete(spanId);
-    return span;
-  };
-
-  const skipStage = async (
-    stage: RuntimeStage,
-    payload?: Record<string, unknown> | null,
-    output?: Record<string, unknown> | null
-  ) => {
-    const span = await startSpan(stage, payload);
-    await skipSpan(span.id, output);
-    return span;
-  };
-
-  const settleActiveSpans = async (
-    status: "completed" | "failed" | "aborted",
-    input?: {
-      errorCode?: string;
-      error?: unknown;
-    }
-  ) => {
-    const spans = [...activeSpans.values()].sort(
-      (left, right) => left.seq - right.seq
-    );
-
+  const settleActiveSpans = Effect.fnUntraced(function* (status: "completed" | "failed" | "aborted", input?: { errorCode?: string; error?: unknown }) {
+    const spans = [...activeSpans.values()].sort((a, b) => a.seq - b.seq);
     for (const span of spans) {
       if (!activeSpans.has(span.id)) {
         continue;
       }
-
       if (status === "failed") {
-        await failSpan(span.id, {
+        yield* failSpan(span.id, {
           autoClosed: true,
           turnStatus: status,
           errorCode: input?.errorCode ?? "runtime_error",
@@ -193,8 +129,7 @@ const createRuntimeObserver = async (input: {
         });
         continue;
       }
-
-      await completeSpan(span.id, {
+      yield* completeSpan(span.id, {
         autoClosed: true,
         turnStatus: status,
         ...(status === "aborted"
@@ -203,67 +138,15 @@ const createRuntimeObserver = async (input: {
               errorCode: input?.errorCode ?? "aborted",
               error: input?.error ? serializeError(input.error) : undefined,
             }
-          : {
-              reason: "turn_completed_cleanup",
-            }),
+          : { reason: "turn_completed_cleanup" }),
       });
     }
-  };
+  });
 
-  const updateSummary = (patch: Partial<RuntimeSummary>) => {
-    summary = {
-      ...summary,
-      ...patch,
-    };
-  };
-
-  const recordToolCall = (input: { ok: boolean; toolName?: string }) => {
-    summary = {
-      ...summary,
-      toolCallCount: summary.toolCallCount + 1,
-      hadToolFailures: summary.hadToolFailures || !input.ok,
-      hadToolRecall:
-        summary.hadToolRecall || input.toolName === "recall_memory",
-    };
-  };
-
-  const recordPreRecall = (
-    strategy: "pre_recall" | "tool_fallback" | "skip"
-  ) => {
-    summary = {
-      ...summary,
-      memoryRecallStrategy: strategy,
-      preRecallCount:
-        strategy === "pre_recall"
-          ? summary.preRecallCount + 1
-          : summary.preRecallCount,
-    };
-  };
-
-  const setRequestMessageId = async (messageId: string) => {
-    updateSummary({ requestMessageId: messageId });
-    await attachRuntimeTurnMessages(turn.id, {
-      requestMessageId: messageId,
-    });
-  };
-
-  const setResponseMessageId = async (messageId: string) => {
-    updateSummary({ responseMessageId: messageId });
-    await attachRuntimeTurnMessages(turn.id, {
-      responseMessageId: messageId,
-    });
-  };
-
-  const finalizeTurn = async (
-    status: "completed" | "failed" | "aborted",
-    input?: {
-      errorCode?: string;
-      error?: unknown;
-    }
-  ) => {
-    await settleActiveSpans(status, input);
-
-    const span = await startSpan("turn_finalize", {
+  const finalizeTurn = Effect.fnUntraced(function* (status: "completed" | "failed" | "aborted", input?: { errorCode?: string; error?: unknown }) {
+    yield* settleActiveSpans(status, input);
+    const { requestMessageId: _request, responseMessageId: _response, ...summaryOutput } = summary;
+    const span = yield* startSpan("turn_finalize", {
       status,
       memoryRecallStrategy: summary.memoryRecallStrategy,
       preRecallCount: summary.preRecallCount,
@@ -271,67 +154,38 @@ const createRuntimeObserver = async (input: {
       hadToolFailures: summary.hadToolFailures,
       hadToolRecall: summary.hadToolRecall,
     });
-
-    const output = {
-      status,
-      memoryRecallStrategy: summary.memoryRecallStrategy,
-      preRecallCount: summary.preRecallCount,
-      toolCallCount: summary.toolCallCount,
-      hadToolFailures: summary.hadToolFailures,
-      hadToolRecall: summary.hadToolRecall,
-      protectiveLevel: summary.protectiveLevel,
-      primaryStance: summary.primaryStance,
-      memoryCount: summary.memoryCount,
-    };
-
+    const output = { status, ...summaryOutput };
+    const errorCode = input?.errorCode ?? "runtime_error";
     if (status === "completed") {
-      await completeRuntimeTurn(turn.id, {
-        protectiveLevel: summary.protectiveLevel,
-        primaryStance: summary.primaryStance,
-        memoryCount: summary.memoryCount,
-        memoryRecallStrategy: summary.memoryRecallStrategy,
-        preRecallCount: summary.preRecallCount,
-        toolCallCount: summary.toolCallCount,
-        hadToolFailures: summary.hadToolFailures,
-        hadToolRecall: summary.hadToolRecall,
-      });
-      await completeSpan(span.id, output);
+      yield* completeRuntimeTurn(turn.id, summary);
+      yield* completeSpan(span.id, output);
       return;
     }
-
     if (status === "aborted") {
-      await abortRuntimeTurn(turn.id, {
+      const { protectiveLevel: _protectiveLevel, primaryStance: _primaryStance, memoryCount: _memoryCount, ...abortSummary } = summaryOutput;
+      yield* abortRuntimeTurn(turn.id, {
+        ...abortSummary,
         error: input?.error ? serializeError(input.error) : undefined,
-        memoryRecallStrategy: summary.memoryRecallStrategy,
-        preRecallCount: summary.preRecallCount,
-        toolCallCount: summary.toolCallCount,
-        hadToolFailures: summary.hadToolFailures,
-        hadToolRecall: summary.hadToolRecall,
       });
-      await completeSpan(span.id, {
+      yield* completeSpan(span.id, {
         ...output,
         errorCode: input?.errorCode ?? "aborted",
       });
       return;
     }
-
-    await failRuntimeTurn(turn.id, {
-      errorCode: input?.errorCode ?? "runtime_error",
+    yield* failRuntimeTurn(turn.id, {
+      ...summary,
+      errorCode,
       error: input?.error ? serializeError(input.error) : {},
-      protectiveLevel: summary.protectiveLevel,
-      primaryStance: summary.primaryStance,
-      memoryCount: summary.memoryCount,
-      memoryRecallStrategy: summary.memoryRecallStrategy,
-      preRecallCount: summary.preRecallCount,
-      toolCallCount: summary.toolCallCount,
-      hadToolFailures: summary.hadToolFailures,
-      hadToolRecall: summary.hadToolRecall,
     });
-    await completeSpan(span.id, {
-      ...output,
-      errorCode: input?.errorCode ?? "runtime_error",
+    yield* completeSpan(span.id, { ...output, errorCode });
+  });
+
+  const setMessageId = (field: "requestMessageId" | "responseMessageId") =>
+    Effect.fnUntraced(function* (messageId: string) {
+      summary[field] = messageId;
+      yield* attachRuntimeTurnMessages(turn.id, { [field]: messageId });
     });
-  };
 
   return {
     turnId: turn.id,
@@ -339,17 +193,26 @@ const createRuntimeObserver = async (input: {
     completeSpan,
     failSpan,
     skipStage,
-    updateSummary,
-    recordPreRecall,
-    recordToolCall,
-    setRequestMessageId,
-    setResponseMessageId,
+    stage,
+    updateSummary: (patch) => Object.assign(summary, patch),
+    recordPreRecall: (strategy) => {
+      summary.memoryRecallStrategy = strategy;
+      if (strategy === "pre_recall") {
+        summary.preRecallCount += 1;
+      }
+    },
+    recordToolCall: ({ ok, toolName }) => {
+      summary.toolCallCount += 1;
+      summary.hadToolFailures = summary.hadToolFailures || !ok;
+      summary.hadToolRecall = summary.hadToolRecall || toolName === "recall_memory";
+    },
+    setRequestMessageId: setMessageId("requestMessageId"),
+    setResponseMessageId: setMessageId("responseMessageId"),
     completeTurn: () => finalizeTurn("completed"),
-    abortTurn: (error?: unknown) =>
-      finalizeTurn("aborted", { errorCode: "aborted", error }),
-    failTurn: (errorCode: string, error?: unknown) =>
-      finalizeTurn("failed", { errorCode, error }),
+    abortTurn: (error) => finalizeTurn("aborted", { errorCode: "aborted", error }),
+    failTurn: (errorCode, error) => finalizeTurn("failed", { errorCode, error }),
   };
-};
+});
 
+export type { RuntimeObserver, RuntimeSummary };
 export { createRuntimeObserver, serializeError };

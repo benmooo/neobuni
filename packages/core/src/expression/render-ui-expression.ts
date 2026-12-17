@@ -1,16 +1,6 @@
-import type {
-  CompiledUiExpression,
-  ExpressionContext,
-  ResponseSpec,
-  UiRenderSpec,
-  UiSuggestedAction,
-} from "@neobuni/contracts";
+import type { CompiledUiExpression, ExpressionContext, ResponseSpec, UiRenderSpec, UiSuggestedAction } from "@neobuni/contracts";
 
-const buildSuggestedActions = (input: {
-  expression: CompiledUiExpression;
-  context: ExpressionContext;
-  responseSpec: ResponseSpec;
-}): UiSuggestedAction[] => {
+const buildSuggestedActions = (input: { expression: CompiledUiExpression; context: ExpressionContext; responseSpec: ResponseSpec }): UiSuggestedAction[] => {
   if (input.expression.ctaMode === "none") {
     return [];
   }
@@ -66,11 +56,7 @@ const buildSuggestedActions = (input: {
     : [];
 };
 
-const renderUiExpression = (input: {
-  expression: CompiledUiExpression;
-  context: ExpressionContext;
-  responseSpec: ResponseSpec;
-}): UiRenderSpec => {
+const renderUiExpression = (input: { expression: CompiledUiExpression; context: ExpressionContext; responseSpec: ResponseSpec }): UiRenderSpec => {
   const bubbleVariant =
     input.expression.messageFrame === "support_panel"
       ? "support"
@@ -80,19 +66,10 @@ const renderUiExpression = (input: {
           ? "reflection"
           : "default";
 
-  const alertTone =
-    input.expression.alertStyle === "protective_notice"
-      ? "protective"
-      : input.expression.alertStyle === "gentle_notice"
-        ? "gentle"
-        : "none";
+  const alertTone = input.expression.alertStyle === "protective_notice" ? "protective" : input.expression.alertStyle === "gentle_notice" ? "gentle" : "none";
 
   const alertTitle =
-    input.expression.alertStyle === "protective_notice"
-      ? "先不要着急推进"
-      : input.expression.alertStyle === "gentle_notice"
-        ? "可以慢一点"
-        : null;
+    input.expression.alertStyle === "protective_notice" ? "先不要着急推进" : input.expression.alertStyle === "gentle_notice" ? "可以慢一点" : null;
 
   const alertBody =
     input.expression.alertStyle === "protective_notice"

@@ -1,26 +1,16 @@
-import { toolDefinition } from "@tanstack/ai";
-import { z } from "zod";
-
-import { webPageDocumentSchema, webProviderSchema } from "./web-shared";
-
-const fetchPageInputSchema = z.object({
-  url: z.url(),
+import * as k from "./schema-kit";
+import * as m from "./web-shared";
+export const fetchPageInputSchema = k.struct({ url: k.url });
+export const fetchPageOutputSchema = k.struct({
+  provider: m.webProviderSchema,
+  document: m.webPageDocumentSchema,
 });
-
-const fetchPageOutputSchema = z.object({
-  provider: webProviderSchema,
-  document: webPageDocumentSchema,
-});
-
-const fetchPageDef = toolDefinition({
+export const fetchPageDef = k.tool({
   name: "fetch_page",
   description:
     "Fetch and normalize one web page into clean content plus metadata. Use this before saving a page to knowledge or before asking for detailed content analysis.",
   inputSchema: fetchPageInputSchema,
   outputSchema: fetchPageOutputSchema,
 });
-
-export { fetchPageDef, fetchPageInputSchema, fetchPageOutputSchema };
-
-export type FetchPageInput = z.infer<typeof fetchPageInputSchema>;
-export type FetchPageOutput = z.infer<typeof fetchPageOutputSchema>;
+export type FetchPageInput = k.Infer<typeof fetchPageInputSchema>;
+export type FetchPageOutput = k.Infer<typeof fetchPageOutputSchema>;

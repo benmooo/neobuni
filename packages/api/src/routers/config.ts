@@ -17,71 +17,54 @@ import {
   upsertProviderConfig,
   upsertSoulConfig,
 } from "@neobuni/db";
-import { protectedProcedure } from "../index";
-import { run } from "../run";
+import { Effect } from "effect";
 
-// TODO(server): `GET /config/runtime/provider_checks` needs
-// `runRuntimeProviderSelfChecks` from `apps/server/src/runtime`.
-// TODO(server): `GET/PUT /config/feishu`, `GET/PUT /config/qq`,
-// `GET/PUT /config/messaging/discord`, and `GET/PUT /config/messaging/telegram`
-// need the messaging integration modules from `apps/server/src/integrations`
-// (they fall back to environment-configured defaults before hitting the DB).
+import { procedure, procedureWithInput, routesFor } from "./shared";
 
-/**
- * Web search has no model choice; the config table still needs a non-empty
- * model, so store a stable marker instead of pretending it is an LLM.
- */
+const configRoute = routesFor(["Config"]);
 const WEB_SEARCH_MODEL = "deepseek-search";
 
-const summarizeProviderConfig = (config: ProviderConfig | null) => {
-  if (!config) {
-    return {
-      configured: false,
-      enabled: false,
-      provider: null,
-      protocol: null,
-      model: null,
-      baseUrl: null,
-      hasApiKey: false,
-    };
-  }
+const summarizeProviderConfig = (config: ProviderConfig | null) =>
+  config
+    ? {
+        configured: true,
+        enabled: config.enabled,
+        provider: config.provider,
+        protocol: config.protocol,
+        model: config.model,
+        baseUrl: config.baseUrl,
+        hasApiKey: config.apiKey.trim().length > 0,
+      }
+    : {
+        configured: false,
+        enabled: false,
+        provider: null,
+        protocol: null,
+        model: null,
+        baseUrl: null,
+        hasApiKey: false,
+      };
 
-  return {
-    configured: true,
-    enabled: config.enabled,
-    provider: config.provider,
-    protocol: config.protocol,
-    model: config.model,
-    baseUrl: config.baseUrl,
-    hasApiKey: config.apiKey.trim().length > 0,
-  };
-};
-
-export const configRouter = {
-  runtime: protectedProcedure
-    .route({
-      method: "GET",
-      path: "/config/runtime",
-      summary: "Get the runtime configuration summary",
-      description:
-        "Return the database runtime status plus a redacted summary of the chat, memory embedding, memory reasoning, and web search providers.",
-      tags: ["Config"],
-    })
-    .handler(async ({ context }) => {
-      const [
-        chatConfig,
-        memoryEmbeddingConfig,
-        memoryReasoningConfig,
-        webSearchConfig,
-      ] = await Promise.all([
-        run(getProviderConfig(context.profileId)),
-        run(getMemoryEmbeddingProviderConfig(context.profileId)),
-        run(getMemoryReasoningProviderConfig(context.profileId)),
-        run(getWebSearchProviderConfig(context.profileId)),
-      ]);
-
-      const database = await getDatabaseHealth();
-
+const runtime = procedure(
+  "config.runtime",
+  configRoute(
+    "GET",
+    "/config/runtime",
+    "Get the runtime configuration summary",
+    "Return the database runtime status plus a redacted summary of the chat, memory embedding, memory reasoning, and web search providers."
+  ),
+  (context) =>
+    Effect.gen(function* () {
+      const [chatConfig, memoryEmbeddingConfig, memoryReasoningConfig, webSearchConfig, database] = yield* Effect.all(
+        [
+          getProviderConfig(context.profileId),
+          getMemoryEmbeddingProviderConfig(context.profileId),
+          getMemoryReasoningProviderConfig(context.profileId),
+          getWebSearchProviderConfig(context.profileId),
+          getDatabaseHealth,
+        ],
+        { concurrency: "unbounded" }
+      );
       return {
         profileId: context.profileId,
         database,
@@ -92,183 +75,157 @@ export const configRouter = {
           webSearch: summarizeProviderConfig(webSearchConfig),
         },
       };
-    }),
+    })
+);
 
-  agent: {
-    get: protectedProcedure
-      .route({
-        method: "GET",
-        path: "/config/agent",
-        summary: "Get the agent configuration",
-        description:
-          "Return the assistant name, avatar, user name, and user persona for the current profile.",
-        tags: ["Config"],
-      })
-      .handler(({ context }) => run(getAgentConfig(context.profileId))),
+const agent = {
+  get: procedure(
+    "config.agent.get",
+    configRoute(
+      "GET",
+      "/config/agent",
+      "Get the agent configuration",
+      "Return the assistant name, avatar, user name, and user persona for the current profile."
+    ),
+    (context) => getAgentConfig(context.profileId)
+  ),
+  update: procedureWithInput(
+    "config.agent.update",
+    configRoute(
+      "PUT",
+      "/config/agent",
+      "Replace the agent configuration",
+      "Upsert the assistant name, avatar, user name, and user persona for the current profile."
+    ),
+    agentConfigInputSchema,
+    (input, context) => upsertAgentConfig(context.profileId, input)
+  ),
+};
 
-    update: protectedProcedure
-      .route({
-        method: "PUT",
-        path: "/config/agent",
-        summary: "Replace the agent configuration",
-        description:
-          "Upsert the assistant name, avatar, user name, and user persona for the current profile.",
-        tags: ["Config"],
+const soul = {
+  get: procedure(
+    "config.soul.get",
+    configRoute(
+      "GET",
+      "/config/soul",
+      "Get the soul configuration",
+      "Return the assistant name, temperament, relationship, values, drives, and expression settings."
+    ),
+    (context) => getSoulConfig(context.profileId)
+  ),
+  update: procedureWithInput(
+    "config.soul.update",
+    configRoute(
+      "PUT",
+      "/config/soul",
+      "Replace the soul configuration",
+      "Upsert the assistant temperament, relationship, values, drives, and expression settings."
+    ),
+    soulConfigInputSchema,
+    (input, context) =>
+      upsertSoulConfig(context.profileId, {
+        ...input,
+        values: {
+          immutableCore: [...input.values.immutableCore],
+          primary: [...input.values.primary],
+          antiValues: [...input.values.antiValues],
+        },
+        drives: { ...input.drives, priorityOrder: [...input.drives.priorityOrder] },
       })
-      .input(agentConfigInputSchema)
-      .handler(({ input, context }) =>
-        run(upsertAgentConfig(context.profileId, input))
+  ),
+};
+
+const provider = {
+  get: procedure(
+    "config.provider.get",
+    configRoute(
+      "GET",
+      "/config/provider",
+      "Get the chat provider configuration",
+      "Return the chat provider configuration, including the API key; treat the response as a secret."
+    ),
+    (context) => getProviderConfig(context.profileId)
+  ),
+  update: procedureWithInput(
+    "config.provider.update",
+    configRoute(
+      "PUT",
+      "/config/provider",
+      "Replace the chat provider configuration",
+      "Upsert the chat provider vendor, protocol, model, base URL, API key, and enabled flag."
+    ),
+    providerConfigInputSchema,
+    (input, context) => upsertProviderConfig(context.profileId, "chat", input)
+  ),
+  memoryEmbedding: {
+    get: procedure(
+      "config.provider.memoryEmbedding.get",
+      configRoute(
+        "GET",
+        "/config/provider/memory-embedding",
+        "Get the memory embedding provider",
+        "Return the provider used to embed memories and knowledge chunks, including the API key."
       ),
+      (context) => getMemoryEmbeddingProviderConfig(context.profileId)
+    ),
+    update: procedureWithInput(
+      "config.provider.memoryEmbedding.update",
+      configRoute(
+        "PUT",
+        "/config/provider/memory-embedding",
+        "Replace the memory embedding provider",
+        "Upsert the provider used to embed memories and knowledge chunks."
+      ),
+      providerConfigInputSchema,
+      (input, context) => upsertProviderConfig(context.profileId, "memory_embedding", input)
+    ),
   },
-
-  soul: {
-    get: protectedProcedure
-      .route({
-        method: "GET",
-        path: "/config/soul",
-        summary: "Get the soul configuration",
-        description:
-          "Return the assistant name, temperament, relationship, values, drives, and expression settings.",
-        tags: ["Config"],
-      })
-      .handler(({ context }) => run(getSoulConfig(context.profileId))),
-
-    update: protectedProcedure
-      .route({
-        method: "PUT",
-        path: "/config/soul",
-        summary: "Replace the soul configuration",
-        description:
-          "Upsert the assistant temperament, relationship, values, drives, and expression settings.",
-        tags: ["Config"],
-      })
-      .input(soulConfigInputSchema)
-      .handler(({ input, context }) =>
-        run(upsertSoulConfig(context.profileId, input))
+  memoryReasoning: {
+    get: procedure(
+      "config.provider.memoryReasoning.get",
+      configRoute(
+        "GET",
+        "/config/provider/memory-reasoning",
+        "Get the memory reasoning provider",
+        "Return the provider used for memory digests, grading, and lesson enrichment, including the API key."
       ),
+      (context) => getMemoryReasoningProviderConfig(context.profileId)
+    ),
+    update: procedureWithInput(
+      "config.provider.memoryReasoning.update",
+      configRoute(
+        "PUT",
+        "/config/provider/memory-reasoning",
+        "Replace the memory reasoning provider",
+        "Upsert the provider used for memory digests, grading, and lesson enrichment."
+      ),
+      providerConfigInputSchema,
+      (input, context) => upsertProviderConfig(context.profileId, "memory_reasoning", input)
+    ),
   },
-
-  provider: {
-    get: protectedProcedure
-      .route({
-        method: "GET",
-        path: "/config/provider",
-        summary: "Get the chat provider configuration",
-        description:
-          "Return the chat provider configuration, including the API key; treat the response as a secret.",
-        tags: ["Config"],
-      })
-      .handler(({ context }) => run(getProviderConfig(context.profileId))),
-
-    update: protectedProcedure
-      .route({
-        method: "PUT",
-        path: "/config/provider",
-        summary: "Replace the chat provider configuration",
-        description:
-          "Upsert the chat provider vendor, protocol, model, base URL, API key, and enabled flag.",
-        tags: ["Config"],
-      })
-      .input(providerConfigInputSchema)
-      .handler(({ input, context }) =>
-        run(upsertProviderConfig(context.profileId, "chat", input))
+  webSearch: {
+    get: procedure(
+      "config.provider.webSearch.get",
+      configRoute(
+        "GET",
+        "/config/provider/web-search",
+        "Get the web search provider",
+        "Return the DeepSeek Search/Fetch configuration used by Study Scout, including the API key. This key is independent from the chat and memory providers."
       ),
-
-    memoryEmbedding: {
-      get: protectedProcedure
-        .route({
-          method: "GET",
-          path: "/config/provider/memory-embedding",
-          summary: "Get the memory embedding provider",
-          description:
-            "Return the provider used to embed memories and knowledge chunks, including the API key.",
-          tags: ["Config"],
-        })
-        .handler(({ context }) =>
-          run(getMemoryEmbeddingProviderConfig(context.profileId))
-        ),
-
-      update: protectedProcedure
-        .route({
-          method: "PUT",
-          path: "/config/provider/memory-embedding",
-          summary: "Replace the memory embedding provider",
-          description:
-            "Upsert the provider used to embed memories and knowledge chunks.",
-          tags: ["Config"],
-        })
-        .input(providerConfigInputSchema)
-        .handler(({ input, context }) =>
-          run(
-            upsertProviderConfig(context.profileId, "memory_embedding", input)
-          )
-        ),
-    },
-
-    memoryReasoning: {
-      get: protectedProcedure
-        .route({
-          method: "GET",
-          path: "/config/provider/memory-reasoning",
-          summary: "Get the memory reasoning provider",
-          description:
-            "Return the provider used for memory digests, grading, and lesson enrichment, including the API key.",
-          tags: ["Config"],
-        })
-        .handler(({ context }) =>
-          run(getMemoryReasoningProviderConfig(context.profileId))
-        ),
-
-      update: protectedProcedure
-        .route({
-          method: "PUT",
-          path: "/config/provider/memory-reasoning",
-          summary: "Replace the memory reasoning provider",
-          description:
-            "Upsert the provider used for memory digests, grading, and lesson enrichment.",
-          tags: ["Config"],
-        })
-        .input(providerConfigInputSchema)
-        .handler(({ input, context }) =>
-          run(
-            upsertProviderConfig(context.profileId, "memory_reasoning", input)
-          )
-        ),
-    },
-
-    webSearch: {
-      get: protectedProcedure
-        .route({
-          method: "GET",
-          path: "/config/provider/web-search",
-          summary: "Get the web search provider",
-          description:
-            "Return the DeepSeek Search/Fetch configuration used by Study Scout, including the API key. This key is independent from the chat and memory providers.",
-          tags: ["Config"],
-        })
-        .handler(({ context }) =>
-          run(getWebSearchProviderConfig(context.profileId))
-        ),
-
-      update: protectedProcedure
-        .route({
-          method: "PUT",
-          path: "/config/provider/web-search",
-          summary: "Replace the web search provider",
-          description:
-            "Upsert the DeepSeek Search/Fetch key, base URL, and enabled flag. Search is billed against the DeepSeek platform balance and is not proxied by inference gateways.",
-          tags: ["Config"],
-        })
-        .input(webSearchProviderConfigInputSchema)
-        .handler(({ input, context }) =>
-          run(
-            upsertProviderConfig(context.profileId, "web_search", {
-              ...input,
-              model: WEB_SEARCH_MODEL,
-              protocol: "openai",
-            })
-          )
-        ),
-    },
+      (context) => getWebSearchProviderConfig(context.profileId)
+    ),
+    update: procedureWithInput(
+      "config.provider.webSearch.update",
+      configRoute(
+        "PUT",
+        "/config/provider/web-search",
+        "Replace the web search provider",
+        "Upsert the DeepSeek Search/Fetch key, base URL, and enabled flag. Search is billed against the DeepSeek platform balance and is not proxied by inference gateways."
+      ),
+      webSearchProviderConfigInputSchema,
+      (input, context) => upsertProviderConfig(context.profileId, "web_search", { ...input, model: WEB_SEARCH_MODEL, protocol: "openai" })
+    ),
   },
 };
+
+export const configRouter = { runtime, agent, soul, provider };

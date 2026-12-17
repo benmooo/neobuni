@@ -1,71 +1,87 @@
-import { z } from "zod";
+import { array, type Infer, literals, nullable, record, Schema, standardSchema, trimmedString } from "../../schema";
 
 import { idSchema, isoDateTimeSchema } from "../common/base";
 
-const runtimeDatabaseTargetSchema = z.object({
-  reachable: z.boolean(),
-  filePath: z.string().trim().min(1),
-  fileExists: z.boolean(),
-});
+const nonNegativeIntSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+const nonEmptyTrimmedSchema = trimmedString({ min: 1 });
 
-const runtimeVectorDatabaseStatusSchema = runtimeDatabaseTargetSchema.extend({
-  extensionLoaded: z.boolean(),
-  schemaReady: z.boolean(),
-  tableQueryable: z.boolean(),
-  tableExists: z.boolean(),
-  expectedDimensions: z.number().int().min(0),
-  actualDimensions: z.number().int().min(0).nullable(),
-});
+const runtimeDatabaseTargetSchema = standardSchema(
+  Schema.Struct({
+    reachable: Schema.Boolean,
+    filePath: nonEmptyTrimmedSchema,
+    fileExists: Schema.Boolean,
+  })
+);
 
-const runtimeDatabaseStatusSchema = z.object({
-  overallReady: z.boolean(),
-  main: runtimeDatabaseTargetSchema,
-  vector: runtimeVectorDatabaseStatusSchema,
-});
+const runtimeVectorDatabaseStatusSchema = standardSchema(
+  Schema.Struct({
+    reachable: Schema.Boolean,
+    filePath: nonEmptyTrimmedSchema,
+    fileExists: Schema.Boolean,
+    extensionLoaded: Schema.Boolean,
+    schemaReady: Schema.Boolean,
+    tableQueryable: Schema.Boolean,
+    tableExists: Schema.Boolean,
+    expectedDimensions: nonNegativeIntSchema,
+    actualDimensions: nullable(nonNegativeIntSchema),
+  })
+);
 
-const runtimeProviderSummarySchema = z.object({
-  configured: z.boolean(),
-  enabled: z.boolean(),
-  provider: z.string().trim().min(1).nullable(),
-  protocol: z.string().trim().min(1).nullable(),
-  model: z.string().trim().min(1).nullable(),
-  baseUrl: z.string().trim().min(1).nullable(),
-  hasApiKey: z.boolean(),
-});
+const runtimeDatabaseStatusSchema = standardSchema(
+  Schema.Struct({
+    overallReady: Schema.Boolean,
+    main: runtimeDatabaseTargetSchema,
+    vector: runtimeVectorDatabaseStatusSchema,
+  })
+);
 
-const runtimeProviderCheckSlotSchema = z.enum([
-  "chat",
-  "memory_embedding",
-  "memory_reasoning",
-]);
+const runtimeProviderSummarySchema = standardSchema(
+  Schema.Struct({
+    configured: Schema.Boolean,
+    enabled: Schema.Boolean,
+    provider: nullable(nonEmptyTrimmedSchema),
+    protocol: nullable(nonEmptyTrimmedSchema),
+    model: nullable(nonEmptyTrimmedSchema),
+    baseUrl: nullable(nonEmptyTrimmedSchema),
+    hasApiKey: Schema.Boolean,
+  })
+);
 
-const runtimeProviderCheckStatusSchema = z.enum(["pass", "fail", "skip"]);
+const runtimeProviderCheckSlotSchema = standardSchema(literals(["chat", "memory_embedding", "memory_reasoning"]));
 
-const runtimeProviderCheckSchema = z.object({
-  slot: runtimeProviderCheckSlotSchema,
-  status: runtimeProviderCheckStatusSchema,
-  provider: z.string().trim().min(1).nullable(),
-  model: z.string().trim().min(1).nullable(),
-  checkedAt: isoDateTimeSchema,
-  durationMs: z.number().int().min(0).nullable(),
-  message: z.string().trim().min(1),
-  detail: z.record(z.string(), z.unknown()).nullable(),
-});
+const runtimeProviderCheckStatusSchema = standardSchema(literals(["pass", "fail", "skip"]));
 
-const runtimeProviderChecksSchema = z.object({
-  checks: z.array(runtimeProviderCheckSchema),
-});
+const runtimeProviderCheckSchema = standardSchema(
+  Schema.Struct({
+    slot: runtimeProviderCheckSlotSchema,
+    status: runtimeProviderCheckStatusSchema,
+    provider: nullable(nonEmptyTrimmedSchema),
+    model: nullable(nonEmptyTrimmedSchema),
+    checkedAt: isoDateTimeSchema,
+    durationMs: nullable(nonNegativeIntSchema),
+    message: nonEmptyTrimmedSchema,
+    detail: nullable(record(Schema.Unknown)),
+  })
+);
 
-const runtimeConfigSchema = z.object({
-  profileId: idSchema,
-  database: runtimeDatabaseStatusSchema,
-  providers: z.object({
-    chat: runtimeProviderSummarySchema,
-    memoryEmbedding: runtimeProviderSummarySchema,
-    memoryReasoning: runtimeProviderSummarySchema,
-    webSearch: runtimeProviderSummarySchema,
-  }),
-});
+const runtimeProviderChecksSchema = standardSchema(
+  Schema.Struct({
+    checks: array(runtimeProviderCheckSchema),
+  })
+);
+
+const runtimeConfigSchema = standardSchema(
+  Schema.Struct({
+    profileId: idSchema,
+    database: runtimeDatabaseStatusSchema,
+    providers: Schema.Struct({
+      chat: runtimeProviderSummarySchema,
+      memoryEmbedding: runtimeProviderSummarySchema,
+      memoryReasoning: runtimeProviderSummarySchema,
+      webSearch: runtimeProviderSummarySchema,
+    }),
+  })
+);
 
 export {
   runtimeConfigSchema,
@@ -79,20 +95,12 @@ export {
   runtimeVectorDatabaseStatusSchema,
 };
 
-export type RuntimeConfig = z.infer<typeof runtimeConfigSchema>;
-export type RuntimeDatabaseStatus = z.infer<typeof runtimeDatabaseStatusSchema>;
-export type RuntimeDatabaseTarget = z.infer<typeof runtimeDatabaseTargetSchema>;
-export type RuntimeProviderCheck = z.infer<typeof runtimeProviderCheckSchema>;
-export type RuntimeProviderChecks = z.infer<typeof runtimeProviderChecksSchema>;
-export type RuntimeProviderCheckSlot = z.infer<
-  typeof runtimeProviderCheckSlotSchema
->;
-export type RuntimeProviderCheckStatus = z.infer<
-  typeof runtimeProviderCheckStatusSchema
->;
-export type RuntimeProviderSummary = z.infer<
-  typeof runtimeProviderSummarySchema
->;
-export type RuntimeVectorDatabaseStatus = z.infer<
-  typeof runtimeVectorDatabaseStatusSchema
->;
+export type RuntimeConfig = Infer<typeof runtimeConfigSchema>;
+export type RuntimeDatabaseStatus = Infer<typeof runtimeDatabaseStatusSchema>;
+export type RuntimeDatabaseTarget = Infer<typeof runtimeDatabaseTargetSchema>;
+export type RuntimeProviderCheck = Infer<typeof runtimeProviderCheckSchema>;
+export type RuntimeProviderChecks = Infer<typeof runtimeProviderChecksSchema>;
+export type RuntimeProviderCheckSlot = Infer<typeof runtimeProviderCheckSlotSchema>;
+export type RuntimeProviderCheckStatus = Infer<typeof runtimeProviderCheckStatusSchema>;
+export type RuntimeProviderSummary = Infer<typeof runtimeProviderSummarySchema>;
+export type RuntimeVectorDatabaseStatus = Infer<typeof runtimeVectorDatabaseStatusSchema>;

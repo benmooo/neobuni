@@ -1,102 +1,52 @@
+import { scheduleStatusSchema, scheduleTypeSchema } from "@neobuni/contracts";
 import { makeSchedule } from "@neobuni/core";
 import { and, asc, eq, lte } from "drizzle-orm";
 import { Effect } from "effect";
 
-import { db, fromPromise } from "../client";
+import { runQueryFirstMap, runQueryMap, runWrite } from "../repo-helpers";
 import { schedulesTable } from "../schema";
+import { decodeValue, encodeJson, jsonRecordSchema, nullableJsonRecordSchema, parseJson } from "../schema-codec";
 
 const createScheduleRecord = makeSchedule();
-
-const parseMetadata = (value: string) => {
-  try {
-    return JSON.parse(value) as Record<string, unknown>;
-  } catch {
-    return {};
-  }
+const toSchedule = (row: typeof schedulesTable.$inferSelect) => {
+  const { metadataJson, blueprintJson, type, status, ...rest } = row;
+  return {
+    ...rest,
+    type: decodeValue(scheduleTypeSchema, type),
+    status: decodeValue(scheduleStatusSchema, status),
+    metadata: parseJson(jsonRecordSchema, metadataJson, {}),
+    blueprint: parseJson(nullableJsonRecordSchema, blueprintJson, null),
+  };
 };
 
-const parseOptionalJson = (value: string | null) => {
-  if (!value) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(value) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-};
-
-const toSchedule = (row: typeof schedulesTable.$inferSelect) => ({
-  id: row.id,
-  profileId: row.profileId,
-  type: row.type as "reminder" | "alarm" | "monitor",
-  title: row.title,
-  content: row.content,
-  triggerAt: row.triggerAt,
-  cronExpr: row.cronExpr,
-  timezone: row.timezone,
-  status: row.status as "active" | "paused" | "completed" | "cancelled",
-  lastTriggeredAt: row.lastTriggeredAt,
-  deliveredAt: row.deliveredAt,
-  lastMaterializedAt: row.lastMaterializedAt,
-  metadata: parseMetadata(row.metadataJson),
-  blueprint: parseOptionalJson(row.blueprintJson),
-  createdAt: row.createdAt,
-  updatedAt: row.updatedAt,
-});
-
-const listSchedules = Effect.fnUntraced(function* (profileId: string) {
-  const rows = yield* fromPromise("listSchedules", () =>
-    db.query.schedulesTable.findMany({
-      where: { profileId },
-      orderBy: { updatedAt: "desc" },
-    })
+const listSchedules = (profileId: string) =>
+  runQueryMap(
+    "listSchedules",
+    (db) =>
+      db.query.schedulesTable.findMany({
+        where: { profileId },
+        orderBy: { updatedAt: "desc" },
+      }),
+    toSchedule
   );
 
-  return rows.map(toSchedule);
-});
-
-const listDueSchedules = Effect.fnUntraced(function* (
-  profileId: string,
-  input: {
-    nowIso: string;
-    limit: number;
-  }
-) {
-  const rows = yield* fromPromise("listDueSchedules", () =>
-    db
-      .select()
-      .from(schedulesTable)
-      .where(
-        and(
-          eq(schedulesTable.profileId, profileId),
-          eq(schedulesTable.status, "active"),
-          lte(schedulesTable.triggerAt, input.nowIso)
-        )
-      )
-      .orderBy(asc(schedulesTable.triggerAt), asc(schedulesTable.createdAt))
-      .limit(input.limit)
+const listDueSchedules = (profileId: string, input: { nowIso: string; limit: number }) =>
+  runQueryMap(
+    "listDueSchedules",
+    (db) =>
+      db
+        .select()
+        .from(schedulesTable)
+        .where(and(eq(schedulesTable.profileId, profileId), eq(schedulesTable.status, "active"), lte(schedulesTable.triggerAt, input.nowIso)))
+        .orderBy(asc(schedulesTable.triggerAt), asc(schedulesTable.createdAt))
+        .limit(input.limit),
+    toSchedule
   );
 
-  return rows.map(toSchedule);
-});
+const getSchedule = (scheduleId: string) =>
+  runQueryFirstMap("getSchedule", (db) => db.select().from(schedulesTable).where(eq(schedulesTable.id, scheduleId)).limit(1), toSchedule);
 
-const getSchedule = Effect.fnUntraced(function* (scheduleId: string) {
-  const row = yield* fromPromise("getSchedule", () =>
-    db.query.schedulesTable.findFirst({
-      where: { id: scheduleId },
-    })
-  );
-
-  if (!row) {
-    return null;
-  }
-
-  return toSchedule(row);
-});
-
-const createSchedule = Effect.fnUntraced(function* (
+const createSchedule = (
   profileId: string,
   input: {
     type: "reminder" | "alarm" | "monitor";
@@ -108,44 +58,29 @@ const createSchedule = Effect.fnUntraced(function* (
     metadata: Record<string, unknown>;
     blueprint?: Record<string, unknown> | null;
   }
-) {
-  const record = createScheduleRecord({
-    profileId,
-    type: input.type,
-    title: input.title,
-    content: input.content,
-    triggerAt: input.triggerAt,
-    cronExpr: input.cronExpr,
-    timezone: input.timezone,
-    metadata: input.metadata,
-    blueprint: input.blueprint ?? null,
+) =>
+  Effect.gen(function* () {
+    const blueprint = input.blueprint ?? null;
+    const record = {
+      ...createScheduleRecord({
+        profileId,
+        type: input.type,
+        title: input.title,
+        content: input.content,
+        triggerAt: input.triggerAt,
+        cronExpr: input.cronExpr,
+        timezone: input.timezone,
+        metadata: input.metadata,
+        blueprint,
+      }),
+      metadataJson: encodeJson(jsonRecordSchema, input.metadata),
+      blueprintJson: encodeJson(nullableJsonRecordSchema, blueprint),
+    };
+    yield* runWrite("createSchedule", (db) => db.insert(schedulesTable).values(record));
+    return toSchedule(record);
   });
 
-  yield* fromPromise("createSchedule", () =>
-    db.insert(schedulesTable).values(record)
-  );
-
-  return {
-    id: record.id,
-    profileId: record.profileId,
-    type: record.type,
-    title: record.title,
-    content: record.content,
-    triggerAt: record.triggerAt,
-    cronExpr: record.cronExpr,
-    timezone: record.timezone,
-    status: record.status,
-    lastTriggeredAt: record.lastTriggeredAt,
-    deliveredAt: record.deliveredAt,
-    lastMaterializedAt: record.lastMaterializedAt,
-    metadata: input.metadata,
-    blueprint: input.blueprint ?? null,
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
-  };
-});
-
-const updateSchedule = Effect.fnUntraced(function* (
+const updateSchedule = (
   scheduleId: string,
   input: Partial<{
     type: "reminder" | "alarm" | "monitor";
@@ -161,82 +96,26 @@ const updateSchedule = Effect.fnUntraced(function* (
     metadata: Record<string, unknown>;
     blueprint: Record<string, unknown> | null;
   }>
-) {
-  const current = yield* fromPromise("updateSchedule", () =>
-    db.query.schedulesTable.findFirst({
-      where: { id: scheduleId },
-    })
-  );
-  if (!current) {
-    return null;
-  }
-
-  const next = {
-    type: input.type ?? current.type,
-    title: input.title ?? current.title,
-    content: input.content ?? current.content,
-    triggerAt:
-      input.triggerAt === undefined ? current.triggerAt : input.triggerAt,
-    cronExpr: input.cronExpr === undefined ? current.cronExpr : input.cronExpr,
-    timezone: input.timezone ?? current.timezone,
-    status: input.status ?? current.status,
-    lastTriggeredAt:
-      input.lastTriggeredAt === undefined
-        ? current.lastTriggeredAt
-        : input.lastTriggeredAt,
-    deliveredAt:
-      input.deliveredAt === undefined ? current.deliveredAt : input.deliveredAt,
-    lastMaterializedAt:
-      input.lastMaterializedAt === undefined
-        ? current.lastMaterializedAt
-        : input.lastMaterializedAt,
-    metadataJson:
-      input.metadata === undefined
-        ? current.metadataJson
-        : JSON.stringify(input.metadata),
-    blueprintJson:
-      input.blueprint === undefined
-        ? current.blueprintJson
-        : JSON.stringify(input.blueprint),
-    updatedAt: new Date().toISOString(),
-  };
-
-  yield* fromPromise("updateSchedule", () =>
-    db.update(schedulesTable).set(next).where(eq(schedulesTable.id, scheduleId))
+) =>
+  runQueryFirstMap(
+    "updateSchedule",
+    (db) => {
+      const { metadata, blueprint, ...fields } = input;
+      return db
+        .update(schedulesTable)
+        .set({
+          ...fields,
+          metadataJson: metadata === undefined ? undefined : encodeJson(jsonRecordSchema, metadata),
+          blueprintJson: blueprint === undefined ? undefined : encodeJson(nullableJsonRecordSchema, blueprint),
+          updatedAt: new Date().toISOString(),
+        })
+        .where(eq(schedulesTable.id, scheduleId))
+        .returning();
+    },
+    toSchedule
   );
 
-  return {
-    id: current.id,
-    profileId: current.profileId,
-    type: next.type as "reminder" | "alarm" | "monitor",
-    title: next.title,
-    content: next.content,
-    triggerAt: next.triggerAt,
-    cronExpr: next.cronExpr,
-    timezone: next.timezone,
-    status: next.status as "active" | "paused" | "completed" | "cancelled",
-    lastTriggeredAt: next.lastTriggeredAt,
-    deliveredAt: next.deliveredAt,
-    lastMaterializedAt: next.lastMaterializedAt,
-    metadata: parseMetadata(next.metadataJson),
-    blueprint: parseOptionalJson(next.blueprintJson),
-    createdAt: current.createdAt,
-    updatedAt: next.updatedAt,
-  };
-});
+const deleteSchedule = (scheduleId: string) =>
+  runWrite("deleteSchedule", (db) => db.delete(schedulesTable).where(eq(schedulesTable.id, scheduleId))).pipe(Effect.as({ deleted: true }));
 
-const deleteSchedule = Effect.fnUntraced(function* (scheduleId: string) {
-  yield* fromPromise("deleteSchedule", () =>
-    db.delete(schedulesTable).where(eq(schedulesTable.id, scheduleId))
-  );
-  return { deleted: true };
-});
-
-export {
-  createSchedule,
-  deleteSchedule,
-  getSchedule,
-  listDueSchedules,
-  listSchedules,
-  updateSchedule,
-};
+export { createSchedule, deleteSchedule, getSchedule, listDueSchedules, listSchedules, updateSchedule };

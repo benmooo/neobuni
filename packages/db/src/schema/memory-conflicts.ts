@@ -14,13 +14,10 @@ const memoryConflictsTable = sqliteTable(
         onDelete: "cascade",
         onUpdate: "cascade",
       }),
-    conversationId: text("conversation_id").references(
-      () => conversationsTable.id,
-      {
-        onDelete: "set null",
-        onUpdate: "cascade",
-      }
-    ),
+    conversationId: text("conversation_id").references(() => conversationsTable.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
     turnId: text("turn_id"),
     operation: text("operation").notNull(),
     conflictKind: text("conflict_kind").notNull(),
@@ -32,26 +29,17 @@ const memoryConflictsTable = sqliteTable(
         onDelete: "cascade",
         onUpdate: "cascade",
       }),
-    subjectMemoryId: text("subject_memory_id").references(
-      () => memoriesTable.id,
-      {
-        onDelete: "set null",
-        onUpdate: "cascade",
-      }
-    ),
+    subjectMemoryId: text("subject_memory_id").references(() => memoriesTable.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
     proposalJson: text("proposal_json").notNull(),
     resolutionJson: text("resolution_json"),
     resolvedAt: text("resolved_at"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (table) => [
-    index("memory_conflicts_profile_status_idx").on(
-      table.profileId,
-      table.status,
-      table.createdAt
-    ),
-  ]
+  (table) => [index("memory_conflicts_profile_status_idx").on(table.profileId, table.status, table.createdAt)]
 );
 
 export { memoryConflictsTable };

@@ -1,56 +1,36 @@
-import { toolDefinition } from "@tanstack/ai";
-import { z } from "zod";
-
-import { channelTargetSchema } from "./channel-target";
-import {
-  scheduleBlueprintSchema,
-  scheduleStatusSchema,
-  scheduleTypeSchema,
-} from "./schedule";
-
-const createScheduleInputSchema = z.object({
-  type: scheduleTypeSchema.default("monitor"),
-  title: z.string().trim().min(1).max(120),
-  content: z.string().trim().min(1).max(4000).optional(),
-  taskPrompt: z.string().trim().min(1).max(12_000),
-  triggerAt: z.string().datetime().nullable().optional(),
-  cronExpr: z.string().trim().min(1).max(120).nullable().optional(),
-  timezone: z.string().trim().min(1).max(80).optional(),
-  toolAllowlist: z
-    .array(z.string().trim().min(1))
-    .max(128)
-    .nullable()
-    .optional(),
-  maxSteps: z.number().int().min(1).max(128).nullable().optional(),
-  timeoutMs: z.number().int().min(1).max(3_600_000).nullable().optional(),
-  channelTarget: channelTargetSchema.nullable().optional(),
-  deliverToConversation: z.boolean().optional(),
-  input: z.record(z.string(), z.unknown()).nullable().optional(),
+import * as channel from "./channel-target";
+import * as schedule from "./schedule";
+import * as k from "./schema-kit";
+export const createScheduleInputSchema = k.struct({
+  type: k.dflt(schedule.scheduleTypeSchema, "monitor"),
+  title: k.t(120),
+  content: k.opt(k.t(4000)),
+  taskPrompt: k.t(12_000),
+  triggerAt: k.optNul(k.iso),
+  cronExpr: k.optNul(k.t(120)),
+  timezone: k.opt(k.t(80)),
+  toolAllowlist: k.opt(k.nul(k.list(k.t(), { max: 128 }))),
+  maxSteps: k.optNul(k.int(1, 128)),
+  timeoutMs: k.optNul(k.int(1, 3_600_000)),
+  channelTarget: k.optNul(channel.channelTargetSchema),
+  deliverToConversation: k.opt(k.bool),
+  input: k.optNul(k.dict),
 });
-
-const createScheduleOutputSchema = z.object({
-  scheduleId: z.string().trim().min(1),
-  status: scheduleStatusSchema,
-  type: scheduleTypeSchema,
-  triggerAt: z.string().datetime().nullable(),
-  cronExpr: z.string().trim().max(120).nullable(),
-  timezone: z.string().trim().min(1).max(80),
-  blueprint: scheduleBlueprintSchema.nullable(),
+export const createScheduleOutputSchema = k.struct({
+  scheduleId: k.t(),
+  status: schedule.scheduleStatusSchema,
+  type: schedule.scheduleTypeSchema,
+  triggerAt: k.nul(k.iso),
+  cronExpr: k.nul(k.up(120)),
+  timezone: k.t(80),
+  blueprint: k.nul(schedule.scheduleBlueprintSchema),
 });
-
-const createScheduleDef = toolDefinition({
+export const createScheduleDef = k.tool({
   name: "create_schedule",
   description:
     "Create a generic scheduled agent task. Use this when the user wants Buni to run a future or recurring task automatically from a prompt and tool policy.",
   inputSchema: createScheduleInputSchema,
   outputSchema: createScheduleOutputSchema,
 });
-
-export {
-  createScheduleDef,
-  createScheduleInputSchema,
-  createScheduleOutputSchema,
-};
-
-export type CreateScheduleInput = z.infer<typeof createScheduleInputSchema>;
-export type CreateScheduleOutput = z.infer<typeof createScheduleOutputSchema>;
+export type CreateScheduleInput = k.Infer<typeof createScheduleInputSchema>;
+export type CreateScheduleOutput = k.Infer<typeof createScheduleOutputSchema>;

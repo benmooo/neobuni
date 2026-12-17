@@ -1,11 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@effect/vitest";
 
-import {
-  getNextCronTriggerAt,
-  getNextCronTriggers,
-  matchesCronSchedule,
-  validateCronSchedule,
-} from "./recurrence";
+import { getNextCronTriggerAt, getNextCronTriggers, matchesCronSchedule, validateCronSchedule } from "./recurrence";
 
 describe("schedule recurrence", () => {
   test("getNextCronTriggerAt handles weekly schedules in a named timezone", () => {
@@ -26,11 +21,7 @@ describe("schedule recurrence", () => {
         count: 3,
         afterIso: "2026-05-30T00:00:00.000Z",
       })
-    ).toEqual([
-      "2026-06-01T00:00:00.000Z",
-      "2026-07-01T00:00:00.000Z",
-      "2026-08-03T00:00:00.000Z",
-    ]);
+    ).toEqual(["2026-06-01T00:00:00.000Z", "2026-07-01T00:00:00.000Z", "2026-08-03T00:00:00.000Z"]);
     expect(
       getNextCronTriggers({
         cronExpr: "0 8 L * *",

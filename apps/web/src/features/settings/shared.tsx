@@ -1,23 +1,9 @@
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@neobuni/ui/components/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@neobuni/ui/components/card";
 import { FieldDescription, FieldError } from "@neobuni/ui/components/field";
 import { cn } from "@neobuni/ui/lib/utils";
 import type { ReactNode } from "react";
 
-function Section({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description: string;
-  children: ReactNode;
-}) {
+function Section({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
     <Card>
       <CardHeader className="gap-1">
@@ -29,15 +15,7 @@ function Section({
   );
 }
 
-function SectionGroup({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description: string;
-  children: ReactNode;
-}) {
+function SectionGroup({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="px-1">
@@ -49,18 +27,8 @@ function SectionGroup({
   );
 }
 
-function FieldHint({
-  children,
-  tone = "muted",
-}: {
-  children: ReactNode;
-  tone?: "muted" | "destructive";
-}) {
-  return tone === "destructive" ? (
-    <FieldError>{children}</FieldError>
-  ) : (
-    <FieldDescription className={cn("text-xs")}>{children}</FieldDescription>
-  );
+function FieldHint({ children, tone = "muted" }: { children: ReactNode; tone?: "muted" | "destructive" }) {
+  return tone === "destructive" ? <FieldError>{children}</FieldError> : <FieldDescription className={cn("text-xs")}>{children}</FieldDescription>;
 }
 
 function SummaryChip({ label, value }: { label: string; value: string }) {
@@ -74,13 +42,6 @@ function SummaryChip({ label, value }: { label: string; value: string }) {
   );
 }
 
-const getMutationErrorMessage = (error: unknown) =>
-  error instanceof Error ? error.message : "保存失败，请检查配置后重试。";
+const getMutationErrorMessage = (error: unknown) => (error instanceof Error ? error.message : "保存失败，请检查配置后重试。");
 
-export {
-  FieldHint,
-  getMutationErrorMessage,
-  Section,
-  SectionGroup,
-  SummaryChip,
-};
+export { FieldHint, getMutationErrorMessage, Section, SectionGroup, SummaryChip };

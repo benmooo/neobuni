@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@effect/vitest";
 
 import { isStudyReviewDue, updateStudyMastery } from "./mastery";
 
@@ -44,17 +44,9 @@ describe("updateStudyMastery", () => {
 
 describe("isStudyReviewDue", () => {
   test("is due on or after the scheduled review date", () => {
-    expect(
-      isStudyReviewDue({ localDate: "2026-11-09", nextReviewAt: "2026-11-09" })
-    ).toBe(true);
-    expect(
-      isStudyReviewDue({ localDate: "2026-11-10", nextReviewAt: "2026-11-09" })
-    ).toBe(true);
-    expect(
-      isStudyReviewDue({ localDate: "2026-11-08", nextReviewAt: "2026-11-09" })
-    ).toBe(false);
-    expect(
-      isStudyReviewDue({ localDate: "2026-11-08", nextReviewAt: null })
-    ).toBe(false);
+    expect(isStudyReviewDue({ localDate: "2026-11-09", nextReviewAt: "2026-11-09" })).toBe(true);
+    expect(isStudyReviewDue({ localDate: "2026-11-10", nextReviewAt: "2026-11-09" })).toBe(true);
+    expect(isStudyReviewDue({ localDate: "2026-11-08", nextReviewAt: "2026-11-09" })).toBe(false);
+    expect(isStudyReviewDue({ localDate: "2026-11-08", nextReviewAt: null })).toBe(false);
   });
 });

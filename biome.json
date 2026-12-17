@@ -39,7 +39,8 @@
   },
   "formatter": {
     "enabled": true,
-    "indentStyle": "space"
+    "indentStyle": "space",
+    "lineWidth": 160
   },
   "assist": {
     "actions": {

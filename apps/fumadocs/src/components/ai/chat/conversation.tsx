@@ -1,14 +1,7 @@
 "use client";
 import { useTranslations } from "@fuma-translate/react";
 import { ArrowDownIcon } from "lucide-react";
-import {
-  createContext,
-  type ReactNode,
-  use,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { createContext, type ReactNode, use, useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "../../../lib/cn";
 
@@ -16,24 +9,15 @@ interface Scroll {
   follow: boolean;
   frame?: number;
   lastTop: number;
-  /** turns mounted after it are newly asked */
+
   ready: boolean;
-  /** where the conversation last scrolled itself, to tell its scrolls from the reader's */
+
   set?: number;
 }
 
 const ConversationContext = createContext<{ pin: () => void } | null>(null);
 
-/**
- * Follows the answer until the reader scrolls up, asking again follows the new one.
- */
-export function Conversation({
-  className,
-  children,
-}: {
-  className?: string;
-  children: ReactNode;
-}) {
+export function Conversation({ className, children }: { className?: string; children: ReactNode }) {
   const t = useTranslations({ note: "AI chat" });
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -97,15 +81,10 @@ export function Conversation({
         className="fd-scroll-container size-full overflow-y-auto overscroll-contain"
         ref={scrollRef}
         style={{
-          maskImage:
-            "linear-gradient(to bottom, transparent, white 1rem, white calc(100% - 1rem), transparent)",
+          maskImage: "linear-gradient(to bottom, transparent, white 1rem, white calc(100% - 1rem), transparent)",
         }}
       >
-        <div
-          className="flex min-h-full flex-col gap-8 px-3 pt-2 pb-6"
-          ref={listRef}
-          role="log"
-        >
+        <div className="flex min-h-full flex-col gap-8 px-3 pt-2 pb-6" ref={listRef} role="log">
           <ConversationContext value={context}>{children}</ConversationContext>
         </div>
       </div>
@@ -134,7 +113,6 @@ function endOf(scroller: HTMLElement) {
   return scroller.scrollHeight - scroller.clientHeight;
 }
 
-/** gliding counts as being at the end */
 function isAtEnd(scroller: HTMLElement, state: Scroll) {
   return state.frame !== undefined || endOf(scroller) - scroller.scrollTop < 8;
 }
@@ -153,7 +131,6 @@ function stop(state: Scroll) {
 
 let reducedMotion: MediaQueryList | undefined;
 
-/** eases to the end, which may move while gliding */
 function glide(scroller: HTMLElement, state: Scroll) {
   stop(state);
   const from = scroller.scrollTop;
@@ -165,16 +142,12 @@ function glide(scroller: HTMLElement, state: Scroll) {
   }
 
   const duration = Math.min(640, Math.max(320, distance / 2));
-  // a frame's timestamp can predate this call, the clock starts on the first frame
+
   let start: number | undefined;
   const step = (now: number) => {
     start ??= now;
     const progress = Math.min(1, (now - start) / duration);
-    jump(
-      scroller,
-      state,
-      from + (endOf(scroller) - from) * (1 - (1 - progress) ** 5)
-    );
+    jump(scroller, state, from + (endOf(scroller) - from) * (1 - (1 - progress) ** 5));
     state.frame = progress < 1 ? requestAnimationFrame(step) : undefined;
   };
   state.frame = requestAnimationFrame(step);

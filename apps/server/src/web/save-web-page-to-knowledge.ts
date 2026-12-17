@@ -1,36 +1,23 @@
-import {
-  getMemoryEmbeddingProviderConfig as getMemoryEmbeddingProviderConfigFx,
-  getMemoryReasoningProviderConfig as getMemoryReasoningProviderConfigFx,
-  runRepo,
-} from "@neobuni/db";
-
-const getMemoryEmbeddingProviderConfig = (
-  ...args: Parameters<typeof getMemoryEmbeddingProviderConfigFx>
-) => runRepo(getMemoryEmbeddingProviderConfigFx(...args));
-const getMemoryReasoningProviderConfig = (
-  ...args: Parameters<typeof getMemoryReasoningProviderConfigFx>
-) => runRepo(getMemoryReasoningProviderConfigFx(...args));
+import { getMemoryEmbeddingProviderConfig, getMemoryReasoningProviderConfig } from "@neobuni/db";
+import { Effect } from "effect";
 
 import { toOpenAICompatibleConfig } from "../digest/memory-provider-config";
 import type { WebPageDocument } from "../integrations/web/types";
 import { ingestKnowledgeDocument } from "../memory/knowledge-ingest-service";
 
-const chooseKnowledgeContent = (document: WebPageDocument) =>
-  document.markdown.trim().length > 0 ? document.markdown : document.plainText;
+const chooseKnowledgeContent = (document: WebPageDocument) => (document.markdown.trim().length > 0 ? document.markdown : document.plainText);
 
-const saveWebPageToKnowledge = async (input: {
+const saveWebPageToKnowledge = Effect.fn("web.saveWebPageToKnowledge")(function* (input: {
   profileId: string;
   url: string;
   title?: string;
   trustLevel: "imported" | "curated";
   document: WebPageDocument;
-}) => {
-  const [embeddingConfig, reasoningConfig] = await Promise.all([
-    getMemoryEmbeddingProviderConfig(input.profileId),
-    getMemoryReasoningProviderConfig(input.profileId),
-  ]);
-
-  return ingestKnowledgeDocument({
+}) {
+  const [embedding, reasoning] = yield* Effect.all([getMemoryEmbeddingProviderConfig(input.profileId), getMemoryReasoningProviderConfig(input.profileId)], {
+    concurrency: "unbounded",
+  });
+  return yield* ingestKnowledgeDocument({
     profileId: input.profileId,
     title: input.title ?? input.document.title ?? input.url,
     content: chooseKnowledgeContent(input.document),
@@ -38,9 +25,9 @@ const saveWebPageToKnowledge = async (input: {
     sourceUri: input.document.finalUrl,
     trustLevel: input.trustLevel,
     scope: "profile",
-    embeddingConfig: toOpenAICompatibleConfig(embeddingConfig),
-    reasoningConfig: toOpenAICompatibleConfig(reasoningConfig),
+    embeddingConfig: toOpenAICompatibleConfig(embedding),
+    reasoningConfig: toOpenAICompatibleConfig(reasoning),
   });
-};
+});
 
 export { chooseKnowledgeContent, saveWebPageToKnowledge };

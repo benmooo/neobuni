@@ -1,80 +1,53 @@
-import type {
-  MemoryClass,
-  MemorySourceKind,
-  MemoryStatus,
-  MemoryType,
+import {
+  type MemoryClass,
+  type MemorySourceKind,
+  type MemoryStatus,
+  type MemoryType,
+  memoryClassSchema,
+  memorySourceKindSchema,
+  memoryStatusSchema,
+  memoryTypeSchema,
 } from "@neobuni/contracts";
 import { makeMemory } from "@neobuni/core";
 import { and, desc, eq, inArray, like, or } from "drizzle-orm";
 import { Effect } from "effect";
 
-import { db, fromPromise } from "../client";
+import { allWhere, deleteWhere, firstById, insertOne, many, updateWhere } from "../repo-helpers";
 import { memoriesTable } from "../schema";
+import { decodeValue, encodeJson, jsonStringArraySchema, parseJson } from "../schema-codec";
 
 const createMemoryRecord = makeMemory();
 
-const parseKeywords = (value: string): string[] => {
-  try {
-    return JSON.parse(value) as string[];
-  } catch {
-    return [];
-  }
+const toMemory = (row: typeof memoriesTable.$inferSelect) => {
+  const { embeddingVersion: _embeddingVersion, keywordsJson, type, memoryClass, status, sourceKind, unresolved, ...rest } = row;
+  return {
+    ...rest,
+    type: decodeValue(memoryTypeSchema, type),
+    memoryClass: decodeValue(memoryClassSchema, memoryClass),
+    status: decodeValue(memoryStatusSchema, status),
+    keywords: parseJson(jsonStringArraySchema, keywordsJson, []),
+    sourceKind: decodeValue(memorySourceKindSchema, sourceKind),
+    unresolved: unresolved === 1,
+  };
 };
 
-const toMemory = (row: typeof memoriesTable.$inferSelect) => ({
-  id: row.id,
-  profileId: row.profileId,
-  conversationId: row.conversationId,
-  episodeId: row.episodeId,
-  content: row.content,
-  type: row.type as MemoryType,
-  memoryClass: row.memoryClass as MemoryClass,
-  status: row.status as MemoryStatus,
-  keywords: parseKeywords(row.keywordsJson),
-  importance: row.importance,
-  sourceKind: row.sourceKind as MemorySourceKind,
-  sourceStartTs: row.sourceStartTs,
-  sourceEndTs: row.sourceEndTs,
-  unresolved: row.unresolved === 1,
-  createdAt: row.createdAt,
-  updatedAt: row.updatedAt,
-});
+const statuses = (value: MemoryStatus | MemoryStatus[] | undefined) =>
+  value === undefined ? [] : [inArray(memoriesTable.status, Array.isArray(value) ? value : [value])];
 
-const listMemories = Effect.fnUntraced(function* (
-  profileId: string,
-  opts?: {
-    type?: MemoryType;
-    unresolved?: boolean;
-    status?: MemoryStatus | MemoryStatus[];
-  }
-) {
-  const filters = [
-    eq(memoriesTable.profileId, profileId),
-    ...(opts?.type ? [eq(memoriesTable.type, opts.type)] : []),
-    ...(opts?.status
-      ? [
-          inArray(
-            memoriesTable.status,
-            Array.isArray(opts.status) ? opts.status : [opts.status]
-          ),
-        ]
-      : []),
-    ...(opts?.unresolved === undefined
-      ? []
-      : [eq(memoriesTable.unresolved, opts.unresolved ? 1 : 0)]),
-  ];
-  const rows = yield* fromPromise("listMemories", () =>
-    db
-      .select()
-      .from(memoriesTable)
-      .where(and(...filters))
-      .orderBy(desc(memoriesTable.updatedAt))
-  );
+const listMemories = (profileId: string, opts?: { type?: MemoryType; unresolved?: boolean; status?: MemoryStatus | MemoryStatus[] }) =>
+  allWhere(
+    "listMemories",
+    memoriesTable,
+    and(
+      eq(memoriesTable.profileId, profileId),
+      ...(opts?.type ? [eq(memoriesTable.type, opts.type)] : []),
+      ...statuses(opts?.status),
+      ...(opts?.unresolved === undefined ? [] : [eq(memoriesTable.unresolved, opts.unresolved ? 1 : 0)])
+    ),
+    toMemory
+  ).pipe(Effect.map((rows) => [...rows].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))));
 
-  return rows.map(toMemory);
-});
-
-const createMemory = Effect.fnUntraced(function* (
+const createMemory = (
   profileId: string,
   input: {
     content: string;
@@ -90,7 +63,7 @@ const createMemory = Effect.fnUntraced(function* (
     status?: MemoryStatus;
     sourceKind?: MemorySourceKind;
   }
-) {
+) => {
   const record = createMemoryRecord({
     profileId,
     conversationId: input.conversationId ?? null,
@@ -102,74 +75,23 @@ const createMemory = Effect.fnUntraced(function* (
     sourceStartTs: input.sourceStartTs,
     sourceEndTs: input.sourceEndTs,
     unresolved: input.unresolved,
-    memoryClass:
-      input.memoryClass ??
-      (input.type === "task"
-        ? "task"
-        : input.type === "fact" || input.type === "preference"
-          ? "semantic"
-          : "episodic"),
+    memoryClass: input.memoryClass ?? (input.type === "task" ? "task" : input.type === "fact" || input.type === "preference" ? "semantic" : "episodic"),
     status: input.status ?? "active",
     sourceKind: input.sourceKind ?? "manual",
   });
+  return insertOne("createMemory", memoriesTable, { ...record, keywordsJson: encodeJson(jsonStringArraySchema, input.keywords) }, toMemory);
+};
 
-  yield* fromPromise("createMemory", () =>
-    db.insert(memoriesTable).values(record)
-  );
+const getMemory = (id: string) => firstById("getMemory", memoriesTable, id, toMemory);
 
-  return toMemory(record);
-});
+const getMemoriesByIdsWithStatuses = (ids: string[], opts?: { status?: MemoryStatus | MemoryStatus[] }) =>
+  ids.length === 0
+    ? Effect.succeed([])
+    : allWhere("getMemoriesByIdsWithStatuses", memoriesTable, and(inArray(memoriesTable.id, ids), ...statuses(opts?.status)), toMemory);
 
-const getMemory = Effect.fnUntraced(function* (id: string) {
-  const existing = yield* fromPromise("getMemory", () =>
-    db
-      .select()
-      .from(memoriesTable)
-      .where(eq(memoriesTable.id, id))
-      .limit(1)
-      .then((rows) => rows[0] ?? null)
-  );
+const getMemoriesByIds = (ids: string[]) => (ids.length === 0 ? Effect.succeed([]) : getMemoriesByIdsWithStatuses(ids));
 
-  return existing ? toMemory(existing) : null;
-});
-
-const getMemoriesByIdsWithStatuses = Effect.fnUntraced(function* (
-  ids: string[],
-  opts?: { status?: MemoryStatus | MemoryStatus[] }
-) {
-  if (ids.length === 0) {
-    return [];
-  }
-  const rows = yield* fromPromise("getMemoriesByIdsWithStatuses", () =>
-    db
-      .select()
-      .from(memoriesTable)
-      .where(
-        and(
-          inArray(memoriesTable.id, ids),
-          ...(opts?.status
-            ? [
-                inArray(
-                  memoriesTable.status,
-                  Array.isArray(opts.status) ? opts.status : [opts.status]
-                ),
-              ]
-            : [])
-        )
-      )
-  );
-
-  return rows.map(toMemory);
-});
-
-const getMemoriesByIds = Effect.fnUntraced(function* (ids: string[]) {
-  if (ids.length === 0) {
-    return [];
-  }
-  return yield* getMemoriesByIdsWithStatuses(ids);
-});
-
-const updateMemory = Effect.fnUntraced(function* (
+const updateMemory = (
   id: string,
   input: Partial<{
     content: string;
@@ -185,138 +107,72 @@ const updateMemory = Effect.fnUntraced(function* (
     status: MemoryStatus;
     sourceKind: MemorySourceKind;
   }>
-) {
-  const current = yield* fromPromise("updateMemory", () =>
-    db
-      .select()
-      .from(memoriesTable)
-      .where(eq(memoriesTable.id, id))
-      .limit(1)
-      .then((rows) => rows[0] ?? null)
-  );
-  if (!current) {
-    return null;
-  }
-
-  const next = {
-    content: input.content ?? current.content,
-    type: input.type ?? current.type,
-    keywordsJson:
-      input.keywords === undefined
-        ? current.keywordsJson
-        : JSON.stringify(input.keywords),
-    importance: input.importance ?? current.importance,
-    sourceStartTs:
-      input.sourceStartTs === undefined
-        ? current.sourceStartTs
-        : input.sourceStartTs,
-    sourceEndTs:
-      input.sourceEndTs === undefined ? current.sourceEndTs : input.sourceEndTs,
-    conversationId:
-      input.conversationId === undefined
-        ? current.conversationId
-        : input.conversationId,
-    episodeId:
-      input.episodeId === undefined ? current.episodeId : input.episodeId,
-    memoryClass: input.memoryClass ?? current.memoryClass,
-    status: input.status ?? current.status,
-    sourceKind: input.sourceKind ?? current.sourceKind,
-    unresolved:
-      input.unresolved === undefined
-        ? current.unresolved
-        : input.unresolved
-          ? 1
-          : 0,
-    updatedAt: new Date().toISOString(),
-  };
-
-  yield* fromPromise("updateMemory", () =>
-    db.update(memoriesTable).set(next).where(eq(memoriesTable.id, id))
+) =>
+  updateWhere(
+    "updateMemory",
+    memoriesTable,
+    {
+      ...(input.content === undefined ? {} : { content: input.content }),
+      ...(input.type === undefined ? {} : { type: input.type }),
+      ...(input.keywords === undefined ? {} : { keywordsJson: encodeJson(jsonStringArraySchema, input.keywords) }),
+      ...(input.importance === undefined ? {} : { importance: input.importance }),
+      ...(input.sourceStartTs === undefined ? {} : { sourceStartTs: input.sourceStartTs }),
+      ...(input.sourceEndTs === undefined ? {} : { sourceEndTs: input.sourceEndTs }),
+      ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
+      ...(input.episodeId === undefined ? {} : { episodeId: input.episodeId }),
+      ...(input.memoryClass === undefined ? {} : { memoryClass: input.memoryClass }),
+      ...(input.status === undefined ? {} : { status: input.status }),
+      ...(input.sourceKind === undefined ? {} : { sourceKind: input.sourceKind }),
+      ...(input.unresolved === undefined ? {} : { unresolved: input.unresolved ? 1 : 0 }),
+      updatedAt: new Date().toISOString(),
+    },
+    eq(memoriesTable.id, id),
+    toMemory
   );
 
-  return toMemory({ ...current, ...next });
-});
+const deleteMemory = (id: string) => deleteWhere("deleteMemory", memoriesTable, eq(memoriesTable.id, id));
 
-const deleteMemory = Effect.fnUntraced(function* (id: string) {
-  yield* fromPromise("deleteMemory", () =>
-    db.delete(memoriesTable).where(eq(memoriesTable.id, id))
-  );
-});
-
-const searchMemoriesByText = Effect.fnUntraced(function* (
-  profileId: string,
-  query: string
-) {
+const searchMemoriesByText = (profileId: string, query: string) => {
   const pattern = `%${query}%`;
-  const rows = yield* fromPromise("searchMemoriesByText", () =>
-    db
-      .select()
-      .from(memoriesTable)
-      .where(
-        and(
-          eq(memoriesTable.profileId, profileId),
-          or(
-            like(memoriesTable.content, pattern),
-            like(memoriesTable.keywordsJson, pattern)
-          )
-        )
-      )
-      .orderBy(desc(memoriesTable.updatedAt))
+  return many(
+    "searchMemoriesByText",
+    (db) =>
+      db
+        .select()
+        .from(memoriesTable)
+        .where(and(eq(memoriesTable.profileId, profileId), or(like(memoriesTable.content, pattern), like(memoriesTable.keywordsJson, pattern))))
+        .orderBy(desc(memoriesTable.updatedAt)),
+    toMemory
+  );
+};
+
+const listUnresolvedMemories = (profileId: string, limit: number) =>
+  many(
+    "listUnresolvedMemories",
+    (db) =>
+      db
+        .select()
+        .from(memoriesTable)
+        .where(and(eq(memoriesTable.profileId, profileId), eq(memoriesTable.status, "active"), eq(memoriesTable.unresolved, 1)))
+        .orderBy(desc(memoriesTable.updatedAt))
+        .limit(limit),
+    toMemory
   );
 
-  return rows.map(toMemory);
-});
-
-const listUnresolvedMemories = Effect.fnUntraced(function* (
-  profileId: string,
-  limit: number
-) {
-  const rows = yield* fromPromise("listUnresolvedMemories", () =>
-    db
-      .select()
-      .from(memoriesTable)
-      .where(
-        and(
-          eq(memoriesTable.profileId, profileId),
-          eq(memoriesTable.status, "active"),
-          eq(memoriesTable.unresolved, 1)
-        )
-      )
-      .orderBy(desc(memoriesTable.updatedAt))
-      .limit(limit)
-  );
-
-  return rows.map(toMemory);
-});
-
-const listRecentMemories = Effect.fnUntraced(function* (
-  profileId: string,
-  sinceDaysAgo: number,
-  limit: number
-) {
-  const since = new Date(
-    Date.now() - sinceDaysAgo * 24 * 60 * 60 * 1000
-  ).toISOString();
-
-  const rows = yield* fromPromise("listRecentMemories", () =>
-    db
-      .select()
-      .from(memoriesTable)
-      .where(
-        and(
-          eq(memoriesTable.profileId, profileId),
-          eq(memoriesTable.status, "active")
-        )
-      )
-      .orderBy(desc(memoriesTable.createdAt))
-      .limit(limit * 3)
-  );
-
-  return rows
-    .filter((r) => r.createdAt >= since)
-    .slice(0, limit)
-    .map(toMemory);
-});
+const listRecentMemories = (profileId: string, sinceDaysAgo: number, limit: number) =>
+  Effect.gen(function* () {
+    const since = new Date(Date.now() - sinceDaysAgo * 24 * 60 * 60 * 1000).toISOString();
+    const rows = yield* allWhere(
+      "listRecentMemories",
+      memoriesTable,
+      and(eq(memoriesTable.profileId, profileId), eq(memoriesTable.status, "active")),
+      toMemory
+    );
+    return rows
+      .filter((r) => r.createdAt >= since)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, limit);
+  });
 
 export {
   createMemory,

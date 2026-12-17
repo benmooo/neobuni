@@ -1,11 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@effect/vitest";
 
-import {
-  canStartDurableRun,
-  isCancellableDurableRun,
-  isClaimableDurableRun,
-  makeFailurePatch,
-} from "./durable-run-lifecycle";
+import { canStartDurableRun, isCancellableDurableRun, isClaimableDurableRun, makeFailurePatch } from "./durable-run-lifecycle";
 
 const nowIso = "2026-10-21T00:00:00.000Z";
 

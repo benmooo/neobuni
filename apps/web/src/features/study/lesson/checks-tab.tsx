@@ -1,17 +1,7 @@
-import type {
-  StudyCheckKind,
-  StudyCheckResult,
-  StudyMastery,
-  StudyPlanNode,
-  StudySession,
-} from "@neobuni/contracts";
+import type { StudyCheckKind, StudyCheckResult, StudyMastery, StudyPlanNode, StudySession } from "@neobuni/contracts";
 import { Badge } from "@neobuni/ui/components/badge";
 import { Button } from "@neobuni/ui/components/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@neobuni/ui/components/collapsible";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@neobuni/ui/components/collapsible";
 import { Progress } from "@neobuni/ui/components/progress";
 import { Spinner } from "@neobuni/ui/components/spinner";
 import { Textarea } from "@neobuni/ui/components/textarea";
@@ -31,8 +21,7 @@ const KIND_LABELS: Record<StudyCheckKind, string> = {
   mock: "模拟",
 };
 
-const messageOf = (cause: unknown) =>
-  cause instanceof Error ? cause.message : String(cause);
+const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
 interface Props {
   isStarting: boolean;
@@ -49,20 +38,15 @@ function ResultView({ result }: { result: StudyCheckResult }) {
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <span className={EYEBROW}>判分结果</span>
-          <Badge variant={result.passed ? "default" : "destructive"}>
-            {result.passed ? "通过" : "未通过"}
-          </Badge>
+          <Badge variant={result.passed ? "default" : "destructive"}>{result.passed ? "通过" : "未通过"}</Badge>
         </div>
         <p className="font-heading text-3xl tabular-nums">
           {score}
-          <span className="ml-1 font-sans text-muted-foreground text-sm">
-            / 100
-          </span>
+          <span className="ml-1 font-sans text-muted-foreground text-sm">/ 100</span>
         </p>
         <Progress value={score} />
         <p className="text-muted-foreground text-xs">
-          掌握度 {Math.round(result.mastery * 100)}%
-          {result.nextReviewAt ? ` · 下次复习 ${result.nextReviewAt}` : ""}
+          掌握度 {Math.round(result.mastery * 100)}%{result.nextReviewAt ? ` · 下次复习 ${result.nextReviewAt}` : ""}
           {result.needsReteach ? " · 建议先重读「常见陷阱」" : ""}
         </p>
       </div>
@@ -74,22 +58,12 @@ function ResultView({ result }: { result: StudyCheckResult }) {
               <span className="font-heading text-[0.6875rem] tabular-nums">
                 第 {index + 1} 题 · {Math.round(item.score * 100)}
               </span>
-              <span
-                className={
-                  item.passed
-                    ? `${TAG} border-primary/40 text-primary`
-                    : `${TAG} border-destructive/40 text-destructive`
-                }
-              >
+              <span className={item.passed ? `${TAG} border-primary/40 text-primary` : `${TAG} border-destructive/40 text-destructive`}>
                 {item.passed ? "达标" : "需重学"}
               </span>
             </div>
             <p className={PROSE}>{item.feedback}</p>
-            {item.missingPoints.length > 0 ? (
-              <p className="text-muted-foreground text-xs">
-                漏点：{item.missingPoints.join("、")}
-              </p>
-            ) : null}
+            {item.missingPoints.length > 0 ? <p className="text-muted-foreground text-xs">漏点：{item.missingPoints.join("、")}</p> : null}
           </div>
         ))}
       </div>
@@ -97,13 +71,7 @@ function ResultView({ result }: { result: StudyCheckResult }) {
   );
 }
 
-export function ChecksTab({
-  isStarting,
-  mastery,
-  node,
-  onStart,
-  session,
-}: Props) {
+export function ChecksTab({ isStarting, mastery, node, onStart, session }: Props) {
   const specs = node.enrichment?.checkSpecs ?? node.checkSpecs;
   const submitChecks = useSubmitStudyChecks();
   const [index, setIndex] = useState(0);
@@ -113,20 +81,14 @@ export function ChecksTab({
   const [error, setError] = useState<string | null>(null);
 
   if (specs.length === 0) {
-    return (
-      <p className="border border-border border-dashed px-4 py-6 text-center text-muted-foreground text-sm">
-        这一节还没有自检题。
-      </p>
-    );
+    return <p className="border border-border border-dashed px-4 py-6 text-center text-muted-foreground text-sm">这一节还没有自检题。</p>;
   }
 
   if (!session) {
     return (
       <div className="flex flex-col items-start gap-3 border border-border border-dashed px-4 py-6">
         <CheckCircle className="size-5 text-muted-foreground" />
-        <p className={`${PROSE} text-muted-foreground`}>
-          先开始这一节，才能提交自检并记录掌握度。
-        </p>
+        <p className={`${PROSE} text-muted-foreground`}>先开始这一节，才能提交自检并记录掌握度。</p>
         <Button disabled={isStarting} onClick={onStart} size="lg">
           {isStarting ? (
             <>
@@ -149,17 +111,9 @@ export function ChecksTab({
           <Badge variant="secondary">已完成</Badge>
         </div>
         <p className={PROSE}>
-          {mastery
-            ? `掌握度 ${Math.round(mastery.score * 100)}%${
-                mastery.nextReviewAt
-                  ? ` · 下次复习 ${mastery.nextReviewAt}`
-                  : ""
-              }`
-            : "这一节已经完成。"}
+          {mastery ? `掌握度 ${Math.round(mastery.score * 100)}%${mastery.nextReviewAt ? ` · 下次复习 ${mastery.nextReviewAt}` : ""}` : "这一节已经完成。"}
         </p>
-        <p className="text-muted-foreground text-xs">
-          想再练一遍可以重做，成绩会覆盖本次掌握度。
-        </p>
+        <p className="text-muted-foreground text-xs">想再练一遍可以重做，成绩会覆盖本次掌握度。</p>
         <Button onClick={() => setRetaking(true)} variant="outline">
           重做自检
         </Button>
@@ -187,9 +141,7 @@ export function ChecksTab({
   const spec = specs[index] ?? specs[0];
   const answer = answers[spec.id] ?? "";
   const isLast = index === specs.length - 1;
-  const allAnswered = specs.every(
-    (item) => (answers[item.id] ?? "").trim().length > 0
-  );
+  const allAnswered = specs.every((item) => (answers[item.id] ?? "").trim().length > 0);
 
   const submit = async () => {
     setError(null);
@@ -212,9 +164,7 @@ export function ChecksTab({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className={EYEBROW}>自检</span>
-          <span className={`${TAG} border-primary/40 text-primary`}>
-            {KIND_LABELS[spec.kind]}
-          </span>
+          <span className={`${TAG} border-primary/40 text-primary`}>{KIND_LABELS[spec.kind]}</span>
         </div>
         <span className={META}>
           第 {index + 1} / {specs.length} 题
@@ -222,9 +172,7 @@ export function ChecksTab({
       </div>
       <Progress value={Math.round(((index + 1) / specs.length) * 100)} />
 
-      <p className="max-w-prose whitespace-pre-line text-base leading-7">
-        {spec.prompt}
-      </p>
+      <p className="max-w-prose whitespace-pre-line text-base leading-7">{spec.prompt}</p>
 
       {spec.rubric ? (
         <Collapsible>
@@ -237,9 +185,7 @@ export function ChecksTab({
               </Button>
             }
           />
-          <CollapsibleContent className="mt-2 border-border border-l-2 pl-2.5 text-muted-foreground text-sm leading-6">
-            {spec.rubric}
-          </CollapsibleContent>
+          <CollapsibleContent className="mt-2 border-border border-l-2 pl-2.5 text-muted-foreground text-sm leading-6">{spec.rubric}</CollapsibleContent>
         </Collapsible>
       ) : null}
 
@@ -259,23 +205,13 @@ export function ChecksTab({
       {error ? <p className="text-destructive text-xs">{error}</p> : null}
 
       <div className="flex items-center justify-between gap-2 border-t pt-3">
-        <Button
-          disabled={index === 0}
-          onClick={() => setIndex((value) => Math.max(0, value - 1))}
-          variant="ghost"
-        >
+        <Button disabled={index === 0} onClick={() => setIndex((value) => Math.max(0, value - 1))} variant="ghost">
           上一题
         </Button>
         <div className="flex items-center gap-2">
-          <span className="hidden text-muted-foreground text-xs sm:inline">
-            不看资料回答
-          </span>
+          <span className="hidden text-muted-foreground text-xs sm:inline">不看资料回答</span>
           {isLast ? (
-            <Button
-              disabled={!(allAnswered && !submitChecks.isPending)}
-              onClick={() => void submit()}
-              size="lg"
-            >
+            <Button disabled={!(allAnswered && !submitChecks.isPending)} onClick={() => void submit()} size="lg">
               {submitChecks.isPending ? (
                 <>
                   <Spinner className="size-4" />
@@ -286,11 +222,7 @@ export function ChecksTab({
               )}
             </Button>
           ) : (
-            <Button
-              disabled={answer.trim().length === 0}
-              onClick={() => setIndex((value) => value + 1)}
-              size="lg"
-            >
+            <Button disabled={answer.trim().length === 0} onClick={() => setIndex((value) => value + 1)} size="lg">
               下一题
             </Button>
           )}
@@ -299,8 +231,7 @@ export function ChecksTab({
 
       {session.status === "in_progress" ? null : (
         <p className="text-muted-foreground text-xs">
-          当前课时状态：{session.status} · 计划{" "}
-          {formatLocalDateTime(session.scheduledFor)}
+          当前课时状态：{session.status} · 计划 {formatLocalDateTime(session.scheduledFor)}
         </p>
       )}
     </div>

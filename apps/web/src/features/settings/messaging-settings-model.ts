@@ -1,40 +1,38 @@
-import type {
-  MessagingConfigSource,
-  MessagingTargetType,
-} from "@neobuni/contracts";
-import { z } from "zod";
+import type { MessagingConfigSource, MessagingTargetType } from "@neobuni/contracts";
 
-const messagingTargetFormSchema = z.object({
-  alias: z
-    .string()
-    .trim()
-    .min(1)
-    .max(80)
-    .regex(
-      /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/,
-      "Alias must start with a letter or number and only contain letters, numbers, underscores, or hyphens."
-    ),
-  label: z.string().trim().max(120),
-  targetType: z.enum(["channel", "group", "supergroup", "topic"]),
-  targetId: z.string().trim().min(1).max(200),
-  enabled: z.boolean(),
-  metadata: z.record(z.string(), z.unknown()),
+import { Schema, trimmedString } from "@/lib/schema";
+
+const targetAliasSchema = trimmedString({ min: 1, max: 80 }).check(
+  Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, {
+    message: "Alias must start with a letter or number and only contain letters, numbers, underscores, or hyphens.",
+  })
+);
+const targetLabelSchema = trimmedString({ max: 120 });
+const targetIdSchema = trimmedString({ min: 1, max: 200 });
+const clientIdSchema = Schema.String.check(Schema.isMinLength(1));
+
+const messagingTargetFormSchema = Schema.Struct({
+  alias: targetAliasSchema,
+  label: targetLabelSchema,
+  targetType: Schema.Literals(["channel", "group", "supergroup", "topic"]),
+  targetId: targetIdSchema,
+  enabled: Schema.Boolean,
+  metadata: Schema.Record(Schema.String, Schema.Unknown),
 });
 
-const messagingTargetDraftSchema = messagingTargetFormSchema.extend({
-  clientId: z.string().min(1),
+const messagingTargetDraftSchema = Schema.Struct({
+  ...messagingTargetFormSchema.fields,
+  clientId: clientIdSchema,
 });
 
-type MessagingTargetFormValue = z.infer<typeof messagingTargetFormSchema>;
-type MessagingTargetDraft = z.infer<typeof messagingTargetDraftSchema>;
+type MessagingTargetFormValue = (typeof messagingTargetFormSchema)["Type"];
+type MessagingTargetDraft = (typeof messagingTargetDraftSchema)["Type"];
 
 const cloneMetadata = (metadata?: Record<string, unknown>) => ({
   ...metadata,
 });
 
-const createMessagingTargetDraft = (
-  input?: Partial<MessagingTargetFormValue>
-): MessagingTargetDraft => ({
+const createMessagingTargetDraft = (input?: Partial<MessagingTargetFormValue>): MessagingTargetDraft => ({
   clientId: crypto.randomUUID(),
   alias: input?.alias ?? "",
   label: input?.label ?? "",
@@ -44,28 +42,19 @@ const createMessagingTargetDraft = (
   metadata: cloneMetadata(input?.metadata),
 });
 
-const toMessagingTargetDrafts = (targets: MessagingTargetFormValue[]) =>
-  targets.map((target) => createMessagingTargetDraft(target));
+const toMessagingTargetDrafts = (targets: readonly MessagingTargetFormValue[]) => targets.map((target) => createMessagingTargetDraft(target));
 
-const stripMessagingTargetClientId = ({
-  clientId: _clientId,
-  ...target
-}: MessagingTargetDraft): MessagingTargetFormValue => ({
-  ...target,
-  metadata: cloneMetadata(target.metadata),
-});
+const stripClientId = <T extends { readonly clientId: string }>({ clientId: _clientId, ...target }: T) => target;
 
-const updateItemAtIndex = <T>(
-  items: T[],
-  index: number,
-  updater: (item: T) => T
-) =>
-  items.map((item, currentIndex) =>
-    currentIndex === index ? updater(item) : item
-  );
+const stripMessagingTargetClientId = (target: MessagingTargetDraft): MessagingTargetFormValue => {
+  const rest = stripClientId(target);
+  return { ...rest, metadata: cloneMetadata(rest.metadata) };
+};
 
-const removeItemAtIndex = <T>(items: T[], index: number) =>
-  items.filter((_, currentIndex) => currentIndex !== index);
+const updateItemAtIndex = <T>(items: readonly T[], index: number, updater: (item: T) => T) =>
+  items.map((item, currentIndex) => (currentIndex === index ? updater(item) : item));
+
+const removeItemAtIndex = <T>(items: readonly T[], index: number) => items.filter((_, currentIndex) => currentIndex !== index);
 
 const getMessagingConfigSourceLabel = (source: MessagingConfigSource) => {
   if (source === "database") {
@@ -96,10 +85,7 @@ const omitMessageThreadId = (metadata: Record<string, unknown>) => {
   return rest;
 };
 
-const writeMessageThreadIdMetadata = (
-  metadata: Record<string, unknown>,
-  messageThreadIdInput: string
-) => {
+const writeMessageThreadIdMetadata = (metadata: Record<string, unknown>, messageThreadIdInput: string) => {
   const trimmed = messageThreadIdInput.trim();
 
   if (!/^\d+$/.test(trimmed)) {
@@ -112,19 +98,20 @@ const writeMessageThreadIdMetadata = (
   };
 };
 
-export type {
-  MessagingTargetDraft,
-  MessagingTargetFormValue,
-  MessagingTargetType,
-};
+export type { MessagingTargetDraft, MessagingTargetFormValue, MessagingTargetType };
 export {
+  clientIdSchema,
   createMessagingTargetDraft,
   getMessagingConfigSourceLabel,
   messagingTargetDraftSchema,
   messagingTargetFormSchema,
   readMessageThreadIdInput,
   removeItemAtIndex,
+  stripClientId,
   stripMessagingTargetClientId,
+  targetAliasSchema,
+  targetIdSchema,
+  targetLabelSchema,
   toMessagingTargetDrafts,
   updateItemAtIndex,
   writeMessageThreadIdMetadata,

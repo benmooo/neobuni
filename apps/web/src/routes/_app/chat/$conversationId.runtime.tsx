@@ -3,18 +3,18 @@ import { Button } from "@neobuni/ui/components/button";
 import { Spinner } from "@neobuni/ui/components/spinner";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { z } from "zod";
 
 import { RuntimeTimelinePage } from "@/components/chat/RuntimeTimelineSheet";
 import { PageHeader } from "@/components/PageHeader";
 import { api } from "@/lib/api";
+import { optional, Schema, toFormSchema } from "@/lib/schema";
 
-const conversationRuntimeSearchSchema = z.object({
-  turnId: idSchema.optional(),
+const conversationRuntimeSearchSchema = Schema.Struct({
+  turnId: optional(idSchema),
 });
 
 export const Route = createFileRoute("/_app/chat/$conversationId/runtime")({
-  validateSearch: conversationRuntimeSearchSchema,
+  validateSearch: toFormSchema(conversationRuntimeSearchSchema),
   component: ConversationRuntimePage,
 });
 
@@ -58,18 +58,11 @@ function ConversationRuntimePage() {
       />
 
       <div className="border-border/60 border-b px-4 py-3">
-        <p className="font-medium text-foreground text-sm">
-          {conversationQuery.data?.title ?? "Conversation"}
-        </p>
-        <p className="mt-1 text-muted-foreground text-xs">
-          观察当前 conversation 的 turn 和 pipeline spans
-        </p>
+        <p className="font-medium text-foreground text-sm">{conversationQuery.data?.title ?? "Conversation"}</p>
+        <p className="mt-1 text-muted-foreground text-xs">观察当前 conversation 的 turn 和 pipeline spans</p>
       </div>
 
-      <RuntimeTimelinePage
-        conversationId={conversationId}
-        initialTurnId={search.turnId ?? null}
-      />
+      <RuntimeTimelinePage conversationId={conversationId} initialTurnId={search.turnId ?? null} />
     </div>
   );
 }

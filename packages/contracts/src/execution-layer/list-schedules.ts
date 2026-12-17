@@ -1,49 +1,37 @@
-import { toolDefinition } from "@tanstack/ai";
-import { z } from "zod";
-
-import { scheduleStatusSchema, scheduleTypeSchema } from "./schedule";
-
-const listSchedulesInputSchema = z.object({
-  types: z.array(scheduleTypeSchema).min(1).max(3).optional(),
-  statuses: z.array(scheduleStatusSchema).min(1).max(4).optional(),
-  upcomingOnly: z.boolean().optional(),
-  limit: z.number().int().min(1).max(100).optional(),
+import * as schedule from "./schedule";
+import * as k from "./schema-kit";
+export const listSchedulesInputSchema = k.struct({
+  types: k.opt(k.list(schedule.scheduleTypeSchema, { min: 1, max: 3 })),
+  statuses: k.opt(k.list(schedule.scheduleStatusSchema, { min: 1, max: 4 })),
+  upcomingOnly: k.opt(k.bool),
+  limit: k.opt(k.int(1, 100)),
 });
-
-const listSchedulesOutputSchema = z.object({
-  referenceNow: z.string().datetime(),
-  count: z.number().int().nonnegative(),
-  items: z.array(
-    z.object({
-      id: z.string().trim().min(1),
-      type: scheduleTypeSchema,
-      status: scheduleStatusSchema,
-      title: z.string().trim().min(1),
-      content: z.string().trim().min(1),
-      triggerAt: z.string().datetime().nullable(),
-      cronExpr: z.string().trim().max(120).nullable(),
-      timezone: z.string().trim().min(1).max(80),
-      lastTriggeredAt: z.string().datetime().nullable(),
-      deliveredAt: z.string().datetime().nullable(),
-      createdAt: z.string().datetime(),
-      updatedAt: z.string().datetime(),
+export const listSchedulesOutputSchema = k.struct({
+  referenceNow: k.iso,
+  count: k.int(0),
+  items: k.list(
+    k.struct({
+      id: k.t(),
+      type: schedule.scheduleTypeSchema,
+      status: schedule.scheduleStatusSchema,
+      title: k.t(),
+      content: k.t(),
+      triggerAt: k.nul(k.iso),
+      cronExpr: k.nul(k.up(120)),
+      timezone: k.t(80),
+      lastTriggeredAt: k.nul(k.iso),
+      deliveredAt: k.nul(k.iso),
+      createdAt: k.iso,
+      updatedAt: k.iso,
     })
   ),
 });
-
-const listSchedulesDef = toolDefinition({
+export const listSchedulesDef = k.tool({
   name: "list_schedules",
   description:
     "List the user's current schedules, reminders, alarms, or monitors. Use this when the user asks what reminders or scheduled items currently exist.",
   inputSchema: listSchedulesInputSchema,
   outputSchema: listSchedulesOutputSchema,
 });
-
-export {
-  listSchedulesDef,
-  listSchedulesInputSchema,
-  listSchedulesOutputSchema,
-};
-
-export type ListSchedulesInput = z.infer<typeof listSchedulesInputSchema>;
-export type ListSchedulesOutput = z.infer<typeof listSchedulesOutputSchema>;
+export type ListSchedulesInput = k.Infer<typeof listSchedulesInputSchema>;
+export type ListSchedulesOutput = k.Infer<typeof listSchedulesOutputSchema>;

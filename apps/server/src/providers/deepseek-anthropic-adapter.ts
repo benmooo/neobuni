@@ -15,43 +15,24 @@ type AnthropicAdapterWithInternals = AnyTextAdapter & {
   mapCommonOptionsToAnthropic?: (options: unknown) => AnthropicRequestParams;
 };
 
-const stripUnsupportedDeepSeekToolFields = (
-  requestParams: AnthropicRequestParams
-): AnthropicRequestParams => ({
-  ...requestParams,
-  ...(requestParams.tools
+const stripUnsupportedDeepSeekToolFields = ({ tools, ...requestParams }: AnthropicRequestParams): AnthropicRequestParams =>
+  tools
     ? {
-        tools: requestParams.tools.map((tool) => {
-          if (tool.type !== "custom") {
-            return tool;
-          }
-
-          const { type: _type, ...rest } = tool;
-          return rest;
-        }),
+        ...requestParams,
+        tools: tools.map(({ type, ...tool }) => (type === "custom" ? tool : { ...tool, type })),
       }
-    : {}),
-});
+    : requestParams;
 
-const createDeepSeekAnthropicAdapter = (
-  config: DeepSeekAnthropicConfig
-): AnyTextAdapter => {
+const createDeepSeekAnthropicAdapter = (config: DeepSeekAnthropicConfig): AnyTextAdapter => {
   const adapter = createAnthropicChat(
     config.model as never,
     config.apiKey,
     config.baseUrl ? { baseURL: config.baseUrl } : undefined
   ) as unknown as AnthropicAdapterWithInternals;
-
-  const originalMapCommonOptionsToAnthropic =
-    adapter.mapCommonOptionsToAnthropic?.bind(adapter);
-
-  if (originalMapCommonOptionsToAnthropic) {
-    adapter.mapCommonOptionsToAnthropic = (options) =>
-      stripUnsupportedDeepSeekToolFields(
-        originalMapCommonOptionsToAnthropic(options)
-      );
+  const original = adapter.mapCommonOptionsToAnthropic?.bind(adapter);
+  if (original) {
+    adapter.mapCommonOptionsToAnthropic = (options) => stripUnsupportedDeepSeekToolFields(original(options));
   }
-
   return adapter;
 };
 

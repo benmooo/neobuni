@@ -1,11 +1,5 @@
 import { Input } from "@neobuni/ui/components/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@neobuni/ui/components/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@neobuni/ui/components/select";
 import { Switch } from "@neobuni/ui/components/switch";
 import { Funnel, MagnifyingGlass } from "@phosphor-icons/react";
 
@@ -34,12 +28,8 @@ const TYPE_OPTIONS: Array<{ value: MemoryType | "all"; label: string }> = [
 function MemoryFilters({ filters, onChange }: Props) {
   return (
     <div className="flex flex-col gap-3 px-4 py-3">
-      {/* Search */}
       <div className="relative">
-        <MagnifyingGlass
-          className="absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
-          size={16}
-        />
+        <MagnifyingGlass className="absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground" size={16} />
         <Input
           className="rounded-xl pl-9"
           onChange={(e) => onChange({ ...filters, search: e.target.value })}
@@ -47,8 +37,6 @@ function MemoryFilters({ filters, onChange }: Props) {
           value={filters.search}
         />
       </div>
-
-      {/* Type + unresolved */}
       <div className="flex items-center gap-3">
         <Select
           onValueChange={(v) =>

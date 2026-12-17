@@ -1,11 +1,4 @@
-import {
-  index,
-  integer,
-  real,
-  sqliteTable,
-  text,
-  uniqueIndex,
-} from "drizzle-orm/sqlite-core";
+import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 import { goalsTable } from "./goals";
 import { profilesTable } from "./profiles";
@@ -92,10 +85,7 @@ const studyPlanNodesTable = sqliteTable(
     enrichmentJson: text("enrichment_json"),
     createdAt: text("created_at").notNull(),
   },
-  (table) => [
-    index("study_plan_nodes_plan_order_idx").on(table.planId, table.order),
-    index("study_plan_nodes_parent_idx").on(table.parentId),
-  ]
+  (table) => [index("study_plan_nodes_plan_order_idx").on(table.planId, table.order), index("study_plan_nodes_parent_idx").on(table.parentId)]
 );
 
 const studySessionsTable = sqliteTable(
@@ -133,10 +123,7 @@ const studySessionsTable = sqliteTable(
     updatedAt: text("updated_at").notNull(),
   },
   (table) => [
-    index("study_sessions_profile_date_idx").on(
-      table.profileId,
-      table.scheduledFor
-    ),
+    index("study_sessions_profile_date_idx").on(table.profileId, table.scheduledFor),
     index("study_sessions_goal_status_idx").on(table.goalId, table.status),
     index("study_sessions_node_idx").on(table.planNodeId),
   ]
@@ -211,19 +198,9 @@ const studyMasteryTable = sqliteTable(
     updatedAt: text("updated_at").notNull(),
   },
   (table) => [
-    uniqueIndex("study_mastery_goal_node_idx").on(
-      table.goalId,
-      table.planNodeId
-    ),
+    uniqueIndex("study_mastery_goal_node_idx").on(table.goalId, table.planNodeId),
     index("study_mastery_goal_review_idx").on(table.goalId, table.nextReviewAt),
   ]
 );
 
-export {
-  studyChecksTable,
-  studyGoalConfigsTable,
-  studyMasteryTable,
-  studyPlanNodesTable,
-  studyPlansTable,
-  studySessionsTable,
-};
+export { studyChecksTable, studyGoalConfigsTable, studyMasteryTable, studyPlanNodesTable, studyPlansTable, studySessionsTable };

@@ -1,29 +1,15 @@
-import {
-  runRepo,
-  upsertMemoryEmbedding as upsertMemoryEmbeddingFx,
-} from "@neobuni/db";
+import { upsertMemoryEmbedding } from "@neobuni/db";
+import { Effect } from "effect";
 
-const upsertMemoryEmbedding = (
-  ...args: Parameters<typeof upsertMemoryEmbeddingFx>
-) => runRepo(upsertMemoryEmbeddingFx(...args));
+import { embedText, type OpenAICompatibleConfig } from "./memory-embedding-service";
 
-import {
-  embedText,
-  type OpenAICompatibleConfig,
-} from "./memory-embedding-service";
+const embedAndStoreMemory = Effect.fn("embedding.embedAndStoreMemory")(function* (config: OpenAICompatibleConfig, memoryId: string, content: string) {
+  const embedding = yield* embedText(config, content);
+  yield* upsertMemoryEmbedding(memoryId, embedding);
+});
 
-const embedAndStoreMemory = async (
-  config: OpenAICompatibleConfig,
-  memoryId: string,
-  content: string
-): Promise<void> => {
-  const embedding = await embedText(config, content);
-  upsertMemoryEmbedding(memoryId, embedding);
-};
-
-const embedQueryForSearch = async (
-  config: OpenAICompatibleConfig,
-  query: string
-): Promise<Float32Array> => embedText(config, query);
+const embedQueryForSearch = Effect.fn("embedding.embedQueryForSearch")(function* (config: OpenAICompatibleConfig, query: string) {
+  return yield* embedText(config, query);
+});
 
 export { embedAndStoreMemory, embedQueryForSearch };

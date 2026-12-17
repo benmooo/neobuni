@@ -1,8 +1,5 @@
 "use client";
-import {
-  type DocsLayoutProps,
-  DocsLayout as Layout,
-} from "fumadocs-ui/layouts/docs";
+import { type DocsLayoutProps, DocsLayout as Layout } from "fumadocs-ui/layouts/docs";
 
 import { AIChat, AIChatPanel, AIChatTrigger, useAIChat } from "./search";
 
@@ -18,10 +15,5 @@ export function DocsLayout(props: DocsLayoutProps) {
 function ChatLayout(props: DocsLayoutProps) {
   const { open, setOpen } = useAIChat();
 
-  return (
-    <Layout
-      {...props}
-      aiChat={{ open, onOpenChange: setOpen, panel: <AIChatPanel /> }}
-    />
-  );
+  return <Layout {...props} aiChat={{ open, onOpenChange: setOpen, panel: <AIChatPanel /> }} />;
 }

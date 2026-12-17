@@ -60,16 +60,7 @@ function SheetContent({
       >
         {children}
         {showCloseButton && (
-          <SheetPrimitive.Close
-            data-slot="sheet-close"
-            render={
-              <Button
-                className="absolute top-4 right-4"
-                size="icon-sm"
-                variant="ghost"
-              />
-            }
-          >
+          <SheetPrimitive.Close data-slot="sheet-close" render={<Button className="absolute top-4 right-4" size="icon-sm" variant="ghost" />}>
             <XIcon />
             <span className="sr-only">Close</span>
           </SheetPrimitive.Close>
@@ -80,58 +71,19 @@ function SheetContent({
 }
 
 function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      className={cn("flex flex-col gap-1.5 p-6", className)}
-      data-slot="sheet-header"
-      {...props}
-    />
-  );
+  return <div className={cn("flex flex-col gap-1.5 p-6", className)} data-slot="sheet-header" {...props} />;
 }
 
 function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      className={cn("mt-auto flex flex-col gap-2 p-6", className)}
-      data-slot="sheet-footer"
-      {...props}
-    />
-  );
+  return <div className={cn("mt-auto flex flex-col gap-2 p-6", className)} data-slot="sheet-footer" {...props} />;
 }
 
 function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props) {
-  return (
-    <SheetPrimitive.Title
-      className={cn(
-        "font-heading font-medium text-foreground text-sm",
-        className
-      )}
-      data-slot="sheet-title"
-      {...props}
-    />
-  );
+  return <SheetPrimitive.Title className={cn("font-heading font-medium text-foreground text-sm", className)} data-slot="sheet-title" {...props} />;
 }
 
-function SheetDescription({
-  className,
-  ...props
-}: SheetPrimitive.Description.Props) {
-  return (
-    <SheetPrimitive.Description
-      className={cn("text-muted-foreground text-xs/relaxed", className)}
-      data-slot="sheet-description"
-      {...props}
-    />
-  );
+function SheetDescription({ className, ...props }: SheetPrimitive.Description.Props) {
+  return <SheetPrimitive.Description className={cn("text-muted-foreground text-xs/relaxed", className)} data-slot="sheet-description" {...props} />;
 }
 
-export {
-  Sheet,
-  SheetClose,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-};
+export { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, SheetTrigger };

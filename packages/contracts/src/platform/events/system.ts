@@ -1,10 +1,12 @@
-import { z } from "zod";
+import { isoDateTimeString, record, Schema, standardSchema } from "../../schema";
 
-const serverEventSchema = z.object({
-  id: z.string(),
-  type: z.string(),
-  payload: z.record(z.string(), z.unknown()),
-  createdAt: z.string().datetime(),
-});
+const serverEventSchema = standardSchema(
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.String,
+    payload: record(Schema.Unknown),
+    createdAt: isoDateTimeString,
+  })
+);
 
 export { serverEventSchema };

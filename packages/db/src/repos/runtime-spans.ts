@@ -1,225 +1,120 @@
+import { runtimeSpanStatusSchema } from "@neobuni/contracts";
 import { makeRuntimeSpan } from "@neobuni/core";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { Effect } from "effect";
 
-import { db, fromPromise } from "../client";
+import { runQueryFirstMap, runQueryMap, runWrite } from "../repo-helpers";
 import { runtimeSpansTable, runtimeTurnsTable } from "../schema";
+import { decodeValue, encodeJson, jsonRecordSchema, nullableJsonRecordSchema, parseJson } from "../schema-codec";
 
 const createRuntimeSpanRecord = makeRuntimeSpan();
-
-const parseJson = (value: string | null) => {
-  if (!value) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(value) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
+const toRuntimeSpan = (row: typeof runtimeSpansTable.$inferSelect) => {
+  const { status, inputJson, outputJson, errorJson, ...rest } = row;
+  return {
+    ...rest,
+    status: decodeValue(runtimeSpanStatusSchema, status),
+    input: parseJson(nullableJsonRecordSchema, inputJson, null),
+    output: parseJson(nullableJsonRecordSchema, outputJson, null),
+    error: parseJson(nullableJsonRecordSchema, errorJson, null),
+  };
 };
 
-const toRuntimeSpan = (row: typeof runtimeSpansTable.$inferSelect) => ({
-  id: row.id,
-  turnId: row.turnId,
-  conversationId: row.conversationId,
-  stage: row.stage,
-  seq: row.seq,
-  status: row.status as "running" | "completed" | "failed" | "skipped",
-  startedAt: row.startedAt,
-  endedAt: row.endedAt,
-  durationMs: row.durationMs,
-  input: parseJson(row.inputJson),
-  output: parseJson(row.outputJson),
-  error: parseJson(row.errorJson),
-});
-
-export const createRuntimeSpan = Effect.fnUntraced(function* (input: {
+export const createRuntimeSpan = (input: {
   turnId: string;
   conversationId?: string | null;
   stage: string;
   seq: number;
   payload?: Record<string, unknown> | null;
-}) {
-  const record = createRuntimeSpanRecord({
-    turnId: input.turnId,
-    conversationId: input.conversationId,
-    stage: input.stage,
-    seq: input.seq,
-    input: input.payload ?? null,
+}) =>
+  Effect.gen(function* () {
+    const payload = input.payload ?? null;
+    const record = {
+      ...createRuntimeSpanRecord({
+        turnId: input.turnId,
+        conversationId: input.conversationId,
+        stage: input.stage,
+        seq: input.seq,
+        input: payload,
+      }),
+      inputJson: payload === null ? null : encodeJson(jsonRecordSchema, payload),
+    };
+    yield* runWrite("createRuntimeSpan", (db) => db.insert(runtimeSpansTable).values(record));
+    return toRuntimeSpan(record);
   });
-  yield* fromPromise("createRuntimeSpan", () =>
-    db.insert(runtimeSpansTable).values(record)
-  );
-  return toRuntimeSpan(record);
-});
 
-export const completeRuntimeSpan = Effect.fnUntraced(function* (
+const finishRuntimeSpan = (
+  operation: string,
   spanId: string,
-  output?: Record<string, unknown> | null
-) {
-  const row = yield* fromPromise("completeRuntimeSpan", () =>
-    db.query.runtimeSpansTable.findFirst({
-      where: { id: spanId },
-    })
+  status: "completed" | "failed" | "skipped",
+  output?: Record<string, unknown> | null,
+  error?: Record<string, unknown> | null
+) =>
+  runQueryFirstMap(
+    operation,
+    async (db) => {
+      const row = await db.query.runtimeSpansTable.findFirst({
+        where: { id: spanId },
+      });
+      if (!row) {
+        return [];
+      }
+      const endedAt = new Date().toISOString();
+      return db
+        .update(runtimeSpansTable)
+        .set({
+          status,
+          endedAt,
+          durationMs: Math.max(0, new Date(endedAt).getTime() - new Date(row.startedAt).getTime()),
+          ...(output === undefined
+            ? {}
+            : {
+                outputJson: output ? encodeJson(jsonRecordSchema, output) : null,
+              }),
+          ...(error === undefined
+            ? {}
+            : {
+                errorJson: error ? encodeJson(jsonRecordSchema, error) : null,
+              }),
+        })
+        .where(eq(runtimeSpansTable.id, spanId))
+        .returning();
+    },
+    toRuntimeSpan
   );
 
-  if (!row) {
-    return null;
-  }
+export const completeRuntimeSpan = (spanId: string, output?: Record<string, unknown> | null) =>
+  finishRuntimeSpan("completeRuntimeSpan", spanId, "completed", output ?? null, undefined);
 
-  const endedAt = new Date().toISOString();
-  const durationMs = Math.max(
-    0,
-    new Date(endedAt).getTime() - new Date(row.startedAt).getTime()
+export const failRuntimeSpan = (spanId: string, error?: Record<string, unknown> | null, output?: Record<string, unknown> | null) =>
+  finishRuntimeSpan("failRuntimeSpan", spanId, "failed", output ?? null, error ?? null);
+
+export const skipRuntimeSpan = (spanId: string, output?: Record<string, unknown> | null) =>
+  finishRuntimeSpan("skipRuntimeSpan", spanId, "skipped", output ?? null, undefined);
+
+export const listRuntimeSpansByTurn = (turnId: string) =>
+  runQueryMap(
+    "listRuntimeSpansByTurn",
+    (db) =>
+      db.select().from(runtimeSpansTable).where(eq(runtimeSpansTable.turnId, turnId)).orderBy(asc(runtimeSpansTable.seq), asc(runtimeSpansTable.startedAt)),
+    toRuntimeSpan
   );
 
-  yield* fromPromise("completeRuntimeSpan", () =>
-    db
-      .update(runtimeSpansTable)
-      .set({
-        status: "completed",
-        endedAt,
-        durationMs,
-        outputJson: output ? JSON.stringify(output) : null,
-      })
-      .where(eq(runtimeSpansTable.id, spanId))
+export const listRecentRuntimeSpans = (input: { profileId: string; statuses?: Array<"running" | "completed" | "failed" | "skipped">; limit?: number }) =>
+  runQueryMap(
+    "listRecentRuntimeSpans",
+    (db) => {
+      const query = db
+        .select({ span: runtimeSpansTable })
+        .from(runtimeSpansTable)
+        .innerJoin(runtimeTurnsTable, eq(runtimeSpansTable.turnId, runtimeTurnsTable.id))
+        .where(
+          and(
+            eq(runtimeTurnsTable.profileId, input.profileId),
+            ...(input.statuses && input.statuses.length > 0 ? [inArray(runtimeSpansTable.status, input.statuses)] : [])
+          )
+        )
+        .orderBy(desc(runtimeSpansTable.startedAt), desc(runtimeSpansTable.seq));
+      return input.limit === undefined ? query : query.limit(input.limit);
+    },
+    (row) => toRuntimeSpan(row.span)
   );
-
-  const updated = yield* fromPromise("completeRuntimeSpan", () =>
-    db.query.runtimeSpansTable.findFirst({
-      where: { id: spanId },
-    })
-  );
-
-  return updated ? toRuntimeSpan(updated) : null;
-});
-
-export const failRuntimeSpan = Effect.fnUntraced(function* (
-  spanId: string,
-  error?: Record<string, unknown> | null,
-  output?: Record<string, unknown> | null
-) {
-  const row = yield* fromPromise("failRuntimeSpan", () =>
-    db.query.runtimeSpansTable.findFirst({
-      where: { id: spanId },
-    })
-  );
-
-  if (!row) {
-    return null;
-  }
-
-  const endedAt = new Date().toISOString();
-  const durationMs = Math.max(
-    0,
-    new Date(endedAt).getTime() - new Date(row.startedAt).getTime()
-  );
-
-  yield* fromPromise("failRuntimeSpan", () =>
-    db
-      .update(runtimeSpansTable)
-      .set({
-        status: "failed",
-        endedAt,
-        durationMs,
-        outputJson: output ? JSON.stringify(output) : null,
-        errorJson: error ? JSON.stringify(error) : null,
-      })
-      .where(eq(runtimeSpansTable.id, spanId))
-  );
-
-  const updated = yield* fromPromise("failRuntimeSpan", () =>
-    db.query.runtimeSpansTable.findFirst({
-      where: { id: spanId },
-    })
-  );
-
-  return updated ? toRuntimeSpan(updated) : null;
-});
-
-export const skipRuntimeSpan = Effect.fnUntraced(function* (
-  spanId: string,
-  output?: Record<string, unknown> | null
-) {
-  const row = yield* fromPromise("skipRuntimeSpan", () =>
-    db.query.runtimeSpansTable.findFirst({
-      where: { id: spanId },
-    })
-  );
-
-  if (!row) {
-    return null;
-  }
-
-  const endedAt = new Date().toISOString();
-  const durationMs = Math.max(
-    0,
-    new Date(endedAt).getTime() - new Date(row.startedAt).getTime()
-  );
-
-  yield* fromPromise("skipRuntimeSpan", () =>
-    db
-      .update(runtimeSpansTable)
-      .set({
-        status: "skipped",
-        endedAt,
-        durationMs,
-        outputJson: output ? JSON.stringify(output) : null,
-      })
-      .where(eq(runtimeSpansTable.id, spanId))
-  );
-
-  const updated = yield* fromPromise("skipRuntimeSpan", () =>
-    db.query.runtimeSpansTable.findFirst({
-      where: { id: spanId },
-    })
-  );
-
-  return updated ? toRuntimeSpan(updated) : null;
-});
-
-export const listRuntimeSpansByTurn = Effect.fnUntraced(function* (
-  turnId: string
-) {
-  const rows = yield* fromPromise("listRuntimeSpansByTurn", () =>
-    db
-      .select()
-      .from(runtimeSpansTable)
-      .where(eq(runtimeSpansTable.turnId, turnId))
-      .orderBy(asc(runtimeSpansTable.seq), asc(runtimeSpansTable.startedAt))
-  );
-
-  return rows.map(toRuntimeSpan);
-});
-
-export const listRecentRuntimeSpans = Effect.fnUntraced(function* (input: {
-  profileId: string;
-  statuses?: Array<"running" | "completed" | "failed" | "skipped">;
-  limit?: number;
-}) {
-  const filters = [
-    eq(runtimeTurnsTable.profileId, input.profileId),
-    ...(input.statuses && input.statuses.length > 0
-      ? [inArray(runtimeSpansTable.status, input.statuses)]
-      : []),
-  ];
-
-  const query = db
-    .select({
-      span: runtimeSpansTable,
-    })
-    .from(runtimeSpansTable)
-    .innerJoin(
-      runtimeTurnsTable,
-      eq(runtimeSpansTable.turnId, runtimeTurnsTable.id)
-    )
-    .where(and(...filters))
-    .orderBy(desc(runtimeSpansTable.startedAt), desc(runtimeSpansTable.seq));
-
-  const rows = yield* fromPromise("listRecentRuntimeSpans", async () =>
-    input.limit === undefined ? await query : await query.limit(input.limit)
-  );
-
-  return rows.map((row) => toRuntimeSpan(row.span));
-});

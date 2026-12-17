@@ -1,15 +1,7 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import {
-  convertToModelMessages,
-  createUIMessageStreamResponse,
-  type InferToolOutput,
-  stepCountIs,
-  streamText,
-  tool,
-  toUIMessageStream,
-} from "ai";
+import { convertToModelMessages, createUIMessageStreamResponse, type InferToolOutput, stepCountIs, streamText, tool, toUIMessageStream } from "ai";
+import { Effect, Schema } from "effect";
 import { Document, type DocumentData } from "flexsearch";
-import { z } from "zod";
 
 import { source } from "@/lib/source";
 
@@ -69,7 +61,6 @@ const openrouter = createOpenRouter({
   apiKey: process.env.OPENROUTER_API_KEY,
 });
 
-/** System prompt, you can update it to provide more specific information */
 const systemPrompt = [
   "You are an AI assistant for a documentation site.",
   "Use the `search` tool to retrieve relevant docs context before answering when needed.",
@@ -82,27 +73,22 @@ export async function POST(req: Request, _ctx: RouteContext<"/api/chat">) {
   const reqJson = await req.json();
 
   const result = streamText({
-    model: openrouter.chat(
-      process.env.OPENROUTER_MODEL ?? "anthropic/claude-3.5-sonnet"
-    ),
+    model: openrouter.chat(process.env.OPENROUTER_MODEL ?? "anthropic/claude-3.5-sonnet"),
     stopWhen: stepCountIs(5),
     tools: {
       search: searchTool,
     },
     instructions: systemPrompt,
-    messages: await convertToModelMessages<ChatUIMessage>(
-      reqJson.messages ?? [],
-      {
-        convertDataPart(part) {
-          if (part.type === "data-client") {
-            return {
-              type: "text",
-              text: `[Client Context: ${JSON.stringify(part.data)}]`,
-            };
-          }
-        },
-      }
-    ),
+    messages: await convertToModelMessages<ChatUIMessage>(reqJson.messages ?? [], {
+      convertDataPart(part) {
+        if (part.type === "data-client") {
+          return {
+            type: "text",
+            text: `[Client Context: ${JSON.stringify(part.data)}]`,
+          };
+        }
+      },
+    }),
     toolChoice: "auto",
   });
 
@@ -111,12 +97,14 @@ export async function POST(req: Request, _ctx: RouteContext<"/api/chat">) {
   });
 }
 
+const searchInputSchema = Schema.Struct({
+  query: Schema.String,
+  limit: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(100)).pipe(Schema.withDecodingDefault(Effect.succeed(10))),
+});
+
 const searchTool = tool({
   description: "Search the docs content and return raw JSON results.",
-  inputSchema: z.object({
-    query: z.string(),
-    limit: z.number().int().min(1).max(100).default(10),
-  }),
+  inputSchema: Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(searchInputSchema)),
   async execute({ query, limit }): Promise<InferToolOutput<SearchTool>> {
     const search = await searchServer;
     return await search.searchAsync(query, {

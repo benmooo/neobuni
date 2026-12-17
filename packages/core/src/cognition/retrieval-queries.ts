@@ -19,10 +19,7 @@ const buildTemporalQuery = (input: {
 }): TemporalRetrievalQuery => {
   const rawQuery = input.latestUserText.trim();
   const previousUserText = input.recentUserTexts[1]?.trim();
-  const expandedQuery =
-    input.signals.continuityScore > 0 && previousUserText
-      ? `${previousUserText}\n${rawQuery}`
-      : rawQuery;
+  const expandedQuery = input.signals.continuityScore > 0 && previousUserText ? `${previousUserText}\n${rawQuery}` : rawQuery;
   const baseKeywords = input.signals.topicTerms;
   const overlapKeywords = dedupe(
     [...input.unresolvedMemories, ...input.recentMemories]
@@ -34,14 +31,9 @@ const buildTemporalQuery = (input: {
   const targetPools = dedupe(
     [
       input.signals.unresolvedOverlapScore >= 0.34 ? "unresolved" : null,
-      input.signals.recentOverlapScore >= 0.34 ||
-      input.signals.continuityScore > 0
-        ? "recent"
-        : null,
+      input.signals.recentOverlapScore >= 0.34 || input.signals.continuityScore > 0 ? "recent" : null,
       "global",
-    ].filter(
-      (value): value is "unresolved" | "recent" | "global" => value !== null
-    )
+    ].filter((value): value is "unresolved" | "recent" | "global" => value !== null)
   );
 
   return {
@@ -53,36 +45,22 @@ const buildTemporalQuery = (input: {
   };
 };
 
-const buildGraphQuery = (input: {
-  latestUserText: string;
-  primaryIntent: RetrievalIntent;
-  signals: RetrievalSignals;
-}): GraphRetrievalQuery => {
+const buildGraphQuery = (input: { latestUserText: string; primaryIntent: RetrievalIntent; signals: RetrievalSignals }): GraphRetrievalQuery => {
   const rawTerms = input.latestUserText
     .split(/\s+/)
     .map((part) => normalizeText(part))
     .filter((part) => part.length > 2);
-  const seedTerms = dedupe([
-    ...input.signals.entityTerms,
-    ...input.signals.topicTerms,
-    ...rawTerms,
-  ]).slice(0, 6);
+  const seedTerms = dedupe([...input.signals.entityTerms, ...input.signals.topicTerms, ...rawTerms]).slice(0, 6);
 
   return {
     seedTerms,
-    relationTypes:
-      input.primaryIntent === "relationship_state"
-        ? ["related_to", "about", "prefers", "states"]
-        : ["about", "related_to", "prefers", "states"],
+    relationTypes: input.primaryIntent === "relationship_state" ? ["related_to", "about", "prefers", "states"] : ["about", "related_to", "prefers", "states"],
     maxDepth: 1,
     limit: 6,
   };
 };
 
-const buildKnowledgeQuery = (input: {
-  latestUserText: string;
-  signals: RetrievalSignals;
-}): KnowledgeRetrievalQuery => ({
+const buildKnowledgeQuery = (input: { latestUserText: string; signals: RetrievalSignals }): KnowledgeRetrievalQuery => ({
   query: input.latestUserText.trim(),
   keywords: input.signals.topicTerms.slice(0, 6),
   limit: 5,

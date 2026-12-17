@@ -1,5 +1,5 @@
+import { describe, expect, test } from "@effect/vitest";
 import type { TextExpressionCompilerInput } from "@neobuni/contracts";
-import { describe, expect, test } from "vitest";
 
 import { compileTextExpression } from "./compile-text-expression";
 

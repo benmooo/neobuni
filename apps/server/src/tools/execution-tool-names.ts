@@ -33,22 +33,10 @@ const executionToolNames = [
   "update_schedule",
 ] as const;
 
-const scheduleMutationToolNames = [
-  "create_schedule",
-  "create_reminder",
-  "update_schedule",
-  "delete_schedule",
-] as const;
+const scheduleMutationToolNames = ["create_schedule", "create_reminder", "update_schedule", "delete_schedule"] as const;
 
 const scheduleMutationToolNameSet = new Set<string>(scheduleMutationToolNames);
 
-const defaultMaterializedToolAllowlist = executionToolNames.filter(
-  (toolName) => !scheduleMutationToolNameSet.has(toolName)
-);
+const defaultMaterializedToolAllowlist = executionToolNames.filter((toolName) => !scheduleMutationToolNameSet.has(toolName));
 
-export {
-  defaultMaterializedToolAllowlist,
-  executionToolNames,
-  scheduleMutationToolNameSet,
-  scheduleMutationToolNames,
-};
+export { defaultMaterializedToolAllowlist, executionToolNames, scheduleMutationToolNameSet, scheduleMutationToolNames };

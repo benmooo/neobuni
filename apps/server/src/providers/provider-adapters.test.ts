@@ -1,94 +1,66 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect } from "effect";
 
-import { createServerTextAdapter } from "./provider-adapters";
+import { ProviderService } from "./ProviderService";
 
-const baseConfig = {
+const base = {
   model: "test-model",
   apiKey: "test-key",
   baseUrl: "https://example.com/v1",
   enabled: true,
 } as const;
-
-describe("createServerTextAdapter", () => {
-  test("uses TanStack OpenAI adapter for openai provider", () => {
-    const adapter = createServerTextAdapter({
-      ...baseConfig,
-      provider: "openai",
-      protocol: "openai",
-    });
-
-    expect(adapter.name).toBe("openai");
-  });
-
-  test("uses TanStack OpenRouter adapter for openrouter provider", () => {
-    const adapter = createServerTextAdapter({
-      ...baseConfig,
+const layer = ProviderService.layerTest({});
+const cases = [
+  [{ ...base, provider: "openai", protocol: "openai" }, undefined, "openai"],
+  [
+    {
+      ...base,
       provider: "openrouter",
       protocol: "openai",
       baseUrl: "https://openrouter.ai/api/v1",
-    });
-
-    expect(adapter.name).toBe("openrouter");
-  });
-
-  test("uses TanStack Anthropic adapter for deepseek chat", () => {
-    const adapter = createServerTextAdapter({
-      ...baseConfig,
-      provider: "deepseek",
-      protocol: "anthropic",
-    });
-
-    expect(adapter.name).toBe("anthropic");
-  });
-
-  test("uses TanStack OpenAI adapter for qwen provider", () => {
-    const adapter = createServerTextAdapter({
-      ...baseConfig,
-      provider: "qwen",
+    },
+    undefined,
+    "openrouter",
+  ],
+  [{ ...base, provider: "deepseek", protocol: "anthropic" }, undefined, "anthropic"],
+  [{ ...base, provider: "qwen", protocol: "openai" }, undefined, "openai"],
+  [
+    {
+      ...base,
+      provider: "opencode",
       protocol: "openai",
-    });
+      model: "glm-5.3-flash",
+      baseUrl: "",
+    },
+    { sessionId: "thread-1" },
+    "openai-chat",
+  ],
+  [{ ...base, provider: "qwen", protocol: "anthropic", enabled: false }, undefined, "buni-mock"],
+] as const;
 
-    expect(adapter.name).toBe("openai");
-  });
+describe("createTextAdapter", () => {
+  it.effect("selects the expected adapter for each provider config", () =>
+    Effect.gen(function* () {
+      const service = yield* ProviderService;
+      for (const [config, options, expected] of cases) {
+        expect((yield* service.createTextAdapter(config, options)).name).toBe(expected);
+      }
+    }).pipe(Effect.provide(layer))
+  );
 
-  test("uses TanStack OpenAI chat-completions adapter for opencode", () => {
-    const adapter = createServerTextAdapter(
-      {
-        ...baseConfig,
-        provider: "opencode",
-        protocol: "openai",
-        model: "glm-5.3-flash",
-        baseUrl: "",
-      },
-      { sessionId: "thread-1" }
-    );
-
-    expect(adapter.name).toBe("openai-chat");
-  });
-
-  test("rejects unsupported vendor and protocol combinations", () => {
-    expect(() =>
-      createServerTextAdapter({
-        ...baseConfig,
-        provider: "qwen",
-        protocol: "anthropic",
-      })
-    ).toThrow("Qwen vendor currently supports only the OpenAI protocol.");
-
-    expect(() =>
-      createServerTextAdapter({
-        ...baseConfig,
-        provider: "openrouter",
-        protocol: "anthropic",
-      })
-    ).toThrow("OpenRouter vendor must use the OpenAI protocol.");
-
-    expect(() =>
-      createServerTextAdapter({
-        ...baseConfig,
-        provider: "opencode",
-        protocol: "anthropic",
-      })
-    ).toThrow("OpenCode vendor must use the OpenAI protocol.");
-  });
+  it.effect("rejects invalid vendor protocol combinations and empty keys", () =>
+    Effect.gen(function* () {
+      const service = yield* ProviderService;
+      const failures = [
+        [{ ...base, provider: "qwen", protocol: "anthropic" }, "Qwen vendor currently supports only the OpenAI protocol."],
+        [{ ...base, provider: "openrouter", protocol: "anthropic" }, "OpenRouter vendor must use the OpenAI protocol."],
+        [{ ...base, provider: "opencode", protocol: "anthropic" }, "OpenCode vendor must use the OpenAI protocol."],
+        [{ ...base, provider: "openai", protocol: "openai", apiKey: "" }, "openai provider is selected, but apiKey is empty."],
+      ] as const;
+      for (const [config, message] of failures) {
+        const error = yield* service.createTextAdapter(config).pipe(Effect.flip);
+        expect(error).toMatchObject({ _tag: "ValidationError", message });
+      }
+    }).pipe(Effect.provide(layer))
+  );
 });

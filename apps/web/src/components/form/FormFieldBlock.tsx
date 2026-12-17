@@ -1,11 +1,4 @@
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-  FieldTitle,
-} from "@neobuni/ui/components/field";
+import { Field, FieldContent, FieldDescription, FieldError, FieldLabel, FieldTitle } from "@neobuni/ui/components/field";
 import type { ReactNode } from "react";
 
 interface FormFieldBlockProps {
@@ -16,13 +9,7 @@ interface FormFieldBlockProps {
   label: string;
 }
 
-function FormFieldBlock({
-  label,
-  htmlFor,
-  hint,
-  error,
-  children,
-}: FormFieldBlockProps) {
+function FormFieldBlock({ label, htmlFor, hint, error, children }: FormFieldBlockProps) {
   return (
     <Field>
       <FieldLabel htmlFor={htmlFor}>{label}</FieldLabel>
@@ -41,18 +28,12 @@ interface FormToggleFieldProps {
   label: string;
 }
 
-function FormToggleField({
-  label,
-  description,
-  children,
-}: FormToggleFieldProps) {
+function FormToggleField({ label, description, children }: FormToggleFieldProps) {
   return (
     <Field orientation="horizontal">
       <FieldContent>
         <FieldTitle>{label}</FieldTitle>
-        {description ? (
-          <FieldDescription>{description}</FieldDescription>
-        ) : null}
+        {description ? <FieldDescription>{description}</FieldDescription> : null}
       </FieldContent>
       {children}
     </Field>

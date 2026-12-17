@@ -46,10 +46,10 @@ apps/
   fumadocs/    Documentation site (ported buni docs)
 packages/
   core/        Pure decision kernel (no Effect, no I/O)
-  contracts/   Zod contracts shared by server, core and web
-  db/          Drizzle schema, libsql client, Effect-returning repos
-  api/         oRPC procedures, context and error mapping
-  auth/        Better Auth instance, profiles, reset mail
+  contracts/   Effect Schema contracts shared by server, core and web
+  db/          Drizzle schema, scoped libsql Database layer, Effect repos
+  api/         oRPC procedures, typed domain error mapping, runtime bridge
+  auth/        Auth service/Layer, profiles, reset mail
   ui/          shadcn/ui component library
   config/      Shared TypeScript config
 docs/          Internal workbench/superpowers notes
@@ -59,10 +59,17 @@ docs/          Internal workbench/superpowers notes
 
 - **Functional core, imperative shell.** `packages/core` is pure and synchronous.
   Side effects live in `packages/db`, `packages/api` and `apps/server`.
-- **Zod first.** Contracts are Zod schemas; TypeScript types are inferred.
-- **Effect at the boundaries.** Repos, procedures, turn runtime and workers are
-  Effect-typed. Promise-only adapters (tool handlers, provider SDK glue, webhook
-  clients) use the `runRepo` bridge.
+- **Effect Schema everywhere.** Contracts, persistence codecs, external I/O
+  boundaries and web forms share Effect v4 `Schema`; Zod is removed.
+- **Effect Services and Layers.** Database, Auth, ProviderService, integrations
+  and workers are `Context.Service` implementations composed by scoped Layers.
+  Requests compose one Effect program and run it once at the HTTP/oRPC edge;
+  workers run as scoped fibers with Schedule-based retry/backoff/jitter. Request
+  handlers and raw routes compose a single Effect program executed once per
+  request; context/auth resolution is one Effect at the oRPC boundary.
+- **Typed errors and resilience.** `Schema.TaggedError` domain errors map at the
+  oRPC/Hono edge. `HttpClient` centralizes timeout, exponential backoff, jitter,
+  cancellation and response schema decoding.
 - **Hybrid transport.** oRPC for JSON CRUD/query. Raw Hono for the chat SSE
   stream (`POST /v1/chat/stream`), auth, and external webhooks.
 
@@ -73,6 +80,7 @@ See `MIGRATION.md` for the port decisions, phase status and known deviations.
 | Script | Purpose |
 |---|---|
 | `bun run dev` | All apps |
+| `bun run dev:all` | All apps (alias of `vp run -r --parallel dev`) |
 | `bun run dev:web` / `dev:server` | Single app |
 | `bun run build` | Build all apps |
 | `bun run check` | Biome/Ultracite lint + workspace typecheck |

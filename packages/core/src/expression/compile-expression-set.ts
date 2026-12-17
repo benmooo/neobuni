@@ -1,9 +1,4 @@
-import type {
-  CompiledExpressionSet,
-  ExpressionContext,
-  ExpressionSignalDriver,
-  ResponseSpec,
-} from "@neobuni/contracts";
+import type { CompiledExpressionSet, ExpressionContext, ExpressionSignalDriver, ResponseSpec } from "@neobuni/contracts";
 
 import { compileTextExpression } from "./compile-text-expression";
 import { compileUiExpression } from "./compile-ui-expression";

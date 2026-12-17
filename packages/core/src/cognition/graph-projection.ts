@@ -9,9 +9,7 @@ interface GraphProjectableMemory {
 
 const unique = <T>(values: T[]) => Array.from(new Set(values));
 
-const inferPrimaryNodeKind = (
-  type: GraphProjectableMemory["type"]
-): "topic" | "event" | "task" => {
+const inferPrimaryNodeKind = (type: GraphProjectableMemory["type"]): "topic" | "event" | "task" => {
   if (type === "task") {
     return "task";
   }
@@ -36,16 +34,9 @@ const inferPrimaryRelationType = (type: GraphProjectableMemory["type"]) => {
 };
 
 const buildGraphProjectionTerms = (memory: GraphProjectableMemory) =>
-  unique([
-    ...memory.keywords.map((keyword) => keyword.trim().toLowerCase()),
-    ...extractMemoryKeywords(memory.content),
-  ])
+  unique([...memory.keywords.map((keyword) => keyword.trim().toLowerCase()), ...extractMemoryKeywords(memory.content)])
     .filter((term) => term.length > 1)
     .slice(0, 6);
 
 export type { GraphProjectableMemory };
-export {
-  buildGraphProjectionTerms,
-  inferPrimaryNodeKind,
-  inferPrimaryRelationType,
-};
+export { buildGraphProjectionTerms, inferPrimaryNodeKind, inferPrimaryRelationType };

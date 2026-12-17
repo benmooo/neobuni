@@ -7,22 +7,10 @@ interface TextbookChapterMap {
 
 const chapterMap = chaptersJson as TextbookChapterMap;
 
-/**
- * Chapters of the official textbook that cover a syllabus topic. Empty when the
- * topic has no chapter of its own (mock exams, answer templates), so lesson
- * material is not grounded in irrelevant pages.
- */
-const textbookChaptersForTopic = (topicId: string): number[] =>
-  chapterMap.topics[topicId]?.chapters ?? [];
+const textbookChaptersForTopic = (topicId: string): number[] => chapterMap.topics[topicId]?.chapters ?? [];
 
 const textbookSourceTitle = (): string => chapterMap.source;
 
-const textbookChaptersForTopics = (topicIds: string[]): number[] => [
-  ...new Set(topicIds.flatMap((topicId) => textbookChaptersForTopic(topicId))),
-];
+const textbookChaptersForTopics = (topicIds: string[]): number[] => [...new Set(topicIds.flatMap((topicId) => textbookChaptersForTopic(topicId)))];
 
-export {
-  textbookChaptersForTopic,
-  textbookChaptersForTopics,
-  textbookSourceTitle,
-};
+export { textbookChaptersForTopic, textbookChaptersForTopics, textbookSourceTitle };

@@ -1,11 +1,7 @@
+import { describe, expect, test } from "@effect/vitest";
 import type { ModelMessage } from "@tanstack/ai";
-import { describe, expect, test } from "vitest";
 
-import {
-  expandPersistedMessagesToHydratedUiMessages,
-  normalizePersistedMessages,
-  serializeTranscriptEnvelope,
-} from "./transcript";
+import { expandPersistedMessagesToHydratedUiMessages, normalizePersistedMessages, serializeTranscriptEnvelope } from "./transcript";
 
 describe("runtime transcript", () => {
   test("normalizes persisted messages without provider replay", () => {
@@ -112,12 +108,8 @@ describe("runtime transcript", () => {
         },
       },
     });
-    expect(
-      hydratedMessages[0]?.parts.some((part) => part.type === "tool-call")
-    ).toBe(true);
-    expect(
-      hydratedMessages[0]?.parts.some((part) => part.type === "tool-result")
-    ).toBe(true);
+    expect(hydratedMessages[0]?.parts.some((part) => part.type === "tool-call")).toBe(true);
+    expect(hydratedMessages[0]?.parts.some((part) => part.type === "tool-result")).toBe(true);
     expect(hydratedMessages[1]?.parts).toEqual([
       {
         type: "text",

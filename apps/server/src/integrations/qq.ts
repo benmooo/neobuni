@@ -1,22 +1,20 @@
+import type { QqConfig, QqConfigInput, QqMessagePayload, QqTargetConfigInput, QqTargetType } from "@neobuni/contracts";
+import { Database, getStoredQqConfig, upsertQqConfig } from "@neobuni/db";
+import { Context, Effect, Layer, Schema } from "effect";
+
+import { HttpClient, type HttpClientShape } from "../effect/http";
 import {
-  getStoredQqConfig as getStoredQqConfigFx,
-  runRepo,
-  upsertQqConfig as upsertStoredQqConfigFx,
-} from "@neobuni/db";
-
-const getStoredQqConfig = (...args: Parameters<typeof getStoredQqConfigFx>) =>
-  runRepo(getStoredQqConfigFx(...args));
-const upsertStoredQqConfig = (
-  ...args: Parameters<typeof upsertStoredQqConfigFx>
-) => runRepo(upsertStoredQqConfigFx(...args));
-
-import type {
-  QqConfig,
-  QqConfigInput,
-  QqMessagePayload,
-  QqTargetConfigInput,
-  QqTargetType,
-} from "@neobuni/contracts";
+  decodeTargets,
+  makeCachedTokenFetcher,
+  makeProfileConfigOps,
+  makeTokenCache,
+  postJsonInit,
+  requestIntegrationJson,
+  type ServiceError,
+  trimmedNonEmptyString,
+  unknownToTrimmedStringOrNull,
+} from "./internal";
+import { assertAppConfigured, type ConfigMethods, normalizeBaseUrl, resolveTargetByAliasOrPair, toAppTransport } from "./messaging-common";
 
 interface SendQqMessageInput {
   eventId?: string;
@@ -27,40 +25,32 @@ interface SendQqMessageInput {
   targetId?: string;
   targetType?: QqTargetType;
 }
-
 interface SendQqMessageResult {
   delivered: boolean;
   deliveryMode: "active" | "passive";
   messageId: string | null;
   messageType: "text";
   preview: string;
-  target: {
-    alias: string | null;
-    targetType: QqTargetType;
-    targetId: string;
-  };
+  target: { alias: string | null; targetType: QqTargetType; targetId: string };
 }
-
 interface QqTargetSummary {
   alias: string;
   label: string | null;
   targetIdPreview: string;
   targetType: QqTargetType;
 }
-
-interface QqAccessTokenCacheEntry {
-  expiresAtMs: number;
-  token: string;
+interface QqServiceShape extends ConfigMethods<QqConfig, QqConfigInput, QqTargetSummary> {
+  sendMessage: (profileId: string, input: SendQqMessageInput) => Effect.Effect<SendQqMessageResult, ServiceError>;
 }
-
-interface ResolvedQqTarget {
-  alias: string;
-  enabled: boolean;
-  label: string;
-  targetId: string;
-  targetType: QqTargetType;
+interface QqIntegrationConfig {
+  readonly appId?: string;
+  readonly appSecret?: string;
+  readonly baseUrl?: string;
+  readonly maxRetries?: number;
+  readonly targetsJson?: string;
+  readonly timeoutMs?: number;
 }
-
+type QqServiceError = ServiceError;
 interface QqTransportConfig {
   appId: string;
   appSecret: string;
@@ -69,271 +59,54 @@ interface QqTransportConfig {
 }
 
 const QQ_ACCESS_TOKEN_URL = "https://bots.qq.com/app/getAppAccessToken";
-const DEFAULT_QQ_BASE_URL = "https://api.sgroup.qq.com";
-const cachedAccessTokenByKey = new Map<string, QqAccessTokenCacheEntry>();
-
-const resetQqAccessTokenCacheForTest = () => {
-  cachedAccessTokenByKey.clear();
-};
-
-const normalizeBaseUrl = (value: string) => value.trim().replace(/\/+$/, "");
-
-const parseTargetsJson = (value: string | undefined): QqTargetConfigInput[] => {
-  if (!value || value.trim().length === 0) {
-    return [];
-  }
-
-  try {
-    const parsed = JSON.parse(value) as Record<
-      string,
-      {
-        label?: string;
-        targetType?: string;
-        targetId?: string;
-        enabled?: boolean;
-      }
-    >;
-
-    return Object.entries(parsed)
-      .flatMap(([alias, target]) => {
-        if (
-          typeof target?.targetType !== "string" ||
-          typeof target?.targetId !== "string" ||
-          target.targetId.trim().length === 0
-        ) {
-          return [];
-        }
-
-        return [
-          {
-            alias,
-            label: typeof target.label === "string" ? target.label.trim() : "",
-            targetType: target.targetType as QqTargetType,
-            targetId: target.targetId.trim(),
-            enabled: target.enabled ?? true,
-          },
-        ];
-      })
-      .sort((left, right) => left.alias.localeCompare(right.alias));
-  } catch {
-    return [];
-  }
-};
-
-const previewTargetId = (value: string) =>
-  value.length <= 10 ? value : `${value.slice(0, 4)}...${value.slice(-4)}`;
-
-const createQqConfig = (
-  profileId: string,
-  input?: Partial<QqConfig>
-): QqConfig => {
-  const now = new Date().toISOString();
-
-  return {
-    id: input?.id ?? "qq-config-default",
-    profileId,
-    source: input?.source ?? "default",
-    enabled: input?.enabled ?? false,
-    appId: input?.appId ?? "",
-    appSecret: input?.appSecret ?? "",
-    baseUrl: input?.baseUrl ?? "",
-    targets: input?.targets ?? [],
-    createdAt: input?.createdAt ?? now,
-    updatedAt: input?.updatedAt ?? now,
-  };
-};
-
-const readEnvQqConfig = (profileId: string): QqConfig | null => {
-  const appId = process.env.NEOBUNI_QQ_APP_ID?.trim() ?? "";
-  const appSecret = process.env.NEOBUNI_QQ_APP_SECRET?.trim() ?? "";
-  const baseUrl = normalizeBaseUrl(
-    process.env.NEOBUNI_QQ_BASE_URL?.trim() ?? ""
-  );
-  const targets = parseTargetsJson(process.env.NEOBUNI_QQ_TARGETS_JSON);
-
-  if (!(appId || appSecret || baseUrl) && targets.length === 0) {
-    return null;
-  }
-
-  return createQqConfig(profileId, {
-    source: "env",
-    enabled: appId.length > 0 && appSecret.length > 0,
-    appId,
-    appSecret,
-    baseUrl,
-    targets,
-  });
-};
-
-const getEffectiveQqConfig = async (profileId: string): Promise<QqConfig> => {
-  const storedConfig = await getStoredQqConfig(profileId);
-
-  if (storedConfig) {
-    return storedConfig;
-  }
-
-  return readEnvQqConfig(profileId) ?? createQqConfig(profileId);
-};
-
-const saveQqConfig = async (
-  profileId: string,
-  input: QqConfigInput
-): Promise<QqConfig> => {
-  // AGGRESSIVE REFACTOR: keep QQ bot transport config profile-scoped like Feishu.
-  const storedConfig = await upsertStoredQqConfig(profileId, input);
-
-  if (!storedConfig) {
-    throw new Error("Failed to save QQ config.");
-  }
-
-  return storedConfig;
-};
-
-const toTransportConfig = (config: QqConfig): QqTransportConfig => ({
-  enabled: config.enabled,
-  appId: config.appId.trim(),
-  appSecret: config.appSecret.trim(),
-  baseUrl:
-    config.baseUrl.trim().length > 0
-      ? normalizeBaseUrl(config.baseUrl)
-      : DEFAULT_QQ_BASE_URL,
+const DEFAULT_BASE_URL = "https://api.sgroup.qq.com";
+const targetTypeSchema = Schema.Literals(["group_openid", "user_openid"]);
+const targetEntrySchema = Schema.Struct({
+  enabled: Schema.optional(Schema.Boolean),
+  label: unknownToTrimmedStringOrNull,
+  targetId: trimmedNonEmptyString,
+  targetType: targetTypeSchema,
 });
+const tokenResponseSchema = Schema.Struct({
+  access_token: Schema.optional(Schema.String),
+  expires_in: Schema.optional(Schema.Union([Schema.Number, Schema.String])),
+});
+const sendResponseSchema = Schema.Struct({ id: Schema.optional(Schema.String) });
 
-const assertTransportConfigured = (transport: QqTransportConfig) => {
-  if (!(transport.enabled && transport.appId && transport.appSecret)) {
-    throw new Error(
-      "QQ integration is not configured. Save app credentials in Settings > QQ or set NEOBUNI_QQ_APP_ID and NEOBUNI_QQ_APP_SECRET."
-    );
-  }
-};
+const previewTargetId = (value: string) => (value.length <= 10 ? value : `${value.slice(0, 4)}...${value.slice(-4)}`);
 
-const buildAccessTokenCacheKey = (input: {
-  profileId: string;
-  transport: QqTransportConfig;
-}) =>
-  [input.profileId, input.transport.appId, input.transport.baseUrl].join("::");
+const parseQqTargets = (value: string | undefined): QqTargetConfigInput[] =>
+  decodeTargets(value, targetEntrySchema, (alias, target) => ({
+    alias,
+    label: target.label ?? "",
+    targetType: target.targetType,
+    targetId: target.targetId,
+    enabled: target.enabled ?? true,
+  }));
 
-const getCachedAppAccessToken = async (input: {
-  profileId: string;
-  transport: QqTransportConfig;
-}) => {
-  const now = Date.now();
-  const cacheKey = buildAccessTokenCacheKey(input);
-  const cachedAccessToken = cachedAccessTokenByKey.get(cacheKey);
-
-  if (cachedAccessToken && cachedAccessToken.expiresAtMs > now + 60_000) {
-    return cachedAccessToken.token;
-  }
-
-  const response = await fetch(QQ_ACCESS_TOKEN_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      appId: input.transport.appId,
-      clientSecret: input.transport.appSecret,
-    }),
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(
-      `Failed to fetch QQ access token (${response.status}): ${errorText}`
-    );
-  }
-
-  const json = (await response.json()) as {
-    access_token?: string;
-    expires_in?: number | string;
-  };
-
-  if (!json.access_token) {
-    throw new Error("QQ access token response was missing access_token.");
-  }
-
-  const expiresIn =
-    typeof json.expires_in === "string"
-      ? Number.parseInt(json.expires_in, 10)
-      : json.expires_in;
-
-  cachedAccessTokenByKey.set(cacheKey, {
-    token: json.access_token,
-    expiresAtMs: now + Math.max(60, expiresIn ?? 7200) * 1000,
-  });
-
-  return json.access_token;
-};
-
-const getEnabledTargets = (config: QqConfig): ResolvedQqTarget[] =>
-  config.targets
-    .filter((target) => target.enabled)
-    .map((target) => ({
-      alias: target.alias,
-      label: target.label,
-      targetType: target.targetType,
-      targetId: target.targetId,
-      enabled: target.enabled,
-    }));
-
-const resolveTarget = (
-  config: QqConfig,
-  input: Pick<SendQqMessageInput, "targetAlias" | "targetType" | "targetId">
-) => {
-  const enabledTargets = getEnabledTargets(config);
-
-  if (input.targetAlias) {
-    const target = enabledTargets.find(
-      (item) => item.alias === input.targetAlias
-    );
-
-    if (!target) {
-      throw new Error(
-        `Unknown QQ target alias: ${input.targetAlias}. Configure a target alias in Settings > QQ or pass an explicit targetType plus targetId.`
-      );
-    }
-
-    return {
-      alias: input.targetAlias,
-      targetType: target.targetType,
-      targetId: target.targetId,
-    };
-  }
-
-  if (!(input.targetType || input.targetId) && enabledTargets.length === 1) {
-    const target = enabledTargets[0]!;
-
-    return {
-      alias: target.alias,
-      targetType: target.targetType,
-      targetId: target.targetId,
-    };
-  }
-
-  if (!(input.targetType && input.targetId)) {
-    throw new Error(
-      "send_qq_message requires targetAlias or explicit targetType plus targetId. If exactly one QQ target is enabled, omitting all target fields will use it automatically."
-    );
-  }
-
+const createQqConfig = (profileId: string, input?: Partial<QqConfig>): QqConfig => {
+  const now = new Date().toISOString();
   return {
-    alias: null,
-    targetType: input.targetType,
-    targetId: input.targetId,
+    id: "qq-config-default",
+    profileId,
+    source: "default",
+    enabled: false,
+    appId: "",
+    appSecret: "",
+    baseUrl: "",
+    targets: [],
+    createdAt: now,
+    updatedAt: now,
+    ...input,
   };
 };
 
 const buildMessagePayload = (input: SendQqMessageInput) => {
-  const deliveryMode =
-    input.eventId || input.msgId ? ("passive" as const) : ("active" as const);
-  const preview =
-    input.message.text.length > 240
-      ? `${input.message.text.slice(0, 240)}...`
-      : input.message.text;
-
+  const deliveryMode = input.eventId || input.msgId ? ("passive" as const) : ("active" as const);
+  const text = input.message.text;
   return {
     body: {
-      content: input.message.text,
+      content: text,
       msg_type: 0,
       ...(input.eventId ? { event_id: input.eventId } : {}),
       ...(input.msgId ? { msg_id: input.msgId } : {}),
@@ -341,81 +114,140 @@ const buildMessagePayload = (input: SendQqMessageInput) => {
     },
     deliveryMode,
     messageType: "text" as const,
-    preview,
+    preview: text.length > 240 ? `${text.slice(0, 240)}...` : text,
   };
 };
 
-const buildMessageUrl = (
-  transport: QqTransportConfig,
-  target: {
-    targetType: QqTargetType;
-    targetId: string;
-  }
-) =>
+const buildMessageUrl = (transport: QqTransportConfig, target: { targetType: QqTargetType; targetId: string }) =>
   target.targetType === "group_openid"
     ? `${transport.baseUrl}/v2/groups/${encodeURIComponent(target.targetId)}/messages`
     : `${transport.baseUrl}/v2/users/${encodeURIComponent(target.targetId)}/messages`;
 
-const sendQqMessage = async (
-  profileId: string,
-  input: SendQqMessageInput
-): Promise<SendQqMessageResult> => {
-  const config = await getEffectiveQqConfig(profileId);
-  const transport = toTransportConfig(config);
-  assertTransportConfigured(transport);
-  const target = resolveTarget(config, input);
-  const messagePayload = buildMessagePayload(input);
-  const token = await getCachedAppAccessToken({
-    profileId,
-    transport,
-  });
-  const response = await fetch(buildMessageUrl(transport, target), {
-    method: "POST",
-    headers: {
-      Authorization: `QQBot ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(messagePayload.body),
+const makeQqService = (config: QqIntegrationConfig, database: Database["Service"], http: HttpClientShape) =>
+  Effect.gen(function* () {
+    const envTargets = parseQqTargets(config.targetsJson);
+    const requestOptions = { timeoutMs: config.timeoutMs ?? 30_000, maxRetries: config.maxRetries ?? 3 };
+    const tokenCache = yield* makeTokenCache();
+    const ops = makeProfileConfigOps<QqConfig, QqConfig, QqConfigInput>(database, {
+      integration: "qq",
+      label: "QQ",
+      load: (profileId) => getStoredQqConfig(profileId),
+      save: (profileId, input) => upsertQqConfig(profileId, input),
+      fromStored: (_profileId, stored) => stored,
+      fromEnv: (profileId) => {
+        const appId = config.appId?.trim() ?? "";
+        const appSecret = config.appSecret?.trim() ?? "";
+        const baseUrl = normalizeBaseUrl(config.baseUrl, "");
+        if (!(appId || appSecret || baseUrl) && envTargets.length === 0) {
+          return null;
+        }
+        return createQqConfig(profileId, {
+          source: "env",
+          enabled: appId.length > 0 && appSecret.length > 0,
+          appId,
+          appSecret,
+          baseUrl,
+          targets: envTargets,
+        });
+      },
+      empty: (profileId) => createQqConfig(profileId),
+    });
+
+    const transportFor = (effective: QqConfig): QqTransportConfig => toAppTransport(effective, DEFAULT_BASE_URL);
+    const assertConfigured = (transport: QqTransportConfig) => assertAppConfigured("qq", "QQ", "NEOBUNI_QQ_APP_ID and NEOBUNI_QQ_APP_SECRET", transport);
+
+    const getCachedToken = makeCachedTokenFetcher({
+      cache: tokenCache,
+      http,
+      integration: "qq",
+      operation: "getAccessToken",
+      requestOptions,
+      schema: tokenResponseSchema,
+      request: (transport) => ({
+        url: QQ_ACCESS_TOKEN_URL,
+        body: { appId: transport.appId, clientSecret: transport.appSecret },
+      }),
+      read: (json) => ({ token: json.access_token, expiresInSeconds: json.expires_in }),
+      missingMessage: "QQ access token response was missing access_token.",
+    });
+
+    const sendMessage = Effect.fnUntraced(function* (profileId: string, input: SendQqMessageInput): Effect.fn.Return<SendQqMessageResult, ServiceError> {
+      const effective = yield* ops.getEffective(profileId);
+      const transport = transportFor(effective);
+      yield* assertConfigured(transport);
+      const target = yield* resolveTargetByAliasOrPair<QqConfig["targets"][number], { alias: string | null; targetType: QqTargetType; targetId: string }>({
+        integration: "qq",
+        display: "QQ",
+        targets: effective.targets,
+        targetAlias: input.targetAlias,
+        explicitAny: Boolean(input.targetType || input.targetId),
+        explicitComplete: Boolean(input.targetType && input.targetId),
+        aliasHint: "Configure a target alias in Settings > QQ or pass an explicit targetType plus targetId.",
+        missingMessage:
+          "send_qq_message requires targetAlias or explicit targetType plus targetId. If exactly one QQ target is enabled, omitting all target fields will use it automatically.",
+        fromTarget: (item, alias) => ({ alias, targetType: item.targetType, targetId: item.targetId }),
+        fromExplicit: () => ({ alias: null, targetType: input.targetType!, targetId: input.targetId! }),
+      });
+      const messagePayload = buildMessagePayload(input);
+      const token = yield* getCachedToken(profileId, transport);
+      const json = yield* requestIntegrationJson(
+        http,
+        sendResponseSchema,
+        buildMessageUrl(transport, target),
+        postJsonInit(messagePayload.body, { Authorization: `QQBot ${token}` }),
+        "qq",
+        "sendMessage",
+        requestOptions
+      );
+      return {
+        delivered: true,
+        messageId: json.id ?? null,
+        target,
+        deliveryMode: messagePayload.deliveryMode,
+        messageType: messagePayload.messageType,
+        preview: messagePayload.preview,
+      };
+    });
+
+    const listTargets = Effect.fnUntraced(function* (profileId: string) {
+      const effective = yield* ops.getEffective(profileId);
+      return effective.targets
+        .filter((target) => target.enabled)
+        .map((target) => ({
+          alias: target.alias,
+          label: target.label.trim().length > 0 ? target.label : null,
+          targetType: target.targetType,
+          targetIdPreview: previewTargetId(target.targetId),
+        }));
+    });
+
+    return QqService.of({ getEffectiveConfig: ops.getEffective, listTargets, saveConfig: ops.save, sendMessage });
   });
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(
-      `Failed to send QQ message (${response.status}): ${errorText}`
+export class QqService extends Context.Service<QqService, QqServiceShape>()("@neobuni/server/integrations/QqService") {
+  static readonly layerFromConfig = (config: QqIntegrationConfig): Layer.Layer<QqService, never, Database | HttpClient> =>
+    Layer.effect(
+      QqService,
+      Effect.gen(function* () {
+        return yield* makeQqService(config, yield* Database, yield* HttpClient);
+      })
     );
-  }
+  static readonly layer = Layer.effect(
+    QqService,
+    Effect.gen(function* () {
+      return yield* makeQqService(
+        {
+          appId: process.env.NEOBUNI_QQ_APP_ID?.trim() ?? "",
+          appSecret: process.env.NEOBUNI_QQ_APP_SECRET?.trim() ?? "",
+          baseUrl: process.env.NEOBUNI_QQ_BASE_URL?.trim() ?? "",
+          targetsJson: process.env.NEOBUNI_QQ_TARGETS_JSON,
+        },
+        yield* Database,
+        yield* HttpClient
+      );
+    })
+  );
+}
 
-  const json = (await response.json()) as {
-    id?: string;
-  };
-
-  return {
-    delivered: true,
-    messageId: json.id ?? null,
-    target,
-    deliveryMode: messagePayload.deliveryMode,
-    messageType: messagePayload.messageType,
-    preview: messagePayload.preview,
-  };
-};
-
-const listQqTargets = async (profileId: string): Promise<QqTargetSummary[]> => {
-  const config = await getEffectiveQqConfig(profileId);
-
-  return getEnabledTargets(config).map((target) => ({
-    alias: target.alias,
-    label: target.label.trim().length > 0 ? target.label : null,
-    targetType: target.targetType,
-    targetIdPreview: previewTargetId(target.targetId),
-  }));
-};
-
-export type { QqTargetSummary, SendQqMessageInput, SendQqMessageResult };
-export {
-  getEffectiveQqConfig,
-  listQqTargets,
-  previewTargetId,
-  resetQqAccessTokenCacheForTest,
-  saveQqConfig,
-  sendQqMessage,
-};
+export type { QqIntegrationConfig, QqServiceError, QqServiceShape, QqTargetSummary, SendQqMessageInput, SendQqMessageResult };
+export { previewTargetId };

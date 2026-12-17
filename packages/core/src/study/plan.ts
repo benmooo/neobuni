@@ -1,17 +1,10 @@
 import type { StudyPaper, StudyPlanNode } from "@neobuni/contracts";
 
 const listStudyLessons = (nodes: StudyPlanNode[]): StudyPlanNode[] =>
-  nodes
-    .filter((node) => node.kind === "lesson")
-    .sort((left, right) => left.order - right.order);
+  nodes.filter((node) => node.kind === "lesson").sort((left, right) => left.order - right.order);
 
-const listStudyLessonsForPaper = (
-  nodes: StudyPlanNode[],
-  paper: StudyPaper
-): StudyPlanNode[] =>
-  listStudyLessons(nodes).filter(
-    (node) => node.paper === paper || node.paper === "shared"
-  );
+const listStudyLessonsForPaper = (nodes: StudyPlanNode[], paper: StudyPaper): StudyPlanNode[] =>
+  listStudyLessons(nodes).filter((node) => node.paper === paper || node.paper === "shared");
 
 const hasPrerequisiteCycle = (nodes: StudyPlanNode[]): boolean => {
   const lessons = listStudyLessons(nodes);
@@ -49,16 +42,10 @@ const orderStudyLessons = (nodes: StudyPlanNode[]): StudyPlanNode[] => {
 
   while (ordered.length < lessons.length) {
     const ready = lessons.filter(
-      (lesson) =>
-        !placed.has(lesson.id) &&
-        lesson.prerequisites.every(
-          (prerequisite) => !byId.has(prerequisite) || placed.has(prerequisite)
-        )
+      (lesson) => !placed.has(lesson.id) && lesson.prerequisites.every((prerequisite) => !byId.has(prerequisite) || placed.has(prerequisite))
     );
 
     if (ready.length === 0) {
-      // A cycle or an unknown prerequisite: keep the remaining lessons in
-      // stable order so the scheduler can still surface diagnostics.
       ordered.push(...lessons.filter((lesson) => !placed.has(lesson.id)));
       break;
     }
@@ -72,20 +59,8 @@ const orderStudyLessons = (nodes: StudyPlanNode[]): StudyPlanNode[] => {
   return ordered;
 };
 
-const totalStudyMinutes = (nodes: StudyPlanNode[]): number =>
-  listStudyLessons(nodes).reduce(
-    (sum, lesson) => sum + lesson.estimatedMinutes,
-    0
-  );
+const totalStudyMinutes = (nodes: StudyPlanNode[]): number => listStudyLessons(nodes).reduce((sum, lesson) => sum + lesson.estimatedMinutes, 0);
 
-const studyWeightTotal = (nodes: StudyPlanNode[]): number =>
-  listStudyLessons(nodes).reduce((sum, lesson) => sum + lesson.weight, 0);
+const studyWeightTotal = (nodes: StudyPlanNode[]): number => listStudyLessons(nodes).reduce((sum, lesson) => sum + lesson.weight, 0);
 
-export {
-  hasPrerequisiteCycle,
-  listStudyLessons,
-  listStudyLessonsForPaper,
-  orderStudyLessons,
-  studyWeightTotal,
-  totalStudyMinutes,
-};
+export { hasPrerequisiteCycle, listStudyLessons, listStudyLessonsForPaper, orderStudyLessons, studyWeightTotal, totalStudyMinutes };

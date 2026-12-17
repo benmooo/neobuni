@@ -34,20 +34,13 @@ const writeStorage = (value: ChatDisplayPreferences) => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
 };
 
-const ChatDisplayPreferencesContext =
-  createContext<ChatDisplayPreferencesContextValue>({
-    ...defaultPreferences,
-    setShowThinking: () => {},
-  });
+const ChatDisplayPreferencesContext = createContext<ChatDisplayPreferencesContextValue>({
+  ...defaultPreferences,
+  setShowThinking: () => {},
+});
 
-function ChatDisplayPreferencesProvider({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  const [preferences, setPreferences] = useState<ChatDisplayPreferences>(() =>
-    readStorage()
-  );
+function ChatDisplayPreferencesProvider({ children }: { children: React.ReactNode }) {
+  const [preferences, setPreferences] = useState<ChatDisplayPreferences>(() => readStorage());
 
   const setShowThinking = (value: boolean) => {
     const next = {
@@ -71,8 +64,7 @@ function ChatDisplayPreferencesProvider({
   );
 }
 
-const useChatDisplayPreferences = () =>
-  useContext(ChatDisplayPreferencesContext);
+const useChatDisplayPreferences = () => useContext(ChatDisplayPreferencesContext);
 
 export type { ChatDisplayPreferences };
 export { ChatDisplayPreferencesProvider, useChatDisplayPreferences };

@@ -1,10 +1,8 @@
 import type { ProviderPromptPacket } from "@neobuni/contracts";
 
-const previewText = (text: string, length = 160) =>
-  text.length <= length ? text : `${text.slice(0, length)}...`;
+const previewText = (text: string, length = 160) => (text.length <= length ? text : `${text.slice(0, length)}...`);
 
-const previewMaybeText = (text: string | null | undefined, length = 160) =>
-  text && text.length > 0 ? previewText(text, length) : null;
+const previewMaybeText = (text: string | null | undefined, length = 160) => (text && text.length > 0 ? previewText(text, length) : null);
 
 const previewProviderMessages = (
   messages: Array<{
@@ -19,6 +17,24 @@ const previewProviderMessages = (
     contentPreview: previewText(message.content, 240),
   }));
 
+const pickCompiledExpression = ({ text, voice, ui }: NonNullable<ProviderPromptPacket["compiledExpression"]>) => ({
+  text: {
+    openingMode: text.openingMode,
+    bodyMode: text.bodyMode,
+    closingMode: text.closingMode,
+  },
+  voice: {
+    cadenceMode: voice.cadenceMode,
+    affectMode: voice.affectMode,
+    pauseDensity: voice.pauseDensity,
+  },
+  ui: {
+    messageFrame: ui.messageFrame,
+    ctaMode: ui.ctaMode,
+    alertStyle: ui.alertStyle,
+  },
+});
+
 const buildProviderRequestInput = (input: {
   providerKey: string;
   modelKey: string;
@@ -32,12 +48,7 @@ const buildProviderRequestInput = (input: {
   providerKey: input.providerKey,
   modelKey: input.modelKey,
   messageCount: input.persistedMessages.length,
-  latestUserMessagePreview: previewMaybeText(
-    [...input.persistedMessages]
-      .reverse()
-      .find((message) => message.role === "user")?.content,
-    240
-  ),
+  latestUserMessagePreview: previewMaybeText([...input.persistedMessages].reverse().find((message) => message.role === "user")?.content, 240),
   recentMessages: previewProviderMessages(input.persistedMessages),
   systemPromptLength: input.promptPacket.systemPrompt.length,
   systemPromptPreview: previewText(input.promptPacket.systemPrompt, 1200),
@@ -49,32 +60,8 @@ const buildProviderRequestInput = (input: {
     bodyLength: section.body.length,
     bodyPreview: previewText(section.body, 240),
   })),
-  compiledExpression: input.promptPacket.compiledExpression
-    ? {
-        text: {
-          openingMode: input.promptPacket.compiledExpression.text.openingMode,
-          bodyMode: input.promptPacket.compiledExpression.text.bodyMode,
-          closingMode: input.promptPacket.compiledExpression.text.closingMode,
-        },
-        voice: {
-          cadenceMode: input.promptPacket.compiledExpression.voice.cadenceMode,
-          affectMode: input.promptPacket.compiledExpression.voice.affectMode,
-          pauseDensity:
-            input.promptPacket.compiledExpression.voice.pauseDensity,
-        },
-        ui: {
-          messageFrame: input.promptPacket.compiledExpression.ui.messageFrame,
-          ctaMode: input.promptPacket.compiledExpression.ui.ctaMode,
-          alertStyle: input.promptPacket.compiledExpression.ui.alertStyle,
-        },
-      }
-    : null,
+  compiledExpression: input.promptPacket.compiledExpression ? pickCompiledExpression(input.promptPacket.compiledExpression) : null,
   toolNames: input.toolNames,
 });
 
-export {
-  buildProviderRequestInput,
-  previewMaybeText,
-  previewProviderMessages,
-  previewText,
-};
+export { buildProviderRequestInput, previewMaybeText, previewProviderMessages, previewText };

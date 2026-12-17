@@ -8,50 +8,26 @@ import {
 import { Button } from "@neobuni/ui/components/button";
 import { Card, CardContent } from "@neobuni/ui/components/card";
 import { Input } from "@neobuni/ui/components/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@neobuni/ui/components/select";
 import { Switch } from "@neobuni/ui/components/switch";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { z } from "zod";
 
-import {
-  FormFieldBlock,
-  FormToggleField,
-} from "@/components/form/FormFieldBlock";
+import { FormFieldBlock, FormToggleField } from "@/components/form/FormFieldBlock";
 import { api } from "@/lib/api";
-import {
-  blurThenChangeValidation,
-  readValidationMessage,
-} from "@/lib/form-errors";
-import {
-  getMessagingPlatformDescription,
-  getMessagingTargetEmptyState,
-  getMessagingTargetUsageHint,
-  messagingSettingsCopy,
-} from "./messaging-settings-copy";
+import { readValidationMessage, schemaValidation } from "@/lib/form-errors";
+import { checkAgainst, mutableArray, parse, Schema, trimmedString } from "@/lib/schema";
+import { getMessagingPlatformDescription, messagingSettingsCopy } from "./messaging-settings-copy";
 import {
   createMessagingTargetDraft,
   getMessagingConfigSourceLabel,
   type MessagingTargetDraft,
   messagingTargetDraftSchema,
-  removeItemAtIndex,
   stripMessagingTargetClientId,
   toMessagingTargetDrafts,
-  updateItemAtIndex,
 } from "./messaging-settings-model";
-import {
-  FieldHint,
-  getMutationErrorMessage,
-  Section,
-  SummaryChip,
-} from "./shared";
+import { TargetsField } from "./messaging-targets-field";
+import { FieldHint, getMutationErrorMessage, Section, SummaryChip } from "./shared";
 
 interface DiscordFormValue {
   appId: string;
@@ -93,40 +69,24 @@ const DISCORD_TARGET_TYPE_OPTIONS: MessagingTargetTypeOption[] = [
 ];
 const DISCORD_SECTION_DESCRIPTION = getMessagingPlatformDescription("discord");
 
-const discordFormSchema = z
-  .object({
-    enabled: z.boolean(),
-    botToken: z.string().trim().max(400),
-    appId: z.string().trim().max(200),
-    publicKey: z.string().trim().max(300),
-    webhookSecret: z.string().trim().max(300),
-    metadata: z.record(z.string(), z.unknown()),
-    targets: z.array(messagingTargetDraftSchema).max(100),
+const discordFormSchema = checkAgainst(
+  Schema.Struct({
+    enabled: Schema.Boolean,
+    botToken: trimmedString({ max: 400 }),
+    appId: trimmedString({ max: 200 }),
+    publicKey: trimmedString({ max: 300 }),
+    webhookSecret: trimmedString({ max: 300 }),
+    metadata: Schema.Record(Schema.String, Schema.Unknown),
+    targets: mutableArray(messagingTargetDraftSchema).check(Schema.isMaxLength(100)),
+  }),
+  discordMessagingConfigInputSchema,
+  (value) => ({
+    ...value,
+    targets: value.targets.map(stripMessagingTargetClientId),
   })
-  .superRefine((value, ctx) => {
-    const result = discordMessagingConfigInputSchema.safeParse({
-      enabled: value.enabled,
-      botToken: value.botToken,
-      appId: value.appId,
-      publicKey: value.publicKey,
-      webhookSecret: value.webhookSecret,
-      metadata: value.metadata,
-      targets: value.targets.map(stripMessagingTargetClientId),
-    });
+);
 
-    if (!result.success) {
-      result.error.issues.forEach((issue) => {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: issue.path,
-          message: issue.message,
-        });
-      });
-    }
-  });
-
-const fetchDiscordConfig = async () =>
-  discordMessagingConfigSchema.parse(await api.config.messaging.discord.get());
+const fetchDiscordConfig = async () => parse(discordMessagingConfigSchema, await api.config.messaging.discord.get());
 
 function DiscordSection() {
   const queryClient = useQueryClient();
@@ -139,9 +99,7 @@ function DiscordSection() {
     return (
       <Section description={DISCORD_SECTION_DESCRIPTION} title="Discord 集成">
         <Card size="sm">
-          <CardContent className="text-muted-foreground text-sm">
-            加载中…
-          </CardContent>
+          <CardContent className="text-muted-foreground text-sm">加载中…</CardContent>
         </Card>
       </Section>
     );
@@ -161,9 +119,7 @@ function DiscordSection() {
   );
 }
 
-const toDiscordFormValue = (
-  config: DiscordMessagingConfig
-): DiscordFormValue => ({
+const toDiscordFormValue = (config: DiscordMessagingConfig): DiscordFormValue => ({
   enabled: config.enabled,
   botToken: config.botToken,
   appId: config.appId,
@@ -175,15 +131,7 @@ const toDiscordFormValue = (
   targets: toMessagingTargetDrafts(config.targets),
 });
 
-function DiscordConfigForm({
-  source,
-  initialValue,
-  onSaved,
-}: {
-  source: MessagingConfigSource;
-  initialValue: DiscordFormValue;
-  onSaved: () => void;
-}) {
+function DiscordConfigForm({ source, initialValue, onSaved }: { source: MessagingConfigSource; initialValue: DiscordFormValue; onSaved: () => void }) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const save = useMutation({
     mutationFn: async (value: DiscordFormValue) => {
@@ -202,7 +150,7 @@ function DiscordConfigForm({
 
   const form = useForm({
     defaultValues: initialValue,
-    ...blurThenChangeValidation(discordFormSchema),
+    ...schemaValidation(discordFormSchema),
     onSubmit: async ({ value }) => {
       setSubmitError(null);
 
@@ -217,31 +165,14 @@ function DiscordConfigForm({
   return (
     <Section description={DISCORD_SECTION_DESCRIPTION} title="Discord 集成">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <SummaryChip
-          label="来源"
-          value={getMessagingConfigSourceLabel(source)}
-        />
-        <SummaryChip
-          label="发送状态"
-          value={form.state.values.enabled ? "已启用" : "未启用"}
-        />
-        <SummaryChip
-          label={messagingSettingsCopy.targetCountLabel}
-          value={`${form.state.values.targets.length}`}
-        />
+        <SummaryChip label="来源" value={getMessagingConfigSourceLabel(source)} />
+        <SummaryChip label="发送状态" value={form.state.values.enabled ? "已启用" : "未启用"} />
+        <SummaryChip label={messagingSettingsCopy.targetCountLabel} value={`${form.state.values.targets.length}`} />
       </div>
 
-      {source === "env" ? (
-        <FieldHint>
-          当前显示的是环境变量回退配置。保存后会切换为当前 Profile
-          的数据库配置，不再依赖全局 env。
-        </FieldHint>
-      ) : null}
+      {source === "env" ? <FieldHint>当前显示的是环境变量回退配置。保存后会切换为当前 Profile 的数据库配置，不再依赖全局 env。</FieldHint> : null}
 
-      <FieldHint>
-        Discord Phase 1 支持群里 `@buni`、回复 bot 消息、`/buni` slash
-        command，以及主动发消息到已配置 target。
-      </FieldHint>
+      <FieldHint>Discord Phase 1 支持群里 `@buni`、回复 bot 消息、`/buni` slash command，以及主动发消息到已配置 target。</FieldHint>
 
       <form
         className="flex flex-col gap-3"
@@ -253,14 +184,7 @@ function DiscordConfigForm({
       >
         <form.Field name="botToken">
           {(field) => (
-            <FormFieldBlock
-              error={
-                field.state.meta.isTouched
-                  ? readValidationMessage(field.state.meta.errors)
-                  : null
-              }
-              label="Bot Token"
-            >
+            <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="Bot Token">
               <Input
                 onBlur={field.handleBlur}
                 onChange={(event) => field.handleChange(event.target.value)}
@@ -275,14 +199,7 @@ function DiscordConfigForm({
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <form.Field name="appId">
             {(field) => (
-              <FormFieldBlock
-                error={
-                  field.state.meta.isTouched
-                    ? readValidationMessage(field.state.meta.errors)
-                    : null
-                }
-                label="App ID"
-              >
+              <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="App ID">
                 <Input
                   onBlur={field.handleBlur}
                   onChange={(event) => field.handleChange(event.target.value)}
@@ -295,14 +212,7 @@ function DiscordConfigForm({
 
           <form.Field name="publicKey">
             {(field) => (
-              <FormFieldBlock
-                error={
-                  field.state.meta.isTouched
-                    ? readValidationMessage(field.state.meta.errors)
-                    : null
-                }
-                label="Public Key"
-              >
+              <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="Public Key">
                 <Input
                   onBlur={field.handleBlur}
                   onChange={(event) => field.handleChange(event.target.value)}
@@ -317,11 +227,7 @@ function DiscordConfigForm({
         <form.Field name="webhookSecret">
           {(field) => (
             <FormFieldBlock
-              error={
-                field.state.meta.isTouched
-                  ? readValidationMessage(field.state.meta.errors)
-                  : null
-              }
+              error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null}
               hint="用于额外保护你的 `/v1/integrations/discord/events` 入口。"
               label="Webhook Secret（可选）"
             >
@@ -339,215 +245,43 @@ function DiscordConfigForm({
         <form.Field name="enabled">
           {(field) => (
             <FormToggleField label="启用 Discord">
-              <Switch
-                checked={field.state.value}
-                onCheckedChange={field.handleChange}
-              />
+              <Switch checked={field.state.value} onCheckedChange={field.handleChange} />
             </FormToggleField>
           )}
         </form.Field>
 
         <form.Field name="targets">
           {(field) => (
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="font-medium text-foreground text-sm">
-                    {messagingSettingsCopy.targetsSectionTitle}
-                  </div>
-                  <div className="mt-1 text-muted-foreground text-xs">
-                    {getMessagingTargetUsageHint("discord")}
-                  </div>
-                </div>
-                <Button
-                  onClick={() =>
-                    field.handleChange([
-                      ...field.state.value,
-                      createMessagingTargetDraft(),
-                    ])
-                  }
-                  type="button"
-                  variant="outline"
-                >
-                  {messagingSettingsCopy.addTargetLabel}
-                </Button>
-              </div>
-
-              {field.state.value.length === 0 ? (
-                <Card size="sm">
-                  <CardContent className="text-muted-foreground text-xs">
-                    {getMessagingTargetEmptyState("Discord 频道别名")}
-                  </CardContent>
-                </Card>
-              ) : null}
-
-              {field.state.value.map((target, index) => (
-                <Card key={target.clientId} size="sm">
-                  <CardContent className="space-y-3">
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                      <FormFieldBlock
-                        label={messagingSettingsCopy.targetAliasLabel}
-                      >
-                        <Input
-                          onChange={(event) =>
-                            field.handleChange(
-                              updateItemAtIndex(
-                                field.state.value,
-                                index,
-                                (item) => ({
-                                  ...item,
-                                  alias: event.target.value,
-                                })
-                              )
-                            )
-                          }
-                          placeholder="friends_server"
-                          value={target.alias}
-                        />
-                      </FormFieldBlock>
-
-                      <FormFieldBlock label="Label">
-                        <Input
-                          onChange={(event) =>
-                            field.handleChange(
-                              updateItemAtIndex(
-                                field.state.value,
-                                index,
-                                (item) => ({
-                                  ...item,
-                                  label: event.target.value,
-                                })
-                              )
-                            )
-                          }
-                          placeholder="朋友群"
-                          value={target.label}
-                        />
-                      </FormFieldBlock>
-
-                      <FormFieldBlock
-                        hint={
-                          DISCORD_TARGET_TYPE_OPTIONS.find(
-                            (option) => option.value === target.targetType
-                          )?.hint
-                        }
-                        label={messagingSettingsCopy.targetTypeLabel}
-                      >
-                        <Select
-                          onValueChange={(value) => {
-                            if (!value) {
-                              return;
-                            }
-
-                            field.handleChange(
-                              updateItemAtIndex(
-                                field.state.value,
-                                index,
-                                (item) => ({
-                                  ...item,
-                                  targetType: value as MessagingTargetType,
-                                })
-                              )
-                            );
-                          }}
-                          value={target.targetType}
-                        >
-                          <SelectTrigger className="w-full">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {DISCORD_TARGET_TYPE_OPTIONS.map((option) => (
-                              <SelectItem
-                                key={option.value}
-                                value={option.value}
-                              >
-                                {option.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </FormFieldBlock>
-
-                      <FormFieldBlock
-                        label={messagingSettingsCopy.targetIdLabel}
-                      >
-                        <Input
-                          onChange={(event) =>
-                            field.handleChange(
-                              updateItemAtIndex(
-                                field.state.value,
-                                index,
-                                (item) => ({
-                                  ...item,
-                                  targetId: event.target.value,
-                                })
-                              )
-                            )
-                          }
-                          placeholder="Discord channel / thread id"
-                          value={target.targetId}
-                        />
-                      </FormFieldBlock>
-                    </div>
-
-                    <div className="flex items-center justify-between">
-                      <FormToggleField label="启用此 Target">
-                        <Switch
-                          checked={target.enabled}
-                          onCheckedChange={(checked) =>
-                            field.handleChange(
-                              updateItemAtIndex(
-                                field.state.value,
-                                index,
-                                (item) => ({
-                                  ...item,
-                                  enabled: checked,
-                                })
-                              )
-                            )
-                          }
-                        />
-                      </FormToggleField>
-
-                      <Button
-                        onClick={() =>
-                          field.handleChange(
-                            removeItemAtIndex(field.state.value, index)
-                          )
-                        }
-                        type="button"
-                        variant="outline"
-                      >
-                        删除
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-
-              {field.state.meta.isTouched ? (
-                <FieldHint tone="destructive">
-                  {readValidationMessage(field.state.meta.errors)}
-                </FieldHint>
-              ) : null}
-            </div>
+            <TargetsField
+              aliasPlaceholder="friends_server"
+              createTarget={createMessagingTargetDraft}
+              emptyFollowUp="Discord 频道别名"
+              error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null}
+              inputs={[
+                {
+                  key: "targetId",
+                  label: messagingSettingsCopy.targetIdLabel,
+                  placeholder: "Discord channel / thread id",
+                },
+              ]}
+              labelPlaceholder="朋友群"
+              onChange={field.handleChange}
+              platform="discord"
+              select={{
+                key: "targetType",
+                label: messagingSettingsCopy.targetTypeLabel,
+                options: DISCORD_TARGET_TYPE_OPTIONS,
+              }}
+              values={field.state.value}
+            />
           )}
         </form.Field>
 
-        {submitError ? (
-          <FieldHint tone="destructive">{submitError}</FieldHint>
-        ) : null}
+        {submitError ? <FieldHint tone="destructive">{submitError}</FieldHint> : null}
 
-        <form.Subscribe
-          selector={(state) => [state.canSubmit, state.isSubmitting]}
-        >
+        <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
           {([canSubmit, isSubmitting]) => (
-            <Button
-              className="self-end"
-              disabled={!canSubmit}
-              size="sm"
-              type="submit"
-            >
+            <Button className="self-end" disabled={!canSubmit} size="sm" type="submit">
               {isSubmitting ? "保存中…" : "保存"}
             </Button>
           )}

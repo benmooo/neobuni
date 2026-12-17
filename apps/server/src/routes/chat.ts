@@ -1,119 +1,83 @@
+import type { EffectRuntime } from "@neobuni/api/context";
+import { Auth } from "@neobuni/auth";
 import { chatForwardedPropsSchema } from "@neobuni/contracts";
 import { getLatestUserText } from "@neobuni/core";
-import { getConversation as getConversationFx, runRepo } from "@neobuni/db";
-
-const getConversation = (...args: Parameters<typeof getConversationFx>) =>
-  runRepo(getConversationFx(...args));
-
-import {
-  chatParamsFromRequest,
-  toServerSentEventsResponse,
-} from "@tanstack/ai";
-import { Effect } from "effect";
+import { getConversation } from "@neobuni/db";
+import { chatParamsFromRequest, toServerSentEventsResponse } from "@tanstack/ai";
+import { Effect, Option, Schema } from "effect";
 import { Hono } from "hono";
-import { requireActiveProfile } from "../auth/context";
+
 import { createChatTurnStream } from "../runtime/create-chat-turn-stream";
-import { auth } from "../services";
+import { serverRuntimeFacade } from "../runtime/server-runtime";
 
-const readConversationId = (
-  threadId: string,
-  forwardedProps: Record<string, unknown>
-) => {
-  const parsedForwardedProps =
-    chatForwardedPropsSchema.safeParse(forwardedProps);
+const createChatRoutes = (deps: { runtime?: EffectRuntime } = {}): Hono => {
+  const runtime = deps.runtime ?? serverRuntimeFacade;
+  return new Hono().post("/stream", async (c) => {
+    let params: Awaited<ReturnType<typeof chatParamsFromRequest>>;
+    try {
+      params = await chatParamsFromRequest(c.req.raw);
+    } catch (error) {
+      if (error instanceof Response) {
+        return error;
+      }
+      throw error;
+    }
 
-  if (!parsedForwardedProps.success) {
-    return {
-      ok: false as const,
-      error: "Invalid chat forwardedProps",
-    };
-  }
+    const program = Effect.gen(function* () {
+      const auth = yield* Auth;
+      const { profileId } = yield* auth.requireActiveProfile(c.req.raw);
+      const forwarded = Schema.decodeUnknownOption(chatForwardedPropsSchema)(params.forwardedProps);
+      if (Option.isNone(forwarded)) {
+        return c.json({ error: "Invalid chat forwardedProps" }, 400);
+      }
+      const forwardedProps = forwarded.value;
+      const conversationId = forwardedProps.conversationId?.trim() ?? params.threadId.trim();
+      const clientTimezone = forwardedProps.timezone?.trim() ?? null;
+      const latestUserText = getLatestUserText(
+        params.messages as Array<{
+          role: string;
+          content?: string | null;
+        }>
+      );
+      if (!conversationId) {
+        return c.json({ error: "conversationId is required" }, 400);
+      }
+      if (!latestUserText) {
+        return c.json({ error: "No user input provided" }, 400);
+      }
+      const conversation = yield* getConversation(conversationId);
+      if (!conversation || conversation.profileId !== profileId) {
+        return c.json({ error: "Conversation not found" }, 404);
+      }
+      const abortController = new AbortController();
+      const abortError = new Error("client_request_aborted");
+      abortError.name = "ClientRequestAbort";
+      const abortReason = c.req.raw.signal.reason ?? abortError;
+      if (c.req.raw.signal.aborted) {
+        abortController.abort(abortReason);
+      } else {
+        c.req.raw.signal.addEventListener("abort", () => abortController.abort(abortReason), { once: true });
+      }
+      const stream = yield* createChatTurnStream({
+        profileId,
+        abortController,
+        conversationId,
+        threadId: params.threadId,
+        clientTimezone,
+        latestUserText,
+        clientTools: params.tools,
+      });
+      return toServerSentEventsResponse(stream, {
+        status: 200,
+        abortController,
+        headers: { "Cache-Control": "no-cache, no-transform" },
+      });
+    });
 
-  return {
-    ok: true as const,
-    conversationId:
-      parsedForwardedProps.data.conversationId?.trim() ?? threadId.trim(),
-    clientTimezone: parsedForwardedProps.data.timezone?.trim() ?? null,
-  };
+    return runtime.runPromise(program);
+  });
 };
 
-const chatRoutes = new Hono().post("/stream", async (c) => {
-  // Canonical server turn runtime entrypoint for chat streaming.
-  let params: Awaited<ReturnType<typeof chatParamsFromRequest>>;
+const chatRoutes = createChatRoutes();
 
-  try {
-    params = await chatParamsFromRequest(c.req.raw);
-  } catch (error) {
-    if (error instanceof Response) {
-      return error;
-    }
-
-    throw error;
-  }
-
-  const { profileId } = await Effect.runPromise(
-    requireActiveProfile(auth, c.req.raw)
-  );
-  const abortController = new AbortController();
-  const conversationContext = readConversationId(
-    params.threadId,
-    params.forwardedProps
-  );
-
-  if (!conversationContext.ok) {
-    return c.json({ error: conversationContext.error }, 400);
-  }
-
-  const { conversationId, clientTimezone } = conversationContext;
-  const latestUserText = getLatestUserText(
-    params.messages as Array<{
-      role: string;
-      content?: string | null;
-    }>
-  );
-
-  if (!conversationId) {
-    return c.json({ error: "conversationId is required" }, 400);
-  }
-
-  if (!latestUserText) {
-    return c.json({ error: "No user input provided" }, 400);
-  }
-
-  const conversation = await getConversation(conversationId);
-  if (!conversation || conversation.profileId !== profileId) {
-    return c.json({ error: "Conversation not found" }, 404);
-  }
-
-  c.req.raw.signal.addEventListener(
-    "abort",
-    () => {
-      const error = new Error("client_request_aborted");
-      error.name = "ClientRequestAbort";
-      abortController.abort(c.req.raw.signal.reason ?? error);
-    },
-    {
-      once: true,
-    }
-  );
-
-  const stream = await createChatTurnStream({
-    profileId,
-    abortController,
-    conversationId,
-    threadId: params.threadId,
-    clientTimezone,
-    latestUserText,
-    clientTools: params.tools,
-  });
-
-  return toServerSentEventsResponse(stream, {
-    status: 200,
-    abortController,
-    headers: {
-      "Cache-Control": "no-cache, no-transform",
-    },
-  });
-});
-
-export { chatRoutes };
+export { chatRoutes, createChatRoutes };

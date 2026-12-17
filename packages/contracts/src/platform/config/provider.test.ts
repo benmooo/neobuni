@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@effect/vitest";
+import { Result, Schema } from "effect";
 
 import {
   OPENCODE_CONSOLE_BASE_URL,
@@ -19,59 +20,57 @@ const baseInput = {
 
 describe("provider config contracts", () => {
   test("accepts opencode on the OpenAI protocol", () => {
-    const parsed = providerConfigInputSchema.parse(baseInput);
+    const parsed = Schema.decodeUnknownSync(providerConfigInputSchema)(baseInput);
 
     expect(parsed.provider).toBe("opencode");
     expect(parsed.protocol).toBe("openai");
   });
 
   test("leaves the protocol to the persistence layer when omitted", () => {
-    const parsed = providerConfigInputSchema.parse({
+    const parsed = Schema.decodeUnknownSync(providerConfigInputSchema)({
       ...baseInput,
       protocol: undefined,
     });
 
-    // `deriveProtocol` in @neobuni/db fills this in as "openai".
     expect(parsed.protocol).toBeUndefined();
   });
 
   test("rejects opencode on the Anthropic protocol", () => {
-    const result = providerConfigInputSchema.safeParse({
+    const result = Schema.decodeUnknownResult(providerConfigInputSchema)({
       ...baseInput,
       protocol: "anthropic",
     });
 
-    expect(result.success).toBe(false);
-    expect(
-      result.error?.issues.some(
-        (issue) =>
-          issue.message === "OpenCode vendor must use the OpenAI protocol."
-      )
-    ).toBe(true);
+    expect(Result.isFailure(result)).toBe(true);
+    if (Result.isFailure(result)) {
+      expect(result.failure.message).toContain("OpenCode vendor must use the OpenAI protocol.");
+    }
   });
 
   test("requires an API key for opencode", () => {
-    const result = providerConfigInputSchema.safeParse({
+    const result = Schema.decodeUnknownResult(providerConfigInputSchema)({
       ...baseInput,
       apiKey: "",
     });
 
-    expect(result.success).toBe(false);
+    expect(Result.isFailure(result)).toBe(true);
   });
 
   test("pins the OpenCode Go base URL and keeps Console distinct", () => {
-    expect(OPENCODE_DEFAULT_BASE_URL).toBe(
-      "https://opencode.ai/inference/go/openai/v1"
-    );
-    expect(OPENCODE_CONSOLE_BASE_URL).toBe(
-      "https://opencode.ai/inference/openai/v1"
-    );
+    expect(OPENCODE_DEFAULT_BASE_URL).toBe("https://opencode.ai/inference/go/openai/v1");
+    expect(OPENCODE_CONSOLE_BASE_URL).toBe("https://opencode.ai/inference/openai/v1");
+  });
+
+  test("exposes standard schema validation metadata", () => {
+    expect(providerConfigInputSchema["~standard"].vendor).toBe("effect");
+    expect(typeof providerConfigInputSchema["~standard"].validate).toBe("function");
+    expect(typeof providerConfigInputSchema["~standard"].jsonSchema.input).toBe("function");
   });
 });
 
 describe("web search provider contracts", () => {
   test("defaults to DeepSeek with an empty base URL", () => {
-    const parsed = webSearchProviderConfigInputSchema.parse({
+    const parsed = Schema.decodeUnknownSync(webSearchProviderConfigInputSchema)({
       apiKey: "sk-search",
     });
 
@@ -81,26 +80,28 @@ describe("web search provider contracts", () => {
   });
 
   test("requires a search key of its own", () => {
-    const result = webSearchProviderConfigInputSchema.safeParse({
+    const result = Schema.decodeUnknownResult(webSearchProviderConfigInputSchema)({
       apiKey: "",
     });
 
-    expect(result.success).toBe(false);
+    expect(Result.isFailure(result)).toBe(true);
   });
 
   test("rejects a malformed base URL", () => {
-    const result = webSearchProviderConfigInputSchema.safeParse({
+    const result = Schema.decodeUnknownResult(webSearchProviderConfigInputSchema)({
       apiKey: "sk-search",
       baseUrl: "not a url",
     });
 
-    expect(result.success).toBe(false);
+    expect(Result.isFailure(result)).toBe(true);
   });
 });
 
 describe("provider model list contracts", () => {
   test("defaults the base URL to empty so the server can fall back", () => {
-    const parsed = providerModelListInputSchema.parse({ provider: "opencode" });
+    const parsed = Schema.decodeUnknownSync(providerModelListInputSchema)({
+      provider: "opencode",
+    });
 
     expect(parsed.baseUrl).toBe("");
   });

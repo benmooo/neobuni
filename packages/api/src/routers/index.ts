@@ -19,8 +19,7 @@ export const appRouter = {
       method: "GET",
       path: "/health",
       summary: "Health check",
-      description:
-        "Return OK when the oRPC router is reachable. Public: no session required.",
+      description: "Return OK when the oRPC router is reachable. Public: no session required.",
       tags: ["Health"],
     })
     .handler(() => "OK"),

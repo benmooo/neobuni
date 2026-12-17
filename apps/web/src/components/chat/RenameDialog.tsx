@@ -1,20 +1,11 @@
 import { Button } from "@neobuni/ui/components/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@neobuni/ui/components/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@neobuni/ui/components/dialog";
 import { Input } from "@neobuni/ui/components/input";
 import { useForm } from "@tanstack/react-form";
-import { z } from "zod";
 
 import { FormFieldBlock } from "@/components/form/FormFieldBlock";
-import {
-  blurThenChangeValidation,
-  readValidationMessage,
-} from "@/lib/form-errors";
+import { readValidationMessage, schemaValidation } from "@/lib/form-errors";
+import { Schema, trimmedString } from "@/lib/schema";
 
 import { useRenameConversation } from "../../hooks/use-conversation-list";
 
@@ -25,8 +16,8 @@ interface Props {
   open: boolean;
 }
 
-const renameConversationSchema = z.object({
-  title: z.string().trim().min(1, "请输入新名称。").max(120),
+const renameConversationSchema = Schema.Struct({
+  title: trimmedString({ min: 1, max: 120, message: "请输入新名称。" }),
 });
 
 function RenameDialog({ open, onClose, conversationId, currentTitle }: Props) {
@@ -36,7 +27,7 @@ function RenameDialog({ open, onClose, conversationId, currentTitle }: Props) {
     defaultValues: {
       title: currentTitle,
     },
-    ...blurThenChangeValidation(renameConversationSchema),
+    ...schemaValidation(renameConversationSchema),
     onSubmit: async ({ value }) => {
       const trimmed = value.title.trim();
 
@@ -66,14 +57,7 @@ function RenameDialog({ open, onClose, conversationId, currentTitle }: Props) {
         >
           <form.Field name="title">
             {(field) => (
-              <FormFieldBlock
-                error={
-                  field.state.meta.isTouched
-                    ? readValidationMessage(field.state.meta.errors)
-                    : null
-                }
-                label="名称"
-              >
+              <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="名称">
                 <Input
                   autoFocus
                   maxLength={120}
@@ -87,15 +71,9 @@ function RenameDialog({ open, onClose, conversationId, currentTitle }: Props) {
           </form.Field>
 
           <DialogFooter className="mt-4">
-            <form.Subscribe
-              selector={(state) => [state.canSubmit, state.isSubmitting]}
-            >
+            <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
               {([canSubmit, isSubmitting]) => (
-                <Button
-                  disabled={!canSubmit || rename.isPending}
-                  size="sm"
-                  type="submit"
-                >
+                <Button disabled={!canSubmit || rename.isPending} size="sm" type="submit">
                   {isSubmitting ? "保存中…" : "保存"}
                 </Button>
               )}

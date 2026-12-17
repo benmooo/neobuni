@@ -8,20 +8,13 @@ interface ToolHeartbeatOptions {
 
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 4000;
 
-const runWithToolHeartbeat = async <T>(
-  context: ToolExecutionContext | undefined,
-  options: ToolHeartbeatOptions,
-  task: () => Promise<T>
-): Promise<T> => {
+const runWithToolHeartbeat = async <T>(context: ToolExecutionContext | undefined, options: ToolHeartbeatOptions, task: () => Promise<T>): Promise<T> => {
   if (!context) {
     return task();
   }
 
   const emit = (phase: "started" | "heartbeat" | "completed") => {
-    context.emitCustomEvent(options.eventName, {
-      phase,
-      ...options.payload,
-    });
+    context.emitCustomEvent(options.eventName, { phase, ...options.payload });
   };
 
   emit("started");

@@ -1,18 +1,7 @@
 import { Badge } from "@neobuni/ui/components/badge";
 import { Button } from "@neobuni/ui/components/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@neobuni/ui/components/dropdown-menu";
-import {
-  DotsThree,
-  List,
-  PencilSimple,
-  Plus,
-  Pulse,
-} from "@phosphor-icons/react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@neobuni/ui/components/dropdown-menu";
+import { DotsThree, List, PencilSimple, Plus, Pulse } from "@phosphor-icons/react";
 import { useState } from "react";
 
 import { BuniAvatar } from "./BuniAvatar";
@@ -28,39 +17,17 @@ interface Props {
   showRuntimeInspector?: boolean;
 }
 
-function ChatHeader({
-  aiName,
-  avatarUri,
-  conversationId,
-  onNewConversation,
-  onOpenRuntimePage,
-  onRenameConversation,
-  showRuntimeInspector = false,
-}: Props) {
+function ChatHeader({ aiName, avatarUri, conversationId, onNewConversation, onOpenRuntimePage, onRenameConversation, showRuntimeInspector = false }: Props) {
   const [sheetOpen, setSheetOpen] = useState(false);
 
   return (
     <>
       <header className="sticky top-0 z-10 flex items-center gap-3 border-b px-4 py-3">
-        {/* Menu button */}
-        <Button
-          className="rounded-xl text-muted-foreground"
-          onClick={() => setSheetOpen(true)}
-          size="icon"
-          variant="ghost"
-        >
+        <Button className="rounded-xl text-muted-foreground" onClick={() => setSheetOpen(true)} size="icon" variant="ghost">
           <List size={20} weight="regular" />
         </Button>
-
-        {/* AI identity */}
         <div className="flex flex-1 items-center gap-2">
-          <BuniAvatar
-            aiName={aiName}
-            avatarUri={avatarUri}
-            className="rounded-xl"
-            fallbackClassName="rounded-xl"
-            imageClassName="rounded-xl"
-          />
+          <BuniAvatar aiName={aiName} avatarUri={avatarUri} className="rounded-xl" fallbackClassName="rounded-xl" imageClassName="rounded-xl" />
           <div>
             <p className="font-semibold text-sm leading-none">{aiName}</p>
             <div className="mt-1">
@@ -68,15 +35,8 @@ function ChatHeader({
             </div>
           </div>
         </div>
-
-        {/* Right actions */}
         <div className="flex items-center gap-1">
-          <Button
-            className="rounded-xl text-muted-foreground"
-            onClick={onNewConversation}
-            size="icon"
-            variant="ghost"
-          >
+          <Button className="rounded-xl text-muted-foreground" onClick={onNewConversation} size="icon" variant="ghost">
             <Plus size={20} weight="regular" />
           </Button>
 
@@ -100,11 +60,7 @@ function ChatHeader({
         </div>
       </header>
 
-      <ConversationSheet
-        activeConversationId={conversationId}
-        onClose={() => setSheetOpen(false)}
-        open={sheetOpen}
-      />
+      <ConversationSheet activeConversationId={conversationId} onClose={() => setSheetOpen(false)} open={sheetOpen} />
     </>
   );
 }

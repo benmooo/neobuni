@@ -1,27 +1,11 @@
-import type {
-  StudyGoalConfig,
-  StudyPlanNode,
-  StudySession,
-  StudySessionStatus,
-} from "@neobuni/contracts";
+import type { StudyGoalConfig, StudyPlanNode, StudySession, StudySessionStatus } from "@neobuni/contracts";
 
-import {
-  addLocalDays,
-  addMinutesToClock,
-  compareLocalDateTime,
-  dayOfWeek,
-  localDateOf,
-  toLocalDateTime,
-} from "./date";
+import { addLocalDays, addMinutesToClock, compareLocalDateTime, dayOfWeek, localDateOf, toLocalDateTime } from "./date";
 import { orderStudyLessons } from "./plan";
 
 const BREAK_MINUTES = 5;
 
-const OCCUPYING_SESSION_STATUSES = new Set<StudySessionStatus>([
-  "planned",
-  "in_progress",
-  "completed",
-]);
+const OCCUPYING_SESSION_STATUSES = new Set<StudySessionStatus>(["planned", "in_progress", "completed"]);
 
 interface PlannedStudySession {
   durationMinutes: number;
@@ -50,14 +34,10 @@ const clockToMinutes = (clock: string): number => {
   return hours * 60 + minutes;
 };
 
-const scheduleStudySessions = (
-  input: ScheduleStudySessionsInput
-): ScheduleStudySessionsResult => {
+const scheduleStudySessions = (input: ScheduleStudySessionsInput): ScheduleStudySessionsResult => {
   const lessons = orderStudyLessons(input.nodes);
   const occupied = new Set(
-    (input.existingSessions ?? [])
-      .filter((session) => OCCUPYING_SESSION_STATUSES.has(session.status))
-      .map((session) => session.planNodeId)
+    (input.existingSessions ?? []).filter((session) => OCCUPYING_SESSION_STATUSES.has(session.status)).map((session) => session.planNodeId)
   );
   const remaining = lessons.filter((lesson) => !occupied.has(lesson.id));
   const completedOrScheduled = new Set(occupied);
@@ -87,9 +67,7 @@ const scheduleStudySessions = (
         continue;
       }
       const prerequisitesReady = lesson.prerequisites.every(
-        (prerequisite) =>
-          completedOrScheduled.has(prerequisite) ||
-          scheduled.some((session) => session.planNodeId === prerequisite)
+        (prerequisite) => completedOrScheduled.has(prerequisite) || scheduled.some((session) => session.planNodeId === prerequisite)
       );
       if (!prerequisitesReady) {
         continue;
@@ -98,10 +76,7 @@ const scheduleStudySessions = (
         continue;
       }
 
-      const startClock = addMinutesToClock(
-        input.config.studyWindow.start,
-        offsetMinutes
-      );
+      const startClock = addMinutesToClock(input.config.studyWindow.start, offsetMinutes);
       const startMinutes = clockToMinutes(startClock);
       if (startMinutes + lesson.estimatedMinutes > windowEndMinutes) {
         continue;
@@ -133,11 +108,7 @@ const scheduleStudySessions = (
   return { sessions: scheduled, unscheduledLessonIds: unscheduled };
 };
 
-const countStudyDays = (input: {
-  endDate: string;
-  restDays: number[];
-  startDate: string;
-}): number => {
+const countStudyDays = (input: { endDate: string; restDays: number[]; startDate: string }): number => {
   let count = 0;
   let cursor = input.startDate;
   while (cursor <= input.endDate) {
@@ -150,35 +121,18 @@ const countStudyDays = (input: {
 };
 
 const compareSessions = (left: StudySession, right: StudySession): number =>
-  compareLocalDateTime(left.scheduledFor, right.scheduledFor) ||
-  left.createdAt.localeCompare(right.createdAt);
+  compareLocalDateTime(left.scheduledFor, right.scheduledFor) || left.createdAt.localeCompare(right.createdAt);
 
-const isStudySessionDue = (
-  session: Pick<StudySession, "scheduledFor" | "status">,
-  nowLocalDateTime: string
-): boolean =>
-  (session.status === "planned" || session.status === "in_progress") &&
-  compareLocalDateTime(session.scheduledFor, nowLocalDateTime) <= 0;
+const isStudySessionDue = (session: Pick<StudySession, "scheduledFor" | "status">, nowLocalDateTime: string): boolean =>
+  (session.status === "planned" || session.status === "in_progress") && compareLocalDateTime(session.scheduledFor, nowLocalDateTime) <= 0;
 
-const selectNextStudySession = (input: {
-  nowLocalDateTime: string;
-  sessions: StudySession[];
-}): StudySession | null => {
-  const actionable = input.sessions
-    .filter(
-      (session) =>
-        session.status === "planned" || session.status === "in_progress"
-    )
-    .sort(compareSessions);
-  const due = actionable.find((session) =>
-    isStudySessionDue(session, input.nowLocalDateTime)
-  );
+const selectNextStudySession = (input: { nowLocalDateTime: string; sessions: StudySession[] }): StudySession | null => {
+  const actionable = input.sessions.filter((session) => session.status === "planned" || session.status === "in_progress").sort(compareSessions);
+  const due = actionable.find((session) => isStudySessionDue(session, input.nowLocalDateTime));
   return due ?? actionable[0] ?? null;
 };
 
-const groupSessionsByLocalDate = (
-  sessions: StudySession[]
-): Map<string, StudySession[]> => {
+const groupSessionsByLocalDate = (sessions: StudySession[]): Map<string, StudySession[]> => {
   const grouped = new Map<string, StudySession[]>();
   for (const session of sessions) {
     const localDate = localDateOf(session.scheduledFor);
@@ -189,16 +143,5 @@ const groupSessionsByLocalDate = (
   return grouped;
 };
 
-export type {
-  PlannedStudySession,
-  ScheduleStudySessionsInput,
-  ScheduleStudySessionsResult,
-};
-export {
-  compareSessions,
-  countStudyDays,
-  groupSessionsByLocalDate,
-  isStudySessionDue,
-  scheduleStudySessions,
-  selectNextStudySession,
-};
+export type { PlannedStudySession, ScheduleStudySessionsInput, ScheduleStudySessionsResult };
+export { compareSessions, countStudyDays, groupSessionsByLocalDate, isStudySessionDue, scheduleStudySessions, selectNextStudySession };

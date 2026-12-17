@@ -1,10 +1,11 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@effect/vitest";
+import { Schema } from "effect";
 
 import { runtimeSurfaceSchema, surfacePolicySchema } from "./surface";
 
 describe("runtime surface contracts", () => {
   test("parses the public-safe surface policy", () => {
-    const parsed = surfacePolicySchema.parse({
+    const parsed = Schema.decodeUnknownSync(surfacePolicySchema)({
       surface: "chat_public_safe",
       allowMemoryRecall: false,
       allowMemoryWrite: false,
@@ -19,6 +20,6 @@ describe("runtime surface contracts", () => {
   });
 
   test("rejects unknown runtime surfaces", () => {
-    expect(() => runtimeSurfaceSchema.parse("discord_unsafe")).toThrow();
+    expect(() => Schema.decodeUnknownSync(runtimeSurfaceSchema)("discord_unsafe")).toThrow();
   });
 });

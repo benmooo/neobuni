@@ -4,7 +4,6 @@ import { api } from "@/lib/api";
 
 export const Route = createFileRoute("/_app/chat/")({
   beforeLoad: async ({ location }) => {
-    // 已经在具体对话页面，不再重定向
     if (location.pathname !== "/chat") {
       return;
     }
@@ -19,7 +18,6 @@ export const Route = createFileRoute("/_app/chat/")({
       });
     }
 
-    // No conversations — create a default one
     const now = new Date();
     const title = new Intl.DateTimeFormat("zh-CN", {
       month: "numeric",

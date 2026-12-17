@@ -1,25 +1,28 @@
-import { z } from "zod";
+import { defaulted, isoDateTimeString, literals, Schema, standardSchema, trimmedString } from "../schema";
 
-const conversationCreateSchema = z.object({
-  title: z.string().trim().min(1).max(120),
-  modelKey: z.string().trim().min(1).max(120).default("default"),
-});
+const conversationCreateFields = {
+  title: trimmedString({ min: 1, max: 120 }),
+  modelKey: defaulted(trimmedString({ min: 1, max: 120 }), "default"),
+} satisfies Schema.Struct.Fields;
 
-const conversationSchema = conversationCreateSchema.extend({
-  id: z.string(),
-  profileId: z.string(),
-  hidden: z.boolean().default(false),
-  status: z.enum(["active", "archived"]).default("active"),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
-});
+const conversationCreateSchema = standardSchema(Schema.Struct(conversationCreateFields));
 
-const conversationUpdateSchema = z.object({
-  title: z.string().trim().min(1).max(120),
-});
+const conversationSchema = standardSchema(
+  Schema.Struct({
+    ...conversationCreateFields,
+    id: Schema.String,
+    profileId: Schema.String,
+    hidden: defaulted(Schema.Boolean, false),
+    status: defaulted(literals(["active", "archived"]), "active"),
+    createdAt: isoDateTimeString,
+    updatedAt: isoDateTimeString,
+  })
+);
 
-export {
-  conversationCreateSchema,
-  conversationSchema,
-  conversationUpdateSchema,
-};
+const conversationUpdateSchema = standardSchema(
+  Schema.Struct({
+    title: trimmedString({ min: 1, max: 120 }),
+  })
+);
+
+export { conversationCreateSchema, conversationSchema, conversationUpdateSchema };

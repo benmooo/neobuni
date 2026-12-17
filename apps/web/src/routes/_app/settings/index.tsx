@@ -1,32 +1,10 @@
-import type {
-  AddressingMode,
-  ClosenessLevel,
-  InitiativeLevel,
-  IntimacySignal,
-  RelationshipFlavor,
-  SoulConfig,
-  VerbosityLevel,
-} from "@neobuni/contracts";
-import {
-  type agentConfigSchema,
-  type profileSchema,
-  profileUpdateInputSchema,
-} from "@neobuni/contracts";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@neobuni/ui/components/alert";
+import type { AddressingMode, ClosenessLevel, InitiativeLevel, IntimacySignal, RelationshipFlavor, SoulConfig, VerbosityLevel } from "@neobuni/contracts";
+import { type agentConfigSchema, type profileSchema, profileUpdateInputSchema } from "@neobuni/contracts";
+import { Alert, AlertDescription, AlertTitle } from "@neobuni/ui/components/alert";
 import { Button } from "@neobuni/ui/components/button";
 import { Card, CardContent } from "@neobuni/ui/components/card";
 import { Input } from "@neobuni/ui/components/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@neobuni/ui/components/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@neobuni/ui/components/select";
 import { Slider } from "@neobuni/ui/components/slider";
 import { Switch } from "@neobuni/ui/components/switch";
 import { Textarea } from "@neobuni/ui/components/textarea";
@@ -36,42 +14,28 @@ import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import { z } from "zod";
 import { BuniAvatar } from "@/components/chat/BuniAvatar";
 import { useChatDisplayPreferences } from "@/components/chat/chat-display-preferences";
 import { FormFieldBlock } from "@/components/form/FormFieldBlock";
 import { PageHeader } from "@/components/PageHeader";
 import { DiscordSection } from "@/features/settings/discord-section";
 import { FeishuSection } from "@/features/settings/feishu-section";
-import {
-  ChatProviderSection,
-  MemoryEmbeddingSection,
-  MemoryReasoningSection,
-  WebSearchSection,
-} from "@/features/settings/provider-sections";
+import { ChatProviderSection, MemoryEmbeddingSection, MemoryReasoningSection, WebSearchSection } from "@/features/settings/provider-sections";
 import { QqSection } from "@/features/settings/qq-section";
-import {
-  FieldHint,
-  getMutationErrorMessage,
-  Section,
-  SectionGroup,
-  SummaryChip,
-} from "@/features/settings/shared";
+import { FieldHint, getMutationErrorMessage, Section, SectionGroup, SummaryChip } from "@/features/settings/shared";
 import { TelegramSection } from "@/features/settings/telegram-section";
 import { StudySettingsSection } from "@/features/study/study-settings-section";
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
-import {
-  blurThenChangeValidation,
-  readValidationMessage,
-} from "@/lib/form-errors";
+import { readValidationMessage, schemaValidation } from "@/lib/form-errors";
+import { checkAgainst, checkIssues, literals, refine, Schema, trimmedString } from "@/lib/schema";
 
 export const Route = createFileRoute("/_app/settings/")({
   component: SettingsPage,
 });
 
-type Profile = z.infer<typeof profileSchema>;
-type AgentConfig = z.infer<typeof agentConfigSchema>;
+type Profile = (typeof profileSchema)["Type"];
+type AgentConfig = (typeof agentConfigSchema)["Type"];
 
 interface SoulRelationshipOption {
   hint: string;
@@ -85,14 +49,7 @@ interface SoulLevelOption<T extends string> {
   value: T;
 }
 
-type SettingsCategoryKey =
-  | "account"
-  | "appearance"
-  | "buni"
-  | "profile"
-  | "models"
-  | "study"
-  | "integrations";
+type SettingsCategoryKey = "account" | "appearance" | "buni" | "profile" | "models" | "study" | "integrations";
 
 const THEMES: { key: Theme; label: string; description: string }[] = [
   {
@@ -241,14 +198,10 @@ const fetchSoulConfig = async () => await api.config.soul.get();
 
 const fetchProfile = async () => await api.profile.get();
 
-const getSelectedOption = <T extends string>(
-  value: T,
-  options: SoulLevelOption<T>[]
-) => options.find((option) => option.value === value) ?? options[0];
+const getSelectedOption = <T extends string>(value: T, options: SoulLevelOption<T>[]) => options.find((option) => option.value === value) ?? options[0];
 
 const getSelectedRelationshipFlavor = (value: RelationshipFlavor) =>
-  relationshipFlavorOptions.find((option) => option.value === value) ??
-  relationshipFlavorOptions[0];
+  relationshipFlavorOptions.find((option) => option.value === value) ?? relationshipFlavorOptions[0];
 
 const isHttpUrl = (value: string) => {
   try {
@@ -268,10 +221,7 @@ const readFileAsDataUrl = async (file: File) =>
   new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("读取图片失败。"));
-    reader.onload = () =>
-      typeof reader.result === "string"
-        ? resolve(reader.result)
-        : reject(new Error("读取图片失败。"));
+    reader.onload = () => (typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("读取图片失败。")));
     reader.readAsDataURL(file);
   });
 
@@ -324,10 +274,7 @@ const intimacyOrder: Record<IntimacySignal, number> = {
   moderate: 5,
 };
 
-const getSliderValue = (
-  values: number | number[] | readonly number[] | undefined,
-  fallback: number
-) => {
+const getSliderValue = (values: number | number[] | readonly number[] | undefined, fallback: number) => {
   if (Array.isArray(values)) {
     return values[0] ?? fallback;
   }
@@ -339,100 +286,58 @@ const getSliderValue = (
   return fallback;
 };
 
-const profileTimezoneFormSchema = z
-  .object({
-    timezone: z.string().trim().max(80),
-  })
-  .superRefine((value, ctx) => {
-    const result = profileUpdateInputSchema.safeParse({
-      timezone: value.timezone.length > 0 ? value.timezone : null,
-    });
+const profileTimezoneFormSchema = checkAgainst(Schema.Struct({ timezone: trimmedString({ max: 80 }) }), profileUpdateInputSchema, (value) => ({
+  timezone: value.timezone.length > 0 ? value.timezone : null,
+}));
 
-    if (!result.success) {
-      result.error.issues.forEach((issue) => {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: issue.path,
-          message: issue.message,
-        });
-      });
-    }
-  });
-
-const buniIdentityFormSchema = z.object({
-  aiName: z.string().trim().min(1).max(80),
-  avatarUri: z
-    .string()
-    .trim()
-    .max(1_000_000)
-    .refine(
-      (value) =>
-        value.length === 0 ||
-        value.startsWith("data:image/") ||
-        isHttpUrl(value),
-      {
-        message: "头像需要为空、图片链接，或本地上传后生成的图片数据。",
-      }
-    ),
+const buniIdentityFormSchema = Schema.Struct({
+  aiName: trimmedString({ min: 1, max: 80 }),
+  avatarUri: refine(
+    Schema.Trim.check(Schema.isMaxLength(1_000_000)),
+    (value) => value.length === 0 || value.startsWith("data:image/") || isHttpUrl(value),
+    "头像需要为空、图片链接，或本地上传后生成的图片数据。"
+  ),
 });
 
-const soulFormSchema = z
-  .object({
-    relationshipFlavor: z.enum([
-      "soft_companion",
-      "light_romantic",
-      "caregiver_like",
-    ]),
-    closenessLevel: z.enum(["low", "medium", "high"]),
-    initiativeLevel: z.enum(["low", "medium", "high"]),
-    playfulness: z.number().min(0).max(1),
-    directness: z.number().min(0).max(1),
-    verbosity: z.enum(["low", "medium", "high"]),
-    defaultIntimacy: z.enum([
-      "none",
-      "low",
-      "subtle",
-      "low_to_medium",
-      "medium",
-      "moderate",
-    ]),
-    maxIntimacy: z.enum([
-      "none",
-      "low",
-      "subtle",
-      "low_to_medium",
-      "medium",
-      "moderate",
-    ]),
-    addressingMode: z.enum(["user_name", "preferred_name"]),
-    preferredAddress: z.string().trim().max(80),
-  })
-  .superRefine((value, ctx) => {
-    if (
-      intimacyOrder[value.defaultIntimacy] > intimacyOrder[value.maxIntimacy]
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+const intimacyLevels = ["none", "low", "subtle", "low_to_medium", "medium", "moderate"] as const;
+
+const soulFormSchema = checkIssues(
+  Schema.Struct({
+    relationshipFlavor: literals(["soft_companion", "light_romantic", "caregiver_like"]),
+    closenessLevel: literals(["low", "medium", "high"]),
+    initiativeLevel: literals(["low", "medium", "high"]),
+    playfulness: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+    directness: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+    verbosity: literals(["low", "medium", "high"]),
+    defaultIntimacy: literals(intimacyLevels),
+    maxIntimacy: literals(intimacyLevels),
+    addressingMode: literals(["user_name", "preferred_name"]),
+    preferredAddress: trimmedString({ max: 80 }),
+  }),
+  (value) => {
+    const issues: Schema.FilterIssue[] = [];
+
+    if (intimacyOrder[value.defaultIntimacy] > intimacyOrder[value.maxIntimacy]) {
+      issues.push({
         path: ["maxIntimacy"],
-        message: "默认亲密度不能高于“无明确回应时的上限”。",
+        issue: "默认亲密度不能高于“无明确回应时的上限”。",
       });
     }
 
-    if (
-      value.addressingMode === "preferred_name" &&
-      value.preferredAddress.length === 0
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+    if (value.addressingMode === "preferred_name" && value.preferredAddress.length === 0) {
+      issues.push({
         path: ["preferredAddress"],
-        message: "选择“指定称呼”时，需要填写一个称呼。",
+        issue: "选择“指定称呼”时，需要填写一个称呼。",
       });
     }
-  });
 
-const userProfileFormSchema = z.object({
-  userName: z.string().trim().min(1).max(80),
-  userPersona: z.string().trim().max(6000),
+    return issues;
+  }
+);
+
+const userProfileFormSchema = Schema.Struct({
+  userName: trimmedString({ min: 1, max: 80 }),
+  userPersona: trimmedString({ max: 6000 }),
 });
 
 function ThemeSection() {
@@ -450,16 +355,7 @@ function ThemeSection() {
             variant={theme === key ? "default" : "outline"}
           >
             <span>{label}</span>
-            <span
-              className={cn(
-                "whitespace-normal text-[11px]",
-                theme === key
-                  ? "text-primary-foreground/80"
-                  : "text-muted-foreground"
-              )}
-            >
-              {description}
-            </span>
+            <span className={cn("whitespace-normal text-[11px]", theme === key ? "text-primary-foreground/80" : "text-muted-foreground")}>{description}</span>
           </Button>
         ))}
       </div>
@@ -476,34 +372,23 @@ function ChatDisplaySection() {
   const { showThinking, setShowThinking } = useChatDisplayPreferences();
 
   return (
-    <Section
-      description="控制聊天页里推理过程和工具过程的展示方式。"
-      title="聊天展示"
-    >
+    <Section description="控制聊天页里推理过程和工具过程的展示方式。" title="聊天展示">
       <Card size="sm">
         <CardContent className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="font-medium text-foreground text-sm">
-              显示思考过程
-            </div>
-            <div className="mt-1 text-muted-foreground text-xs">
-              关闭时只保留“正在思考”的状态文案；开启后 assistant
-              消息会显示折叠的 thinking block。
-            </div>
+            <div className="font-medium text-foreground text-sm">显示思考过程</div>
+            <div className="mt-1 text-muted-foreground text-xs">关闭时只保留“正在思考”的状态文案；开启后 assistant 消息会显示折叠的 thinking block。</div>
           </div>
           <Switch checked={showThinking} onCheckedChange={setShowThinking} />
         </CardContent>
       </Card>
 
-      <FieldHint>
-        这是当前设备的本地显示偏好，不会影响模型行为，也不会同步到其他设备。
-      </FieldHint>
+      <FieldHint>这是当前设备的本地显示偏好，不会影响模型行为，也不会同步到其他设备。</FieldHint>
     </Section>
   );
 }
 
-const getCurrentBrowserTimezone = () =>
-  Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+const getCurrentBrowserTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
 function ProfileTimezoneSection() {
   const queryClient = useQueryClient();
@@ -516,14 +401,9 @@ function ProfileTimezoneSection() {
 
   if (isLoading || !profile) {
     return (
-      <Section
-        description="这是 reminder scheduling 和时间推算的首选时区来源。未设置时，才会回退到当前设备时区或 server 默认值。"
-        title="Profile 时区"
-      >
+      <Section description="这是 reminder scheduling 和时间推算的首选时区来源。未设置时，才会回退到当前设备时区或 server 默认值。" title="Profile 时区">
         <Card size="sm">
-          <CardContent className="text-muted-foreground text-sm">
-            加载中…
-          </CardContent>
+          <CardContent className="text-muted-foreground text-sm">加载中…</CardContent>
         </Card>
       </Section>
     );
@@ -542,21 +422,12 @@ function ProfileTimezoneSection() {
   );
 }
 
-function ProfileTimezoneForm({
-  profile,
-  deviceTimezone,
-  onSaved,
-}: {
-  profile: Profile;
-  deviceTimezone: string;
-  onSaved: () => void;
-}) {
+function ProfileTimezoneForm({ profile, deviceTimezone, onSaved }: { profile: Profile; deviceTimezone: string; onSaved: () => void }) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const save = useMutation({
     mutationFn: async (value: { timezone: string }) => {
       await api.profile.update({
-        timezone:
-          value.timezone.trim().length > 0 ? value.timezone.trim() : null,
+        timezone: value.timezone.trim().length > 0 ? value.timezone.trim() : null,
       });
     },
     onSuccess: onSaved,
@@ -566,7 +437,7 @@ function ProfileTimezoneForm({
     defaultValues: {
       timezone: profile.timezone ?? "",
     },
-    ...blurThenChangeValidation(profileTimezoneFormSchema),
+    ...schemaValidation(profileTimezoneFormSchema),
     onSubmit: async ({ value }) => {
       setSubmitError(null);
 
@@ -579,10 +450,7 @@ function ProfileTimezoneForm({
   });
 
   return (
-    <Section
-      description="这是 reminder scheduling 和时间推算的首选时区来源。未设置时，才会回退到当前设备时区或 server 默认值。"
-      title="Profile 时区"
-    >
+    <Section description="这是 reminder scheduling 和时间推算的首选时区来源。未设置时，才会回退到当前设备时区或 server 默认值。" title="Profile 时区">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <SummaryChip label="Profile ID" value={profile?.id ?? "加载中…"} />
         <SummaryChip label="当前保存" value={profile?.timezone ?? "未设置"} />
@@ -600,11 +468,7 @@ function ProfileTimezoneForm({
         <form.Field name="timezone">
           {(field) => (
             <FormFieldBlock
-              error={
-                field.state.meta.isTouched
-                  ? readValidationMessage(field.state.meta.errors)
-                  : null
-              }
+              error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null}
               hint="使用 IANA timezone，例如 `Asia/Shanghai`、`America/Los_Angeles`。"
               label="Timezone"
             >
@@ -618,22 +482,14 @@ function ProfileTimezoneForm({
           )}
         </form.Field>
 
-        {submitError ? (
-          <FieldHint tone="destructive">{submitError}</FieldHint>
-        ) : null}
+        {submitError ? <FieldHint tone="destructive">{submitError}</FieldHint> : null}
 
         <div className="flex items-center justify-between gap-3">
-          <Button
-            onClick={() => form.setFieldValue("timezone", deviceTimezone)}
-            type="button"
-            variant="outline"
-          >
+          <Button onClick={() => form.setFieldValue("timezone", deviceTimezone)} type="button" variant="outline">
             使用当前设备时区
           </Button>
 
-          <form.Subscribe
-            selector={(state) => [state.canSubmit, state.isSubmitting]}
-          >
+          <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
             {([canSubmit, isSubmitting]) => (
               <Button disabled={!canSubmit} size="sm" type="submit">
                 {isSubmitting ? "保存中…" : "保存"}
@@ -655,14 +511,9 @@ function BuniIdentitySection() {
 
   if (isLoading || !config) {
     return (
-      <Section
-        description="名字和头像都属于视觉身份层，不进入 soul runtime。"
-        title="Buni 形象"
-      >
+      <Section description="名字和头像都属于视觉身份层，不进入 soul runtime。" title="Buni 形象">
         <Card size="sm">
-          <CardContent className="text-muted-foreground text-sm">
-            加载中…
-          </CardContent>
+          <CardContent className="text-muted-foreground text-sm">加载中…</CardContent>
         </Card>
       </Section>
     );
@@ -679,17 +530,9 @@ function BuniIdentitySection() {
   );
 }
 
-function BuniIdentityForm({
-  config,
-  onSaved,
-}: {
-  config: AgentConfig;
-  onSaved: () => void;
-}) {
+function BuniIdentityForm({ config, onSaved }: { config: AgentConfig; onSaved: () => void }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [avatarLinkInput, setAvatarLinkInput] = useState(
-    config.avatarUri?.startsWith("http") ? config.avatarUri : ""
-  );
+  const [avatarLinkInput, setAvatarLinkInput] = useState(config.avatarUri?.startsWith("http") ? config.avatarUri : "");
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const [isProcessingAvatar, setIsProcessingAvatar] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -710,7 +553,7 @@ function BuniIdentityForm({
       aiName: config.aiName ?? "Buni",
       avatarUri: config.avatarUri ?? "",
     },
-    ...blurThenChangeValidation(buniIdentityFormSchema),
+    ...schemaValidation(buniIdentityFormSchema),
     onSubmit: async ({ value }) => {
       setSubmitError(null);
 
@@ -722,9 +565,7 @@ function BuniIdentityForm({
     },
   });
 
-  const handleAvatarFileChange = async (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
+  const handleAvatarFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
 
     if (!file) {
@@ -739,11 +580,7 @@ function BuniIdentityForm({
       form.setFieldValue("avatarUri", compressedAvatarUri);
       setAvatarLinkInput("");
     } catch (error) {
-      setAvatarError(
-        error instanceof Error
-          ? error.message
-          : "处理头像失败，请换一张图重试。"
-      );
+      setAvatarError(error instanceof Error ? error.message : "处理头像失败，请换一张图重试。");
     } finally {
       setIsProcessingAvatar(false);
       event.target.value = "";
@@ -776,23 +613,13 @@ function BuniIdentityForm({
   };
 
   return (
-    <Section
-      description="名字和头像都属于视觉身份层，不进入 soul runtime。"
-      title="Buni 形象"
-    >
+    <Section description="名字和头像都属于视觉身份层，不进入 soul runtime。" title="Buni 形象">
       <Card size="sm">
         <CardContent className="flex items-center gap-4">
-          <BuniAvatar
-            aiName={form.state.values.aiName}
-            avatarUri={form.state.values.avatarUri}
-            fallbackClassName="text-sm"
-            size="lg"
-          />
+          <BuniAvatar aiName={form.state.values.aiName} avatarUri={form.state.values.avatarUri} fallbackClassName="text-sm" size="lg" />
           <div className="min-w-0 flex-1">
             <div className="font-medium text-foreground text-sm">头像预览</div>
-            <div className="mt-1 text-muted-foreground text-xs">
-              未设置时会回退到默认头像。上传图片会在本地压缩后再保存。
-            </div>
+            <div className="mt-1 text-muted-foreground text-xs">未设置时会回退到默认头像。上传图片会在本地压缩后再保存。</div>
           </div>
         </CardContent>
       </Card>
@@ -815,39 +642,17 @@ function BuniIdentityForm({
       >
         <form.Field name="aiName">
           {(field) => (
-            <FormFieldBlock
-              error={
-                field.state.meta.isTouched
-                  ? readValidationMessage(field.state.meta.errors)
-                  : null
-              }
-              label="名字"
-            >
-              <Input
-                onBlur={field.handleBlur}
-                onChange={(event) => field.handleChange(event.target.value)}
-                placeholder="Buni"
-                value={field.state.value}
-              />
+            <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="名字">
+              <Input onBlur={field.handleBlur} onChange={(event) => field.handleChange(event.target.value)} placeholder="Buni" value={field.state.value} />
             </FormFieldBlock>
           )}
         </form.Field>
 
         <div className="flex flex-wrap gap-2">
-          <Button
-            disabled={isProcessingAvatar}
-            onClick={() => fileInputRef.current?.click()}
-            type="button"
-            variant="outline"
-          >
+          <Button disabled={isProcessingAvatar} onClick={() => fileInputRef.current?.click()} type="button" variant="outline">
             {isProcessingAvatar ? "处理图片中…" : "选择本地图片"}
           </Button>
-          <Button
-            disabled={isProcessingAvatar}
-            onClick={resetAvatar}
-            type="button"
-            variant="outline"
-          >
+          <Button disabled={isProcessingAvatar} onClick={resetAvatar} type="button" variant="outline">
             重置头像
           </Button>
         </div>
@@ -855,11 +660,7 @@ function BuniIdentityForm({
         <form.Field name="avatarUri">
           {(field) => (
             <FormFieldBlock
-              error={
-                field.state.meta.isTouched
-                  ? readValidationMessage(field.state.meta.errors)
-                  : null
-              }
+              error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null}
               hint="支持 `png`、`jpg`、`webp`，也支持直接粘贴远程图片链接。"
               label="图片链接"
             >
@@ -870,11 +671,7 @@ function BuniIdentityForm({
                   placeholder="https://example.com/buni-avatar.webp"
                   value={avatarLinkInput}
                 />
-                <Button
-                  onClick={applyAvatarLink}
-                  type="button"
-                  variant="outline"
-                >
+                <Button onClick={applyAvatarLink} type="button" variant="outline">
                   使用链接
                 </Button>
               </div>
@@ -882,23 +679,12 @@ function BuniIdentityForm({
           )}
         </form.Field>
 
-        {avatarError ? (
-          <FieldHint tone="destructive">{avatarError}</FieldHint>
-        ) : null}
-        {submitError ? (
-          <FieldHint tone="destructive">{submitError}</FieldHint>
-        ) : null}
+        {avatarError ? <FieldHint tone="destructive">{avatarError}</FieldHint> : null}
+        {submitError ? <FieldHint tone="destructive">{submitError}</FieldHint> : null}
 
-        <form.Subscribe
-          selector={(state) => [state.canSubmit, state.isSubmitting]}
-        >
+        <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
           {([canSubmit, isSubmitting]) => (
-            <Button
-              className="self-end"
-              disabled={!canSubmit}
-              size="sm"
-              type="submit"
-            >
+            <Button className="self-end" disabled={!canSubmit} size="sm" type="submit">
               {isSubmitting ? "保存中…" : "保存"}
             </Button>
           )}
@@ -917,14 +703,9 @@ function SoulSection() {
 
   if (isLoading || !config) {
     return (
-      <Section
-        description="这里只开放能被稳定理解的 Soul 字段。守护评估、stance 切换和 response planner 继续由系统内核管理。"
-        title="灵魂设定"
-      >
+      <Section description="这里只开放能被稳定理解的 Soul 字段。守护评估、stance 切换和 response planner 继续由系统内核管理。" title="灵魂设定">
         <Card size="sm">
-          <CardContent className="text-muted-foreground text-sm">
-            加载中…
-          </CardContent>
+          <CardContent className="text-muted-foreground text-sm">加载中…</CardContent>
         </Card>
       </Section>
     );
@@ -941,16 +722,10 @@ function SoulSection() {
   );
 }
 
-function SoulSectionForm({
-  config,
-  onSaved,
-}: {
-  config: SoulConfig;
-  onSaved: () => void;
-}) {
+function SoulSectionForm({ config, onSaved }: { config: SoulConfig; onSaved: () => void }) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const save = useMutation({
-    mutationFn: async (value: z.infer<typeof soulFormSchema>) => {
+    mutationFn: async (value: (typeof soulFormSchema)["Type"]) => {
       await api.config.soul.update({
         name: config.name,
         temperament: {
@@ -996,7 +771,7 @@ function SoulSectionForm({
       addressingMode: config.expression.addressing.mode,
       preferredAddress: config.expression.addressing.preferredName,
     },
-    ...blurThenChangeValidation(soulFormSchema),
+    ...schemaValidation(soulFormSchema),
     onSubmit: async ({ value }) => {
       setSubmitError(null);
 
@@ -1008,39 +783,16 @@ function SoulSectionForm({
     },
   });
 
-  const selectedRelationshipFlavor = getSelectedRelationshipFlavor(
-    form.state.values.relationshipFlavor
-  );
-  const selectedCloseness = getSelectedOption(
-    form.state.values.closenessLevel,
-    closenessOptions
-  );
-  const selectedInitiative = getSelectedOption(
-    form.state.values.initiativeLevel,
-    initiativeOptions
-  );
-  const selectedVerbosity = getSelectedOption(
-    form.state.values.verbosity,
-    verbosityOptions
-  );
-  const selectedDefaultIntimacy = getSelectedOption(
-    form.state.values.defaultIntimacy,
-    intimacyOptions
-  );
-  const selectedMaxIntimacy = getSelectedOption(
-    form.state.values.maxIntimacy,
-    intimacyOptions
-  );
-  const selectedAddressingMode = getSelectedOption(
-    form.state.values.addressingMode,
-    addressingModeOptions
-  );
+  const selectedRelationshipFlavor = getSelectedRelationshipFlavor(form.state.values.relationshipFlavor);
+  const selectedCloseness = getSelectedOption(form.state.values.closenessLevel, closenessOptions);
+  const selectedInitiative = getSelectedOption(form.state.values.initiativeLevel, initiativeOptions);
+  const selectedVerbosity = getSelectedOption(form.state.values.verbosity, verbosityOptions);
+  const selectedDefaultIntimacy = getSelectedOption(form.state.values.defaultIntimacy, intimacyOptions);
+  const selectedMaxIntimacy = getSelectedOption(form.state.values.maxIntimacy, intimacyOptions);
+  const selectedAddressingMode = getSelectedOption(form.state.values.addressingMode, addressingModeOptions);
 
   return (
-    <Section
-      description="这里只开放能被稳定理解的 Soul 字段。守护评估、stance 切换和 response planner 继续由系统内核管理。"
-      title="灵魂设定"
-    >
+    <Section description="这里只开放能被稳定理解的 Soul 字段。守护评估、stance 切换和 response planner 继续由系统内核管理。" title="灵魂设定">
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => {
@@ -1053,12 +805,7 @@ function SoulSectionForm({
           <form.Field name="relationshipFlavor">
             {(field) => (
               <FormFieldBlock label="关系风格">
-                <Select
-                  onValueChange={(value) =>
-                    value && field.handleChange(value as RelationshipFlavor)
-                  }
-                  value={field.state.value}
-                >
+                <Select onValueChange={(value) => value && field.handleChange(value as RelationshipFlavor)} value={field.state.value}>
                   <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -1077,12 +824,7 @@ function SoulSectionForm({
           <form.Field name="closenessLevel">
             {(field) => (
               <FormFieldBlock label="亲近程度">
-                <Select
-                  onValueChange={(value) =>
-                    value && field.handleChange(value as ClosenessLevel)
-                  }
-                  value={field.state.value}
-                >
+                <Select onValueChange={(value) => value && field.handleChange(value as ClosenessLevel)} value={field.state.value}>
                   <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -1101,12 +843,7 @@ function SoulSectionForm({
           <form.Field name="initiativeLevel">
             {(field) => (
               <FormFieldBlock label="主动性">
-                <Select
-                  onValueChange={(value) =>
-                    value && field.handleChange(value as InitiativeLevel)
-                  }
-                  value={field.state.value}
-                >
+                <Select onValueChange={(value) => value && field.handleChange(value as InitiativeLevel)} value={field.state.value}>
                   <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -1129,38 +866,16 @@ function SoulSectionForm({
 
         <form.Field name="playfulness">
           {(field) => (
-            <FormFieldBlock
-              hint="越高越容易出现轻松、调皮的表达；越低越稳、更收着说。"
-              label="轻松感"
-            >
-              <Slider
-                max={1}
-                min={0}
-                onValueChange={(values) =>
-                  field.handleChange(getSliderValue(values, 0.4))
-                }
-                step={0.05}
-                value={[field.state.value]}
-              />
+            <FormFieldBlock hint="越高越容易出现轻松、调皮的表达；越低越稳、更收着说。" label="轻松感">
+              <Slider max={1} min={0} onValueChange={(values) => field.handleChange(getSliderValue(values, 0.4))} step={0.05} value={[field.state.value]} />
             </FormFieldBlock>
           )}
         </form.Field>
 
         <form.Field name="directness">
           {(field) => (
-            <FormFieldBlock
-              hint="越高越直接、越少绕弯；越低越委婉、更柔和。"
-              label="直给程度"
-            >
-              <Slider
-                max={1}
-                min={0}
-                onValueChange={(values) =>
-                  field.handleChange(getSliderValue(values, 0.35))
-                }
-                step={0.05}
-                value={[field.state.value]}
-              />
+            <FormFieldBlock hint="越高越直接、越少绕弯；越低越委婉、更柔和。" label="直给程度">
+              <Slider max={1} min={0} onValueChange={(values) => field.handleChange(getSliderValue(values, 0.35))} step={0.05} value={[field.state.value]} />
             </FormFieldBlock>
           )}
         </form.Field>
@@ -1168,12 +883,7 @@ function SoulSectionForm({
         <form.Field name="verbosity">
           {(field) => (
             <FormFieldBlock label="回复篇幅">
-              <Select
-                onValueChange={(value) =>
-                  value && field.handleChange(value as VerbosityLevel)
-                }
-                value={field.state.value}
-              >
+              <Select onValueChange={(value) => value && field.handleChange(value as VerbosityLevel)} value={field.state.value}>
                 <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
@@ -1195,12 +905,7 @@ function SoulSectionForm({
           <form.Field name="defaultIntimacy">
             {(field) => (
               <FormFieldBlock label="默认亲密度">
-                <Select
-                  onValueChange={(value) =>
-                    value && field.handleChange(value as IntimacySignal)
-                  }
-                  value={field.state.value}
-                >
+                <Select onValueChange={(value) => value && field.handleChange(value as IntimacySignal)} value={field.state.value}>
                   <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -1218,20 +923,8 @@ function SoulSectionForm({
 
           <form.Field name="maxIntimacy">
             {(field) => (
-              <FormFieldBlock
-                error={
-                  field.state.meta.isTouched
-                    ? readValidationMessage(field.state.meta.errors)
-                    : null
-                }
-                label="无明确回应时的上限"
-              >
-                <Select
-                  onValueChange={(value) =>
-                    value && field.handleChange(value as IntimacySignal)
-                  }
-                  value={field.state.value}
-                >
+              <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="无明确回应时的上限">
+                <Select onValueChange={(value) => value && field.handleChange(value as IntimacySignal)} value={field.state.value}>
                   <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -1255,12 +948,7 @@ function SoulSectionForm({
           <form.Field name="addressingMode">
             {(field) => (
               <FormFieldBlock label="称呼方式">
-                <Select
-                  onValueChange={(value) =>
-                    value && field.handleChange(value as AddressingMode)
-                  }
-                  value={field.state.value}
-                >
+                <Select onValueChange={(value) => value && field.handleChange(value as AddressingMode)} value={field.state.value}>
                   <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -1278,18 +966,9 @@ function SoulSectionForm({
 
           <form.Field name="preferredAddress">
             {(field) => (
-              <FormFieldBlock
-                error={
-                  field.state.meta.isTouched
-                    ? readValidationMessage(field.state.meta.errors)
-                    : null
-                }
-                label="指定称呼"
-              >
+              <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="指定称呼">
                 <Input
-                  disabled={
-                    form.state.values.addressingMode !== "preferred_name"
-                  }
+                  disabled={form.state.values.addressingMode !== "preferred_name"}
                   onBlur={field.handleBlur}
                   onChange={(event) => field.handleChange(event.target.value)}
                   placeholder="比如：宝宝、小A、阿卡"
@@ -1301,57 +980,29 @@ function SoulSectionForm({
         </div>
 
         <FieldHint>{selectedAddressingMode.hint}</FieldHint>
-        {form.state.values.addressingMode === "preferred_name" &&
-        form.state.values.preferredAddress.trim().length > 0 ? (
-          <FieldHint>
-            Buni 会优先用 “{form.state.values.preferredAddress.trim()}”
-            来称呼你。
-          </FieldHint>
+        {form.state.values.addressingMode === "preferred_name" && form.state.values.preferredAddress.trim().length > 0 ? (
+          <FieldHint>Buni 会优先用 “{form.state.values.preferredAddress.trim()}” 来称呼你。</FieldHint>
         ) : null}
 
         <Alert>
           <AlertTitle>灵魂摘要</AlertTitle>
           <AlertDescription className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2">
-            <SummaryChip
-              label="关系角色"
-              value="温柔陪伴者（gentle_companion）"
-            />
+            <SummaryChip label="关系角色" value="温柔陪伴者（gentle_companion）" />
             <SummaryChip label="守护策略" value="默认克制，异常时升级守护" />
-            <SummaryChip
-              label="当前关系风格"
-              value={selectedRelationshipFlavor.label}
-            />
+            <SummaryChip label="当前关系风格" value={selectedRelationshipFlavor.label} />
             <SummaryChip label="当前亲近程度" value={selectedCloseness.label} />
             <SummaryChip label="当前主动性" value={selectedInitiative.label} />
-            <SummaryChip
-              label="默认亲密度"
-              value={selectedDefaultIntimacy.label}
-            />
-            <SummaryChip
-              label="称呼方式"
-              value={selectedAddressingMode.label}
-            />
-            <SummaryChip
-              label="驱动顺序"
-              value="respect > comfort > continuity > protection > progress > connection"
-            />
+            <SummaryChip label="默认亲密度" value={selectedDefaultIntimacy.label} />
+            <SummaryChip label="称呼方式" value={selectedAddressingMode.label} />
+            <SummaryChip label="驱动顺序" value="respect > comfort > continuity > protection > progress > connection" />
           </AlertDescription>
         </Alert>
 
-        {submitError ? (
-          <FieldHint tone="destructive">{submitError}</FieldHint>
-        ) : null}
+        {submitError ? <FieldHint tone="destructive">{submitError}</FieldHint> : null}
 
-        <form.Subscribe
-          selector={(state) => [state.canSubmit, state.isSubmitting]}
-        >
+        <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
           {([canSubmit, isSubmitting]) => (
-            <Button
-              className="self-end"
-              disabled={!canSubmit}
-              size="sm"
-              type="submit"
-            >
+            <Button className="self-end" disabled={!canSubmit} size="sm" type="submit">
               {isSubmitting ? "保存中…" : "保存 Soul"}
             </Button>
           )}
@@ -1370,14 +1021,9 @@ function UserProfileSection() {
 
   if (isLoading || !config) {
     return (
-      <Section
-        description="这些信息会进入长期上下文，帮助 Buni 更稳定地理解你。"
-        title="你的资料"
-      >
+      <Section description="这些信息会进入长期上下文，帮助 Buni 更稳定地理解你。" title="你的资料">
         <Card size="sm">
-          <CardContent className="text-muted-foreground text-sm">
-            加载中…
-          </CardContent>
+          <CardContent className="text-muted-foreground text-sm">加载中…</CardContent>
         </Card>
       </Section>
     );
@@ -1394,16 +1040,10 @@ function UserProfileSection() {
   );
 }
 
-function UserProfileForm({
-  config,
-  onSaved,
-}: {
-  config: AgentConfig;
-  onSaved: () => void;
-}) {
+function UserProfileForm({ config, onSaved }: { config: AgentConfig; onSaved: () => void }) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const save = useMutation({
-    mutationFn: async (value: z.infer<typeof userProfileFormSchema>) => {
+    mutationFn: async (value: (typeof userProfileFormSchema)["Type"]) => {
       await api.config.agent.update({
         aiName: config.aiName,
         avatarUri: config.avatarUri,
@@ -1419,7 +1059,7 @@ function UserProfileForm({
       userName: config.userName ?? "You",
       userPersona: config.userPersona ?? "",
     },
-    ...blurThenChangeValidation(userProfileFormSchema),
+    ...schemaValidation(userProfileFormSchema),
     onSubmit: async ({ value }) => {
       setSubmitError(null);
 
@@ -1432,10 +1072,7 @@ function UserProfileForm({
   });
 
   return (
-    <Section
-      description="这些信息会进入长期上下文，帮助 Buni 更稳定地理解你。"
-      title="你的资料"
-    >
+    <Section description="这些信息会进入长期上下文，帮助 Buni 更稳定地理解你。" title="你的资料">
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => {
@@ -1446,20 +1083,8 @@ function UserProfileForm({
       >
         <form.Field name="userName">
           {(field) => (
-            <FormFieldBlock
-              error={
-                field.state.meta.isTouched
-                  ? readValidationMessage(field.state.meta.errors)
-                  : null
-              }
-              label="你的名字"
-            >
-              <Input
-                onBlur={field.handleBlur}
-                onChange={(event) => field.handleChange(event.target.value)}
-                placeholder="You"
-                value={field.state.value}
-              />
+            <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="你的名字">
+              <Input onBlur={field.handleBlur} onChange={(event) => field.handleChange(event.target.value)} placeholder="You" value={field.state.value} />
             </FormFieldBlock>
           )}
         </form.Field>
@@ -1478,20 +1103,11 @@ function UserProfileForm({
           )}
         </form.Field>
 
-        {submitError ? (
-          <FieldHint tone="destructive">{submitError}</FieldHint>
-        ) : null}
+        {submitError ? <FieldHint tone="destructive">{submitError}</FieldHint> : null}
 
-        <form.Subscribe
-          selector={(state) => [state.canSubmit, state.isSubmitting]}
-        >
+        <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
           {([canSubmit, isSubmitting]) => (
-            <Button
-              className="self-end"
-              disabled={!canSubmit}
-              size="sm"
-              type="submit"
-            >
+            <Button className="self-end" disabled={!canSubmit} size="sm" type="submit">
               {isSubmitting ? "保存中…" : "保存"}
             </Button>
           )}
@@ -1504,8 +1120,7 @@ function UserProfileForm({
 function SettingsPage() {
   const navigate = useNavigate();
   const session = authClient.useSession();
-  const [activeCategory, setActiveCategory] =
-    useState<SettingsCategoryKey>("account");
+  const [activeCategory, setActiveCategory] = useState<SettingsCategoryKey>("account");
 
   const handleSignOut = async () => {
     const result = await authClient.signOut();
@@ -1522,10 +1137,7 @@ function SettingsPage() {
       <PageHeader title="设置" />
       <div className="flex-1 overflow-y-auto p-4">
         <div className="flex flex-col gap-6">
-          <Section
-            description="一次只打开一个设置域，减少表单噪音。"
-            title="设置导航"
-          >
+          <Section description="一次只打开一个设置域，减少表单噪音。" title="设置导航">
             <div className="flex flex-wrap gap-2">
               {SETTINGS_CATEGORIES.map((category) => (
                 <Button
@@ -1533,49 +1145,25 @@ function SettingsPage() {
                   key={category.key}
                   onClick={() => setActiveCategory(category.key)}
                   type="button"
-                  variant={
-                    activeCategory === category.key ? "default" : "outline"
-                  }
+                  variant={activeCategory === category.key ? "default" : "outline"}
                 >
                   {category.label}
                 </Button>
               ))}
             </div>
-            <FieldHint>
-              {
-                SETTINGS_CATEGORIES.find(
-                  (category) => category.key === activeCategory
-                )?.description
-              }
-            </FieldHint>
+            <FieldHint>{SETTINGS_CATEGORIES.find((category) => category.key === activeCategory)?.description}</FieldHint>
           </Section>
 
           {activeCategory === "account" && (
-            <SectionGroup
-              description="当前登录用户与 active profile。"
-              title="账号"
-            >
-              <Section
-                description="Buni 的 profile 隔离和设置读写都绑定到当前登录态。"
-                title="会话"
-              >
+            <SectionGroup description="当前登录用户与 active profile。" title="账号">
+              <Section description="Buni 的 profile 隔离和设置读写都绑定到当前登录态。" title="会话">
                 <Card size="sm">
                   <CardContent className="text-sm">
-                    <p className="font-medium text-foreground">
-                      {session.data?.user.email ?? "加载中…"}
-                    </p>
-                    <p className="mt-1 text-muted-foreground text-xs">
-                      当前 Profile:{" "}
-                      {session.data?.session.activeProfileId ?? "未分配"}
-                    </p>
+                    <p className="font-medium text-foreground">{session.data?.user.email ?? "加载中…"}</p>
+                    <p className="mt-1 text-muted-foreground text-xs">当前 Profile: {session.data?.session.activeProfileId ?? "未分配"}</p>
                   </CardContent>
                 </Card>
-                <Button
-                  className="self-end rounded-xl"
-                  disabled={session.isPending}
-                  onClick={handleSignOut}
-                  variant="outline"
-                >
+                <Button className="self-end rounded-xl" disabled={session.isPending} onClick={handleSignOut} variant="outline">
                   退出登录
                 </Button>
               </Section>
@@ -1591,29 +1179,20 @@ function SettingsPage() {
           )}
 
           {activeCategory === "buni" && (
-            <SectionGroup
-              description="管理 Buni 的名字、灵魂投影，以及默认互动方式。"
-              title="Buni"
-            >
+            <SectionGroup description="管理 Buni 的名字、灵魂投影，以及默认互动方式。" title="Buni">
               <BuniIdentitySection />
               <SoulSection />
             </SectionGroup>
           )}
 
           {activeCategory === "profile" && (
-            <SectionGroup
-              description="帮助 Buni 以更稳定的长期上下文理解你。"
-              title="你的资料"
-            >
+            <SectionGroup description="帮助 Buni 以更稳定的长期上下文理解你。" title="你的资料">
               <UserProfileSection />
             </SectionGroup>
           )}
 
           {activeCategory === "models" && (
-            <SectionGroup
-              description="聊天主链、记忆与联网检索的 provider 设置。"
-              title="模型与记忆"
-            >
+            <SectionGroup description="聊天主链、记忆与联网检索的 provider 设置。" title="模型与记忆">
               <ChatProviderSection />
               <MemoryEmbeddingSection />
               <MemoryReasoningSection />
@@ -1622,19 +1201,13 @@ function SettingsPage() {
           )}
 
           {activeCategory === "study" && (
-            <SectionGroup
-              description="学习节奏、休息日、静默时段和提醒渠道。"
-              title="学习"
-            >
+            <SectionGroup description="学习节奏、休息日、静默时段和提醒渠道。" title="学习">
               <StudySettingsSection />
             </SectionGroup>
           )}
 
           {activeCategory === "integrations" && (
-            <SectionGroup
-              description="外部发送通道和目标地址管理。"
-              title="集成"
-            >
+            <SectionGroup description="外部发送通道和目标地址管理。" title="集成">
               <DiscordSection />
               <TelegramSection />
               <FeishuSection />

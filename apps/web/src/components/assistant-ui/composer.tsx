@@ -1,10 +1,6 @@
 import { AuiIf, ComposerPrimitive, useAui } from "@assistant-ui/react";
 import type { UiRenderSpec } from "@neobuni/contracts";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@neobuni/ui/components/alert";
+import { Alert, AlertDescription, AlertTitle } from "@neobuni/ui/components/alert";
 import { Button, buttonVariants } from "@neobuni/ui/components/button";
 import { Card, CardContent } from "@neobuni/ui/components/card";
 import { cn } from "@neobuni/ui/lib/utils";
@@ -15,19 +11,12 @@ interface Props {
 }
 
 const getAlertRenderSpec = (uiRenderSpec: UiRenderSpec | null) =>
-  !uiRenderSpec ||
-  uiRenderSpec.alertTone === "none" ||
-  uiRenderSpec.alertTone === "protective"
-    ? null
-    : uiRenderSpec;
+  !uiRenderSpec || uiRenderSpec.alertTone === "none" || uiRenderSpec.alertTone === "protective" ? null : uiRenderSpec;
 
 function AssistantUiComposer({ uiRenderSpec = null }: Props) {
   const aui = useAui();
   const alertRenderSpec = getAlertRenderSpec(uiRenderSpec);
-  const actionRenderSpec =
-    uiRenderSpec && uiRenderSpec.suggestedActions.length > 0
-      ? uiRenderSpec
-      : null;
+  const actionRenderSpec = uiRenderSpec && uiRenderSpec.suggestedActions.length > 0 ? uiRenderSpec : null;
 
   const sendSuggestedAction = (prompt: string) => {
     aui.composer().setText(prompt);
@@ -39,26 +28,15 @@ function AssistantUiComposer({ uiRenderSpec = null }: Props) {
       <div className="flex flex-col gap-3">
         {alertRenderSpec ? (
           <Alert>
-            {alertRenderSpec.alertTitle ? (
-              <AlertTitle>{alertRenderSpec.alertTitle}</AlertTitle>
-            ) : null}
-            {alertRenderSpec.alertBody ? (
-              <AlertDescription>{alertRenderSpec.alertBody}</AlertDescription>
-            ) : null}
+            {alertRenderSpec.alertTitle ? <AlertTitle>{alertRenderSpec.alertTitle}</AlertTitle> : null}
+            {alertRenderSpec.alertBody ? <AlertDescription>{alertRenderSpec.alertBody}</AlertDescription> : null}
           </Alert>
         ) : null}
 
         {actionRenderSpec ? (
           <div className="flex flex-wrap gap-2">
             {actionRenderSpec.suggestedActions.map((action) => (
-              <Button
-                className="rounded-full"
-                key={action.id}
-                onClick={() => sendSuggestedAction(action.prompt)}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
+              <Button className="rounded-full" key={action.id} onClick={() => sendSuggestedAction(action.prompt)} size="sm" type="button" variant="outline">
                 {action.label}
               </Button>
             ))}
@@ -76,23 +54,13 @@ function AssistantUiComposer({ uiRenderSpec = null }: Props) {
 
               <div className="flex items-center justify-end px-2 pb-2">
                 <AuiIf condition={(state) => !state.thread.isRunning}>
-                  <ComposerPrimitive.Send
-                    className={cn(
-                      buttonVariants({ size: "icon-sm" }),
-                      "rounded-full"
-                    )}
-                  >
+                  <ComposerPrimitive.Send className={cn(buttonVariants({ size: "icon-sm" }), "rounded-full")}>
                     <PaperPlaneTilt size={16} weight="fill" />
                   </ComposerPrimitive.Send>
                 </AuiIf>
 
                 <AuiIf condition={(state) => state.thread.isRunning}>
-                  <ComposerPrimitive.Cancel
-                    className={cn(
-                      buttonVariants({ size: "icon-sm", variant: "outline" }),
-                      "rounded-full"
-                    )}
-                  >
+                  <ComposerPrimitive.Cancel className={cn(buttonVariants({ size: "icon-sm", variant: "outline" }), "rounded-full")}>
                     <Stop size={14} weight="fill" />
                   </ComposerPrimitive.Cancel>
                 </AuiIf>

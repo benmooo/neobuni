@@ -1,24 +1,28 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect, Ref } from "effect";
 
 import { runWithConcurrency } from "./newsnow-doctor";
 
 describe("newsnow doctor", () => {
-  test("preserves source order while limiting concurrent probes", async () => {
-    let inFlight = 0;
-    let maxInFlight = 0;
-    const result = await runWithConcurrency({
-      items: ["first", "second", "third", "fourth"],
-      concurrency: 2,
-      run: async (item) => {
-        inFlight += 1;
-        maxInFlight = Math.max(maxInFlight, inFlight);
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        inFlight -= 1;
-        return item.toUpperCase();
-      },
-    });
-
-    expect(result).toEqual(["FIRST", "SECOND", "THIRD", "FOURTH"]);
-    expect(maxInFlight).toBe(2);
-  });
+  it.effect("preserves source order while limiting concurrent probes", () =>
+    Effect.gen(function* () {
+      const inFlight = yield* Ref.make(0);
+      const maxInFlight = yield* Ref.make(0);
+      const result = yield* runWithConcurrency({
+        items: ["first", "second", "third", "fourth"],
+        concurrency: 2,
+        run: (item) =>
+          Effect.gen(function* () {
+            yield* Ref.update(inFlight, (value) => value + 1);
+            const current = yield* Ref.get(inFlight);
+            yield* Ref.update(maxInFlight, (value) => Math.max(value, current));
+            yield* Effect.yieldNow;
+            yield* Ref.update(inFlight, (value) => value - 1);
+            return item.toUpperCase();
+          }),
+      });
+      expect(result).toEqual(["FIRST", "SECOND", "THIRD", "FOURTH"]);
+      expect(yield* Ref.get(maxInFlight)).toBe(2);
+    })
+  );
 });

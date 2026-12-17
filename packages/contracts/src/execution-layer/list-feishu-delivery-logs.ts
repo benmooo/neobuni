@@ -1,47 +1,30 @@
-import { toolDefinition } from "@tanstack/ai";
-import { z } from "zod";
-
-import { feishuReceiveIdTypeSchema } from "./send-feishu-message";
-
-const listFeishuDeliveryLogsInputSchema = z.object({
-  limit: z.number().int().min(1).max(100).optional(),
-  targetAlias: z.string().trim().min(1).max(120).optional(),
+import * as k from "./schema-kit";
+import * as m from "./send-feishu-message";
+export const listFeishuDeliveryLogsInputSchema = k.struct({
+  limit: k.opt(k.int(1, 100)),
+  targetAlias: k.opt(k.t(120)),
 });
-
-const listFeishuDeliveryLogsOutputSchema = z.object({
-  count: z.number().int().nonnegative(),
-  items: z.array(
-    z.object({
-      sentAt: z.string().datetime(),
-      eventType: z.string().trim().min(1),
-      targetAlias: z.string().trim().min(1).nullable(),
-      receiveIdType: feishuReceiveIdTypeSchema,
-      receiveIdPreview: z.string().trim().min(1),
-      messageId: z.string().trim().min(1).nullable(),
-      preview: z.string().trim().min(1),
-      conversationId: z.string().trim().min(1).nullable(),
-      turnId: z.string().trim().min(1).nullable(),
+export const listFeishuDeliveryLogsOutputSchema = k.struct({
+  count: k.int(0),
+  items: k.list(
+    k.struct({
+      sentAt: k.iso,
+      eventType: k.t(),
+      targetAlias: k.nul(k.t()),
+      receiveIdType: m.feishuReceiveIdTypeSchema,
+      receiveIdPreview: k.t(),
+      messageId: k.nul(k.t()),
+      preview: k.t(),
+      conversationId: k.nul(k.t()),
+      turnId: k.nul(k.t()),
     })
   ),
 });
-
-const listFeishuDeliveryLogsDef = toolDefinition({
+export const listFeishuDeliveryLogsDef = k.tool({
   name: "list_feishu_delivery_logs",
-  description:
-    "List recent Feishu delivery events emitted by Buni tools so delivery history can be inspected from chat.",
+  description: "List recent Feishu delivery events emitted by Buni tools so delivery history can be inspected from chat.",
   inputSchema: listFeishuDeliveryLogsInputSchema,
   outputSchema: listFeishuDeliveryLogsOutputSchema,
 });
-
-export {
-  listFeishuDeliveryLogsDef,
-  listFeishuDeliveryLogsInputSchema,
-  listFeishuDeliveryLogsOutputSchema,
-};
-
-export type ListFeishuDeliveryLogsInput = z.infer<
-  typeof listFeishuDeliveryLogsInputSchema
->;
-export type ListFeishuDeliveryLogsOutput = z.infer<
-  typeof listFeishuDeliveryLogsOutputSchema
->;
+export type ListFeishuDeliveryLogsInput = k.Infer<typeof listFeishuDeliveryLogsInputSchema>;
+export type ListFeishuDeliveryLogsOutput = k.Infer<typeof listFeishuDeliveryLogsOutputSchema>;

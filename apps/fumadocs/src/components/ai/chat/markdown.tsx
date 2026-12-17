@@ -13,50 +13,29 @@ import remend from "remend";
 import { CodeBlock, Pre as CodePre } from "../../codeblock";
 
 const processor = remark().use(remarkGfm).use(remarkRehype);
-const streamProcessor = remark()
-  .use(remarkGfm)
-  .use(remarkRehype)
-  .use(rehypeWords);
+const streamProcessor = remark().use(remarkGfm).use(remarkRehype).use(rehypeWords);
 
 const components: Components = {
   ...defaultMdxComponents,
   pre: Pre,
   img: "img",
 };
-// code is highlighted once its block settles
+
 const liveComponents: Components = { ...components, pre: LivePre };
 
-/**
- * An answer in Markdown. While `live`, only its last block re-renders, with unclosed syntax completed.
- */
 export function Markdown({ text, live }: { text: string; live: boolean }) {
   const blocks = splitBlocks(text);
 
   return (
     <div className="prose prose-sm prose-no-margin">
       {blocks.map((block, i) => (
-        <Block
-          key={i}
-          live={live && i === blocks.length - 1}
-          text={
-            live && i === blocks.length - 1
-              ? remend(block, { linkMode: "text-only" })
-              : block
-          }
-        />
+        <Block key={i} live={live && i === blocks.length - 1} text={live && i === blocks.length - 1 ? remend(block, { linkMode: "text-only" }) : block} />
       ))}
     </div>
   );
 }
 
-const Block = memo(function Block({
-  text,
-  live,
-}: {
-  text: string;
-  live: boolean;
-}) {
-  // only words that stream in fade, a chat from history renders plain text
+const Block = memo(function Block({ text, live }: { text: string; live: boolean }) {
   const [streamed] = useState(live);
   const p = streamed ? streamProcessor : processor;
 
@@ -71,7 +50,6 @@ const Block = memo(function Block({
 
 const listItem = /^(?:[-*+]|\d{1,9}[.)])\s/;
 
-/** top-level blocks split at blank lines, a block continues through code fences, indented lines and list items */
 export function splitBlocks(text: string): string[] {
   const blocks: string[] = [];
   let block = "";
@@ -124,12 +102,7 @@ function Pre({ children }: ComponentProps<"pre">) {
   }
   const lang = /language-(\S+)/.exec(code.className ?? "")?.[1] ?? "text";
 
-  return (
-    <DynamicCodeBlock
-      code={code.children.trimEnd()}
-      lang={lang === "mdx" ? "md" : lang}
-    />
-  );
+  return <DynamicCodeBlock code={code.children.trimEnd()} lang={lang === "mdx" ? "md" : lang} />;
 }
 
 function LivePre({ children }: ComponentProps<"pre">) {
@@ -148,8 +121,7 @@ function LivePre({ children }: ComponentProps<"pre">) {
 }
 
 function codeOf(children: unknown) {
-  const props = (children as { props?: ComponentProps<"code"> } | undefined)
-    ?.props;
+  const props = (children as { props?: ComponentProps<"code"> } | undefined)?.props;
   if (typeof props?.children === "string") {
     return props as { children: string; className?: string };
   }

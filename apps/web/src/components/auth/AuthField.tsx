@@ -12,11 +12,7 @@ interface AuthFieldProps {
 
 function AuthField({ label, htmlFor, hint, error, children }: AuthFieldProps) {
   return (
-    <FormFieldBlock
-      error={error}
-      htmlFor={htmlFor}
-      label={hint ? `${label} · ${hint}` : label}
-    >
+    <FormFieldBlock error={error} htmlFor={htmlFor} label={hint ? `${label} · ${hint}` : label}>
       {children}
     </FormFieldBlock>
   );

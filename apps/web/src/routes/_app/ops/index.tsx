@@ -1,19 +1,8 @@
 import { Alert, AlertDescription } from "@neobuni/ui/components/alert";
 import { Badge } from "@neobuni/ui/components/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@neobuni/ui/components/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@neobuni/ui/components/card";
 import { Spinner } from "@neobuni/ui/components/spinner";
-import {
-  ArrowRight,
-  CheckCircle,
-  TerminalWindow,
-  WarningCircle,
-} from "@phosphor-icons/react";
+import { ArrowRight, CheckCircle, TerminalWindow, WarningCircle } from "@phosphor-icons/react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { PageHeader } from "@/components/PageHeader";
@@ -46,10 +35,7 @@ function OpsPage() {
           <Card>
             <CardHeader className="gap-1">
               <CardTitle>Operator Console</CardTitle>
-              <CardDescription className="text-sm">
-                `ops` 承接运行时排障、系统健康和 operator-only
-                surface。`settings` 只保留用户配置。
-              </CardDescription>
+              <CardDescription className="text-sm">`ops` 承接运行时排障、系统健康和 operator-only surface。`settings` 只保留用户配置。</CardDescription>
             </CardHeader>
           </Card>
 
@@ -61,9 +47,7 @@ function OpsPage() {
             <Alert variant="destructive">
               <AlertDescription>
                 读取 runtime summary 失败：
-                {runtimeQuery.error instanceof Error
-                  ? runtimeQuery.error.message
-                  : "请稍后重试。"}
+                {runtimeQuery.error instanceof Error ? runtimeQuery.error.message : "请稍后重试。"}
               </AlertDescription>
             </Alert>
           ) : (
@@ -77,52 +61,28 @@ function OpsPage() {
                     <div className="min-w-0 space-y-2">
                       <CardTitle className="text-base">Runtime</CardTitle>
                       <div className="flex flex-wrap gap-2">
-                        <Badge
-                          variant={issueCount > 0 ? "secondary" : "outline"}
-                        >
-                          {issueCount > 0 ? (
-                            <WarningCircle className="mr-1" size={12} />
-                          ) : (
-                            <CheckCircle className="mr-1" size={12} />
-                          )}
+                        <Badge variant={issueCount > 0 ? "secondary" : "outline"}>
+                          {issueCount > 0 ? <WarningCircle className="mr-1" size={12} /> : <CheckCircle className="mr-1" size={12} />}
                           {issueCount > 0 ? `${issueCount} issues` : "healthy"}
                         </Badge>
-                        <Badge variant="outline">
-                          profile {runtime?.profileId ?? "unknown"}
-                        </Badge>
+                        <Badge variant="outline">profile {runtime?.profileId ?? "unknown"}</Badge>
                       </div>
                     </div>
                   </div>
                 </div>
               </CardHeader>
               <CardContent className="space-y-4">
-                <p className="text-muted-foreground text-sm">
-                  排查双库、sqlite-vec、provider readiness 和 runtime config
-                  是否已真正就绪。
-                </p>
+                <p className="text-muted-foreground text-sm">排查双库、sqlite-vec、provider readiness 和 runtime config 是否已真正就绪。</p>
                 <Card size="sm">
                   <CardContent className="space-y-2">
                     <div className="flex items-center justify-between gap-3 text-sm">
-                      <span className="text-muted-foreground">
-                        Overall Ready
-                      </span>
-                      <Badge
-                        variant={
-                          runtime?.database.overallReady
-                            ? "outline"
-                            : "secondary"
-                        }
-                      >
-                        {runtime?.database.overallReady ? "ready" : "check"}
-                      </Badge>
+                      <span className="text-muted-foreground">Overall Ready</span>
+                      <Badge variant={runtime?.database.overallReady ? "outline" : "secondary"}>{runtime?.database.overallReady ? "ready" : "check"}</Badge>
                     </div>
                     <div className="flex items-center justify-between gap-3 text-sm">
-                      <span className="text-muted-foreground">
-                        Main / Vector DB
-                      </span>
+                      <span className="text-muted-foreground">Main / Vector DB</span>
                       <span className="text-foreground">
-                        {runtime?.database.main.reachable ? "ready" : "check"} /{" "}
-                        {runtime?.database.vector.reachable ? "ready" : "check"}
+                        {runtime?.database.main.reachable ? "ready" : "check"} / {runtime?.database.vector.reachable ? "ready" : "check"}
                       </span>
                     </div>
                   </CardContent>

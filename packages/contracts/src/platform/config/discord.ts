@@ -1,69 +1,71 @@
-import { z } from "zod";
+import { array, defaulted, type Infer, literals, record, Schema, standardSchema, trimmedString } from "../../schema";
 
 import { idSchema, isoDateTimeSchema } from "../common/base";
 
-const messagingConfigSourceSchema = z.enum(["database", "env", "default"]);
+const messagingConfigSourceSchema = standardSchema(literals(["database", "env", "default"]));
 
-const messagingPlatformSchema = z.enum(["discord", "telegram", "feishu", "qq"]);
+const messagingPlatformSchema = standardSchema(literals(["discord", "telegram", "feishu", "qq"]));
 
-const messagingTargetTypeSchema = z.enum([
-  "channel",
-  "group",
-  "supergroup",
-  "topic",
-]);
+const messagingTargetTypeSchema = standardSchema(literals(["channel", "group", "supergroup", "topic"]));
 
-const discordMessagingTargetInputSchema = z.object({
-  alias: z
-    .string()
-    .trim()
-    .min(1)
-    .max(80)
-    .regex(
-      /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/,
-      "Alias must start with a letter or number and only contain letters, numbers, underscores, or hyphens."
-    ),
-  label: z.string().trim().max(120).default(""),
-  targetType: messagingTargetTypeSchema,
-  targetId: z.string().trim().min(1).max(200),
-  enabled: z.boolean().default(true),
-  metadata: z.record(z.string(), z.unknown()).default({}),
-});
-
-const discordMessagingConfigInputSchema = z
-  .object({
-    enabled: z.boolean().default(false),
-    botToken: z.string().trim().max(400).default(""),
-    appId: z.string().trim().max(200).default(""),
-    publicKey: z.string().trim().max(300).default(""),
-    webhookSecret: z.string().trim().max(300).default(""),
-    metadata: z.record(z.string(), z.unknown()).default({}),
-    targets: z.array(discordMessagingTargetInputSchema).max(100).default([]),
+const targetAliasSchema = trimmedString({ min: 1, max: 80 }).check(
+  Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, {
+    message: "Alias must start with a letter or number and only contain letters, numbers, underscores, or hyphens.",
   })
-  .superRefine((value, ctx) => {
-    const seenAliases = new Set<string>();
+);
 
-    value.targets.forEach((target, index) => {
-      if (!seenAliases.has(target.alias)) {
-        seenAliases.add(target.alias);
-        return;
-      }
+const discordMessagingTargetInputSchema = standardSchema(
+  Schema.Struct({
+    alias: targetAliasSchema,
+    label: defaulted(trimmedString({ max: 120 }), ""),
+    targetType: messagingTargetTypeSchema,
+    targetId: trimmedString({ min: 1, max: 200 }),
+    enabled: defaulted(Schema.Boolean, true),
+    metadata: defaulted(record(Schema.Unknown), {}),
+  })
+);
 
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["targets", index, "alias"],
-        message: "Target aliases must be unique.",
-      });
+const discordMessagingConfigInputFields = {
+  enabled: defaulted(Schema.Boolean, false),
+  botToken: defaulted(trimmedString({ max: 400 }), ""),
+  appId: defaulted(trimmedString({ max: 200 }), ""),
+  publicKey: defaulted(trimmedString({ max: 300 }), ""),
+  webhookSecret: defaulted(trimmedString({ max: 300 }), ""),
+  metadata: defaulted(record(Schema.Unknown), {}),
+  targets: defaulted(array(discordMessagingTargetInputSchema, { max: 100 }), []),
+} satisfies Schema.Struct.Fields;
+
+const uniqueTargetAliasesCheck = Schema.makeFilter((value: { readonly targets: readonly { readonly alias: string }[] }) => {
+  const seenAliases = new Set<string>();
+  const issues: Schema.FilterIssue[] = [];
+
+  value.targets.forEach((target, index) => {
+    if (!seenAliases.has(target.alias)) {
+      seenAliases.add(target.alias);
+      return;
+    }
+
+    issues.push({
+      path: ["targets", index, "alias"],
+      issue: "Target aliases must be unique.",
     });
   });
 
-const discordMessagingConfigSchema = discordMessagingConfigInputSchema.extend({
-  id: idSchema,
-  profileId: idSchema,
-  source: messagingConfigSourceSchema,
-  createdAt: isoDateTimeSchema,
-  updatedAt: isoDateTimeSchema,
+  return issues.length > 0 ? issues : undefined;
 });
+
+const discordMessagingConfigInputSchema = standardSchema(Schema.Struct(discordMessagingConfigInputFields).check(uniqueTargetAliasesCheck));
+
+const discordMessagingConfigSchema = standardSchema(
+  Schema.Struct({
+    ...discordMessagingConfigInputFields,
+    id: idSchema,
+    profileId: idSchema,
+    source: messagingConfigSourceSchema,
+    createdAt: isoDateTimeSchema,
+    updatedAt: isoDateTimeSchema,
+  }).check(uniqueTargetAliasesCheck)
+);
 
 export {
   discordMessagingConfigInputSchema,
@@ -74,15 +76,9 @@ export {
   messagingTargetTypeSchema,
 };
 
-export type DiscordMessagingConfig = z.infer<
-  typeof discordMessagingConfigSchema
->;
-export type DiscordMessagingConfigInput = z.infer<
-  typeof discordMessagingConfigInputSchema
->;
-export type DiscordMessagingTargetInput = z.infer<
-  typeof discordMessagingTargetInputSchema
->;
-export type MessagingConfigSource = z.infer<typeof messagingConfigSourceSchema>;
-export type MessagingPlatform = z.infer<typeof messagingPlatformSchema>;
-export type MessagingTargetType = z.infer<typeof messagingTargetTypeSchema>;
+export type DiscordMessagingConfig = Infer<typeof discordMessagingConfigSchema>;
+export type DiscordMessagingConfigInput = Infer<typeof discordMessagingConfigInputSchema>;
+export type DiscordMessagingTargetInput = Infer<typeof discordMessagingTargetInputSchema>;
+export type MessagingConfigSource = Infer<typeof messagingConfigSourceSchema>;
+export type MessagingPlatform = Infer<typeof messagingPlatformSchema>;
+export type MessagingTargetType = Infer<typeof messagingTargetTypeSchema>;

@@ -14,10 +14,7 @@ import {
 function AssistantStreamdownText({ text }: TextMessagePartProps) {
   const normalizedContent = normalizeAssistantMarkdownContent(text);
   const isStreaming = useAuiState(
-    (state) =>
-      state.thread.isRunning &&
-      state.message.role === "assistant" &&
-      state.message.id === state.thread.messages.at(-1)?.id
+    (state) => state.thread.isRunning && state.message.role === "assistant" && state.message.id === state.thread.messages.at(-1)?.id
   );
 
   if (normalizedContent.length === 0) {

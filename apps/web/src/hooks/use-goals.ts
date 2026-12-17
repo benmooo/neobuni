@@ -1,59 +1,39 @@
-import {
-  type AutonomyMode,
-  actionRunSchema,
-  goalSchema,
-  type NowOverview,
-  nowOverviewSchema,
-  telegramChannelTargetSchema,
-} from "@neobuni/contracts";
+import { type AutonomyMode, actionRunSchema, goalSchema, type NowOverview, nowOverviewSchema, telegramChannelTargetSchema } from "@neobuni/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
+import { parse, parseArray } from "../lib/schema";
 
 const GOALS_QUERY_KEY = ["goals"] as const;
 const useNowOverview = () =>
   useQuery({
     queryKey: [...GOALS_QUERY_KEY, "now"],
-    queryFn: async () => nowOverviewSchema.parse(await api.goals.now()),
+    queryFn: async () => parse(nowOverviewSchema, await api.goals.now()),
     staleTime: 15_000,
   });
 const useGoals = () =>
   useQuery({
     queryKey: GOALS_QUERY_KEY,
-    queryFn: async () => goalSchema.array().parse(await api.goals.list()),
+    queryFn: async () => parseArray(goalSchema, await api.goals.list()),
     staleTime: 15_000,
   });
 const useTelegramChannelTargets = () =>
   useQuery({
     queryKey: [...GOALS_QUERY_KEY, "telegram-channel-targets"],
-    queryFn: async () =>
-      telegramChannelTargetSchema
-        .array()
-        .parse(await api.goals.telegramTargets()),
+    queryFn: async () => parseArray(telegramChannelTargetSchema, await api.goals.telegramTargets()),
     staleTime: 15_000,
   });
 const useActionRun = (actionRunId: string | null) =>
   useQuery({
     queryKey: [...GOALS_QUERY_KEY, "action-runs", actionRunId],
-    queryFn: async () =>
-      actionRunSchema.parse(
-        await api.goals.actionRuns.get({ actionRunId: actionRunId ?? "" })
-      ),
+    queryFn: async () => parse(actionRunSchema, await api.goals.actionRuns.get({ actionRunId: actionRunId ?? "" })),
     enabled: actionRunId !== null,
     refetchInterval: (query) =>
-      query.state.data?.status === "succeeded" ||
-      query.state.data?.status === "failed" ||
-      query.state.data?.status === "cancelled"
-        ? false
-        : 2000,
+      query.state.data?.status === "succeeded" || query.state.data?.status === "failed" || query.state.data?.status === "cancelled" ? false : 2000,
   });
 const useCreateActiveGoal = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: {
-      title: string;
-      desiredOutcome: string;
-      autonomyMode?: AutonomyMode;
-    }) =>
+    mutationFn: (input: { title: string; desiredOutcome: string; autonomyMode?: AutonomyMode }) =>
       api.goals.create({
         title: input.title,
         desiredOutcome: input.desiredOutcome,
@@ -65,19 +45,15 @@ const useCreateActiveGoal = () => {
         planVersion: 0,
         nextReviewAt: null,
       }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
   });
 };
 const useUpdateGoalStatus = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: {
-      goalId: string;
-      status: "active" | "paused" | "completed" | "abandoned";
-    }) => api.goals.update({ goalId: input.goalId, status: input.status }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
+    mutationFn: (input: { goalId: string; status: "active" | "paused" | "completed" | "abandoned" }) =>
+      api.goals.update({ goalId: input.goalId, status: input.status }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
   });
 };
 const useCreateCommitment = () => {
@@ -93,25 +69,19 @@ const useCreateCommitment = () => {
         dueAt: null,
         evidenceIds: [],
       }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
   });
 };
 const useUpdateCommitmentStatus = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: {
-      goalId: string;
-      commitmentId: string;
-      status: "open" | "blocked" | "done" | "cancelled";
-    }) =>
+    mutationFn: (input: { goalId: string; commitmentId: string; status: "open" | "blocked" | "done" | "cancelled" }) =>
       api.goals.commitments.update({
         goalId: input.goalId,
         commitmentId: input.commitmentId,
         status: input.status,
       }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
   });
 };
 const useEvaluateNextAction = () => {
@@ -123,25 +93,19 @@ const useEvaluateNextAction = () => {
       decision: { id: string };
       suggestedAction: NowOverview["suggestedAction"];
     }> => api.goals.nextActionEvaluations(input),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
   });
 };
 const useDecisionFeedback = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: {
-      decisionId: string;
-      kind: "accepted" | "dismissed" | "deferred";
-      candidateId?: string;
-    }) =>
+    mutationFn: (input: { decisionId: string; kind: "accepted" | "dismissed" | "deferred"; candidateId?: string }) =>
       api.goals.decisions.feedback({
         decisionId: input.decisionId,
         kind: input.kind,
         candidateId: input.candidateId,
       }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
   });
 };
 const useCompleteSuggestedCommitment = () => {
@@ -175,31 +139,20 @@ const useCompleteSuggestedCommitment = () => {
         },
       });
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
   });
 };
 const useCreateTelegramDraft = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: {
-      goalId?: string;
-      targetAlias: string;
-      text: string;
-      expectedOutcome: string;
-    }) => api.goals.telegramDrafts(input),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
+    mutationFn: (input: { goalId?: string; targetAlias: string; text: string; expectedOutcome: string }) => api.goals.telegramDrafts(input),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
   });
 };
 const useConfirmTelegramSend = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: {
-      proposalId: string;
-      targetAlias: string;
-      text: string;
-    }) => {
+    mutationFn: async (input: { proposalId: string; targetAlias: string; text: string }) => {
       const authorization = await api.goals.actionProposals.authorize({
         proposalId: input.proposalId,
         mode: "execute",
@@ -221,17 +174,14 @@ const useConfirmTelegramSend = () => {
         },
       });
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
   });
 };
 const useConfirmActionReceipt = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (actionRunId: string) =>
-      api.goals.actionRuns.confirmReceipt({ actionRunId }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
+    mutationFn: (actionRunId: string) => api.goals.actionRuns.confirmReceipt({ actionRunId }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: GOALS_QUERY_KEY }),
   });
 };
 

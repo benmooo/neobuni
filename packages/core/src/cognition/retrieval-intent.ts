@@ -1,7 +1,4 @@
-import type {
-  RetrievalIntent,
-  RetrievalIntentProfile,
-} from "@neobuni/contracts";
+import type { RetrievalIntent, RetrievalIntentProfile } from "@neobuni/contracts";
 import { clampScore } from "./retrieval-shared";
 import type { RetrievalSignals } from "./retrieval-signals";
 
@@ -34,18 +31,11 @@ const classifyRetrievalIntents = (
       signals.recentOverlapScore * 0.12 +
       signals.continuityScore * 0.16
   );
-  const topicContinuity = clampScore(
-    signals.continuityScore * 0.6 +
-      signals.recentOverlapScore * 0.28 +
-      signals.unresolvedOverlapScore * 0.12
-  );
+  const topicContinuity = clampScore(signals.continuityScore * 0.6 + signals.recentOverlapScore * 0.28 + signals.unresolvedOverlapScore * 0.12);
   const worldKnowledge = clampScore(
     signals.relationshipLookupScore > 0
       ? 0
-      : signals.worldKnowledgeScore * 0.82 +
-          (signals.explicitPersonalReferenceScore > 0
-            ? 0
-            : signals.recentOverlapScore * 0.05)
+      : signals.worldKnowledgeScore * 0.82 + (signals.explicitPersonalReferenceScore > 0 ? 0 : signals.recentOverlapScore * 0.05)
   );
 
   const intentProfile: RetrievalIntentProfile = {

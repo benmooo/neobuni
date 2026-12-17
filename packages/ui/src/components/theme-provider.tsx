@@ -1,12 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 
-export type Theme =
-  | "neutral"
-  | "blossom"
-  | "lavender"
-  | "peach"
-  | "matcha"
-  | "midnight";
+export type Theme = "neutral" | "blossom" | "lavender" | "peach" | "matcha" | "midnight";
 
 export interface ThemeConfig {
   dark: boolean;
@@ -75,11 +69,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     applyToDOM(config);
   }, [config]);
 
-  return (
-    <ThemeContext.Provider value={{ ...config, setTheme, setDark }}>
-      {children}
-    </ThemeContext.Provider>
-  );
+  return <ThemeContext.Provider value={{ ...config, setTheme, setDark }}>{children}</ThemeContext.Provider>;
 }
 
 export function useTheme() {

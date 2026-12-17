@@ -1,106 +1,51 @@
-import { z } from "zod";
+import { Schema } from "effect";
 
-const discordGatewayMessageAuthorSchema = z.object({
-  id: z.string().optional(),
-  bot: z.boolean().optional(),
+import { trimmedNonEmptyString } from "./internal";
+
+const authorSchema = Schema.Struct({ id: Schema.optional(Schema.String), bot: Schema.optional(Schema.Boolean) });
+const referencedMessageSchema = Schema.Struct({ author: Schema.optional(authorSchema) });
+
+const discordGatewayMessageCreateEventSchema = Schema.Struct({
+  id: Schema.optional(Schema.String),
+  guild_id: Schema.optional(Schema.String),
+  channel_id: Schema.optional(Schema.String),
+  content: Schema.optional(Schema.String),
+  author: Schema.optional(authorSchema),
+  mentions: Schema.optional(Schema.Array(Schema.Struct({ id: Schema.optional(Schema.String), bot: Schema.optional(Schema.Boolean) }))),
+  referenced_message: Schema.optional(Schema.NullOr(referencedMessageSchema)),
+});
+const discordGatewayInboundPromptSchema = Schema.Struct({
+  eventId: trimmedNonEmptyString,
+  scopeKey: trimmedNonEmptyString,
+  targetId: trimmedNonEmptyString,
+  latestUserText: trimmedNonEmptyString,
 });
 
-const discordGatewayMessageMentionSchema = z.object({
-  id: z.string().optional(),
-  bot: z.boolean().optional(),
-});
+type DiscordGatewayMessageCreateEvent = (typeof discordGatewayMessageCreateEventSchema)["Type"];
+type DiscordGatewayInboundPrompt = (typeof discordGatewayInboundPromptSchema)["Type"];
 
-const discordGatewayReferencedMessageSchema = z.object({
-  author: discordGatewayMessageAuthorSchema.optional(),
-});
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const discordGatewayMessageCreateEventSchema = z.object({
-  id: z.string().optional(),
-  guild_id: z.string().optional(),
-  channel_id: z.string().optional(),
-  content: z.string().optional(),
-  author: discordGatewayMessageAuthorSchema.optional(),
-  mentions: z.array(discordGatewayMessageMentionSchema).optional(),
-  referenced_message: discordGatewayReferencedMessageSchema.nullish(),
-});
-
-const discordGatewayInboundPromptSchema = z.object({
-  eventId: z.string().trim().min(1),
-  scopeKey: z.string().trim().min(1),
-  targetId: z.string().trim().min(1),
-  latestUserText: z.string().trim().min(1),
-});
-
-type DiscordGatewayMessageCreateEvent = z.infer<
-  typeof discordGatewayMessageCreateEventSchema
->;
-type DiscordGatewayInboundPrompt = z.infer<
-  typeof discordGatewayInboundPromptSchema
->;
-
-const buildDiscordScopeKey = (input: { guildId: string; channelId: string }) =>
-  `${input.guildId}:${input.channelId}`;
-
-const escapeRegExp = (value: string) =>
-  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-const normalizeDiscordGatewayMessage = (input: {
-  applicationId: string;
-  event: DiscordGatewayMessageCreateEvent;
-}): DiscordGatewayInboundPrompt | null => {
+const normalizeDiscordGatewayMessage = (input: { applicationId: string; event: DiscordGatewayMessageCreateEvent }): DiscordGatewayInboundPrompt | null => {
   const eventId = input.event.id?.trim() ?? "";
   const guildId = input.event.guild_id?.trim() ?? "";
   const channelId = input.event.channel_id?.trim() ?? "";
   const content = input.event.content?.trim() ?? "";
-
-  if (
-    eventId.length === 0 ||
-    guildId.length === 0 ||
-    channelId.length === 0 ||
-    content.length === 0 ||
-    input.event.author?.bot
-  ) {
+  if (!(eventId && guildId && channelId && content) || input.event.author?.bot) {
     return null;
   }
-
-  const mentionPattern = new RegExp(
-    `<@!?${escapeRegExp(input.applicationId)}>`,
-    "g"
-  );
-  const mentioned =
-    (input.event.mentions ?? []).some(
-      (mention) => mention.id === input.applicationId
-    ) || mentionPattern.test(content);
-  const repliedToBot =
-    input.event.referenced_message?.author?.id === input.applicationId &&
-    input.event.referenced_message.author.bot === true;
-
+  const mentionPattern = new RegExp(`<@!?${escapeRegExp(input.applicationId)}>`, "g");
+  const mentioned = (input.event.mentions ?? []).some((mention) => mention.id === input.applicationId) || mentionPattern.test(content);
+  const repliedToBot = input.event.referenced_message?.author?.id === input.applicationId && input.event.referenced_message.author.bot === true;
   if (!(mentioned || repliedToBot)) {
     return null;
   }
-
-  const latestUserText = mentioned
-    ? content.replace(mentionPattern, " ").replace(/\s+/g, " ").trim()
-    : content;
-
+  const latestUserText = mentioned ? content.replace(mentionPattern, " ").replace(/\s+/g, " ").trim() : content;
   if (latestUserText.length === 0) {
     return null;
   }
-
-  return {
-    eventId,
-    scopeKey: buildDiscordScopeKey({
-      guildId,
-      channelId,
-    }),
-    targetId: channelId,
-    latestUserText,
-  };
+  return { eventId, scopeKey: `${guildId}:${channelId}`, targetId: channelId, latestUserText };
 };
 
 export type { DiscordGatewayInboundPrompt, DiscordGatewayMessageCreateEvent };
-export {
-  discordGatewayInboundPromptSchema,
-  discordGatewayMessageCreateEventSchema,
-  normalizeDiscordGatewayMessage,
-};
+export { discordGatewayInboundPromptSchema, discordGatewayMessageCreateEventSchema, normalizeDiscordGatewayMessage };

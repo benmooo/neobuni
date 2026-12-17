@@ -16,13 +16,7 @@ const externalEventReceiptsTable = sqliteTable(
     eventId: text("event_id").notNull(),
     receivedAt: text("received_at").notNull(),
   },
-  (table) => [
-    uniqueIndex("external_event_receipts_event_idx").on(
-      table.profileId,
-      table.platform,
-      table.eventId
-    ),
-  ]
+  (table) => [uniqueIndex("external_event_receipts_event_idx").on(table.profileId, table.platform, table.eventId)]
 );
 
 export { externalEventReceiptsTable };

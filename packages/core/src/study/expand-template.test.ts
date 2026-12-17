@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@effect/vitest";
 
 import { buildStudyPlanDraft, splitTopicMinutes } from "./expand-template";
 import { systemArchitect2026Template } from "./templates";
@@ -34,24 +34,14 @@ describe("buildStudyPlanDraft", () => {
     expect(plan.lessonCount).toBe(lessons.length);
     expect(plan.totalMinutes).toBe(6300);
     expect(lessons.length).toBeGreaterThan(62);
-    expect(lessons.every((lesson) => lesson.id.startsWith("plan-1:"))).toBe(
-      true
-    );
+    expect(lessons.every((lesson) => lesson.id.startsWith("plan-1:"))).toBe(true);
   });
 
   test("keeps every lesson small and every topic covered", () => {
-    expect(
-      lessons.every(
-        (lesson) => lesson.estimatedMinutes > 0 && lesson.estimatedMinutes <= 45
-      )
-    ).toBe(true);
-    const coveredRefs = new Set(
-      lessons.flatMap((lesson) => lesson.syllabusRefs)
-    );
+    expect(lessons.every((lesson) => lesson.estimatedMinutes > 0 && lesson.estimatedMinutes <= 45)).toBe(true);
+    const coveredRefs = new Set(lessons.flatMap((lesson) => lesson.syllabusRefs));
     expect(coveredRefs.size).toBe(62);
-    expect(lessons.every((lesson) => lesson.checkSpecs.length === 3)).toBe(
-      true
-    );
+    expect(lessons.every((lesson) => lesson.checkSpecs.length === 3)).toBe(true);
   });
 
   test("distributes the module weights across their lessons", () => {
@@ -80,9 +70,7 @@ describe("buildStudyPlanDraft", () => {
   });
 
   test("passes validation with the full template", () => {
-    expect(
-      plan.diagnostics.filter((item) => item.severity === "error")
-    ).toEqual([]);
+    expect(plan.diagnostics.filter((item) => item.severity === "error")).toEqual([]);
   });
 
   test("reports an over-budget plan when the available time is too small", () => {
@@ -92,8 +80,6 @@ describe("buildStudyPlanDraft", () => {
       template: systemArchitect2026Template,
     });
 
-    expect(budgeted.diagnostics).toContainEqual(
-      expect.objectContaining({ code: "over_time_budget", severity: "error" })
-    );
+    expect(budgeted.diagnostics).toContainEqual(expect.objectContaining({ code: "over_time_budget", severity: "error" }));
   });
 });

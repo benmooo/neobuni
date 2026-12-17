@@ -1,10 +1,4 @@
-import {
-  index,
-  integer,
-  sqliteTable,
-  text,
-  uniqueIndex,
-} from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 import { profilesTable } from "./profiles";
 import { schedulesTable } from "./schedules";
@@ -45,16 +39,10 @@ const taskRunsTable = sqliteTable(
     updatedAt: text("updated_at").notNull(),
   },
   (table) => [
-    uniqueIndex("task_runs_schedule_scheduled_for_unq").on(
-      table.scheduleId,
-      table.scheduledFor
-    ),
+    uniqueIndex("task_runs_schedule_scheduled_for_unq").on(table.scheduleId, table.scheduledFor),
     index("task_runs_profile_status_idx").on(table.profileId, table.status),
     index("task_runs_status_retry_idx").on(table.status, table.nextRetryAt),
-    index("task_runs_schedule_created_idx").on(
-      table.scheduleId,
-      table.createdAt
-    ),
+    index("task_runs_schedule_created_idx").on(table.scheduleId, table.createdAt),
   ]
 );
 

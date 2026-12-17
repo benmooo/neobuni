@@ -23,10 +23,7 @@ const goalsTable = sqliteTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (table) => [
-    index("goals_profile_status_idx").on(table.profileId, table.status),
-    index("goals_profile_review_idx").on(table.profileId, table.nextReviewAt),
-  ]
+  (table) => [index("goals_profile_status_idx").on(table.profileId, table.status), index("goals_profile_review_idx").on(table.profileId, table.nextReviewAt)]
 );
 
 export { goalsTable };

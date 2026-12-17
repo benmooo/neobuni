@@ -1,6 +1,9 @@
+import { describe, expect, it, test } from "@effect/vitest";
 import type { StudyPlanNode, StudySession } from "@neobuni/contracts";
-import { describe, expect, test } from "vitest";
+import { HttpStatusError } from "@neobuni/contracts";
+import { Effect } from "effect";
 
+import { ProviderService } from "../providers/ProviderService";
 import {
   buildScoutProfile,
   buildScoutQueries,
@@ -51,9 +54,7 @@ const session = (input: Partial<StudySession> & { planNodeId: string }) =>
     ...input,
   }) as unknown as StudySession;
 
-const candidate = (
-  overrides: Partial<ScoutCandidate> = {}
-): ScoutCandidate => ({
+const candidate = (overrides: Partial<ScoutCandidate> = {}): ScoutCandidate => ({
   authority: 3,
   host: "example.com",
   kind: "article",
@@ -73,11 +74,7 @@ describe("buildScoutProfile", () => {
     const profile = buildScoutProfile({
       localDate: "2026-10-26",
       masteryByNode: { "lesson-1": 0.3, "lesson-2": 0.9 },
-      nodes: [
-        lesson("lesson-1", "质量属性战术"),
-        lesson("lesson-2", "架构风格"),
-        lesson("lesson-3", "设计模式"),
-      ],
+      nodes: [lesson("lesson-1", "质量属性战术"), lesson("lesson-2", "架构风格"), lesson("lesson-3", "设计模式")],
       sessions: [
         session({
           planNodeId: "lesson-2",
@@ -96,9 +93,7 @@ describe("buildScoutProfile", () => {
       ["lesson-3", "upcoming"],
       ["lesson-2", "recent"],
     ]);
-    expect(profile.topics[0]?.weight).toBeGreaterThan(
-      profile.topics[2]?.weight ?? 0
-    );
+    expect(profile.topics[0]?.weight).toBeGreaterThan(profile.topics[2]?.weight ?? 0);
   });
 
   test("keeps syllabus refs as extra keywords and dedupes them", () => {
@@ -114,10 +109,7 @@ describe("buildScoutProfile", () => {
   test("ignores module nodes and sessions outside the windows", () => {
     const profile = buildScoutProfile({
       localDate: "2026-10-26",
-      nodes: [
-        lesson("lesson-1", "质量属性"),
-        { ...lesson("module-1", "模块"), kind: "module" } as StudyPlanNode,
-      ],
+      nodes: [lesson("lesson-1", "质量属性"), { ...lesson("module-1", "模块"), kind: "module" } as StudyPlanNode],
       sessions: [
         session({
           planNodeId: "lesson-1",
@@ -145,20 +137,9 @@ describe("buildScoutQueries", () => {
     });
 
     expect(queries).toHaveLength(6);
-    expect(queries[0]?.text).toBe(
-      "质量属性 深度分析 after:2024-10-26 -site:facebook.com -site:pinterest.com -site:x.com"
-    );
-    expect(queries[1]?.text).toBe(
-      "site:ruankao.org.cn 质量属性 真题 -site:facebook.com -site:pinterest.com -site:x.com"
-    );
-    expect(queries.map((query) => query.kind)).toEqual([
-      "article",
-      "past-exam",
-      "past-exam",
-      "article",
-      "news",
-      "outline",
-    ]);
+    expect(queries[0]?.text).toBe("质量属性 深度分析 after:2024-10-26 -site:facebook.com -site:pinterest.com -site:x.com");
+    expect(queries[1]?.text).toBe("site:ruankao.org.cn 质量属性 真题 -site:facebook.com -site:pinterest.com -site:x.com");
+    expect(queries.map((query) => query.kind)).toEqual(["article", "past-exam", "past-exam", "article", "news", "outline"]);
     expect(queries[4]?.text).toContain("最新进展 新闻 after:2025-10-26");
     expect(queries[5]?.text).toContain("考试大纲 变化 after:2024-10-26");
   });
@@ -182,17 +163,13 @@ describe("buildScoutQueries", () => {
   });
 
   test("returns nothing without topics", () => {
-    expect(
-      buildScoutQueries({ localDate: "2026-10-26", profile: { topics: [] } })
-    ).toEqual([]);
+    expect(buildScoutQueries({ localDate: "2026-10-26", profile: { topics: [] } })).toEqual([]);
   });
 });
 
 describe("normalizeUrl", () => {
   test("strips tracking params, fragments and trailing slashes", () => {
-    expect(normalizeUrl("http://Example.com/post/?utm_source=x&id=3#top")).toBe(
-      "https://example.com/post?id=3"
-    );
+    expect(normalizeUrl("http://Example.com/post/?utm_source=x&id=3#top")).toBe("https://example.com/post?id=3");
   });
 
   test("rejects non-http urls", () => {
@@ -214,10 +191,7 @@ describe("filterCandidates", () => {
       ],
     });
 
-    expect(kept.map((entry) => entry.host)).toEqual([
-      "a.example.com",
-      "b.example.com",
-    ]);
+    expect(kept.map((entry) => entry.host)).toEqual(["a.example.com", "b.example.com"]);
   });
 
   test("drops unknown-authority items below the stricter rerank bar", () => {
@@ -270,9 +244,7 @@ describe("filterCandidates", () => {
   test("dedupes already delivered urls across tracking variants", () => {
     const kept = filterCandidates({
       ...base,
-      candidates: [
-        candidate({ url: "https://a.example.com/post?utm_medium=x" }),
-      ],
+      candidates: [candidate({ url: "https://a.example.com/post?utm_medium=x" })],
       deliveredUrls: ["https://a.example.com/post"],
     });
 
@@ -295,16 +267,11 @@ describe("filterCandidates", () => {
       },
     ];
 
-    expect(suppressionUntil(feedback[0]!)).toBe(
-      `2026-11-${19}` // 30 days after 10-20
-    );
+    expect(suppressionUntil(feedback[0]!)).toBe(`2026-11-${19}`);
 
     const kept = filterCandidates({
       ...base,
-      candidates: [
-        candidate({ url: "https://a.example.com/1" }),
-        candidate({ url: "https://b.example.com/2" }),
-      ],
+      candidates: [candidate({ url: "https://a.example.com/1" }), candidate({ url: "https://b.example.com/2" })],
       feedback,
       localDate: "2026-10-28",
     });
@@ -316,26 +283,19 @@ describe("filterCandidates", () => {
     const candidates = [
       candidate({ url: "https://a.example.com/1" }),
       candidate({ url: "https://a.example.com/2" }),
-      ...Array.from({ length: 10 }, (_, index) =>
-        candidate({ url: `https://h${index}.example.com/p` })
-      ),
+      ...Array.from({ length: 10 }, (_, index) => candidate({ url: `https://h${index}.example.com/p` })),
     ];
 
     const kept = filterCandidates({ ...base, candidates });
 
     expect(kept).toHaveLength(8);
-    expect(kept.filter((entry) => entry.host === "a.example.com")).toHaveLength(
-      1
-    );
+    expect(kept.filter((entry) => entry.host === "a.example.com")).toHaveLength(1);
   });
 
   test("excludes the configured junk hosts", () => {
     const kept = filterCandidates({
       ...base,
-      candidates: [
-        candidate({ url: "https://facebook.com/post" }),
-        candidate({ url: "https://m.x.com/post" }),
-      ],
+      candidates: [candidate({ url: "https://facebook.com/post" }), candidate({ url: "https://m.x.com/post" })],
     });
 
     expect(kept).toEqual([]);
@@ -374,7 +334,6 @@ describe("heuristicPicks", () => {
       "2026-10-26"
     );
 
-    // "b" scores 0.49, below the confidence floor, so it is dropped.
     expect(picks.map((pick) => pick.host)).toEqual(["a", "c"]);
     expect(picks[0]?.confidence).toBeLessThanOrEqual(1);
   });
@@ -382,75 +341,63 @@ describe("heuristicPicks", () => {
 
 describe("rankCandidates", () => {
   const config = { apiKey: "sk_test", model: "deepseek-chat" };
-  const profile = buildScoutProfile({
-    localDate: "2026-10-26",
-    nodes: [lesson("lesson-1", "质量属性")],
-    sessions: [],
-  });
-
-  test("keeps confident picks and clamps the reason length", async () => {
-    const picks = await rankCandidates({
-      candidates: [
-        candidate({ host: "a", url: "https://a/1" }),
-        candidate({ host: "b", url: "https://b/2" }),
-      ],
-      config,
-      deps: {
-        createChatCompletion: async () =>
-          JSON.stringify({
-            picks: [
-              { index: 1, why: "x".repeat(120), confidence: 0.9 },
-              { index: 0, confidence: 0.2 },
-              { index: 7, confidence: 0.9 },
-            ],
-          }),
-      },
-      localDate: "2026-10-26",
-      profile,
+  const profile = buildScoutProfile({ localDate: "2026-10-26", nodes: [lesson("lesson-1", "质量属性")], sessions: [] });
+  const chatResponse = (content: string) =>
+    new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
+      headers: { "Content-Type": "application/json" },
+      status: 200,
     });
+  const runRank = (candidates: ScoutCandidate[], request: Parameters<typeof ProviderService.layerTest>[0]["request"]) =>
+    rankCandidates({ candidates, config, localDate: "2026-10-26", profile }).pipe(Effect.provide(ProviderService.layerTest({ request })));
 
-    expect(picks).toHaveLength(1);
-    expect(picks[0]?.host).toBe("b");
-    expect(picks[0]?.why).toHaveLength(60);
-    expect(picks[0]?.confidence).toBe(0.9);
-  });
+  it.effect("keeps confident picks and clamps the reason length", () =>
+    Effect.gen(function* () {
+      const picks = yield* runRank([candidate({ host: "a", url: "https://a/1" }), candidate({ host: "b", url: "https://b/2" })], () =>
+        Effect.succeed(
+          chatResponse(
+            JSON.stringify({
+              picks: [
+                { confidence: 0.9, index: 1, why: "x".repeat(120) },
+                { confidence: 0.2, index: 0 },
+                { confidence: 0.9, index: 7 },
+              ],
+            })
+          )
+        )
+      );
+      expect(picks).toHaveLength(1);
+      expect(picks[0]).toMatchObject({ confidence: 0.9, host: "b" });
+      expect(picks[0]?.why).toHaveLength(60);
+    })
+  );
 
-  test("falls back to the heuristic ranking on malformed output", async () => {
-    const picks = await rankCandidates({
-      candidates: [candidate({ host: "a", url: "https://a/1" })],
-      config,
-      deps: { createChatCompletion: async () => "sorry, I cannot help" },
-      localDate: "2026-10-26",
-      profile,
-    });
+  it.effect("falls back to the heuristic ranking on malformed output", () =>
+    Effect.gen(function* () {
+      const picks = yield* runRank([candidate({ host: "a", url: "https://a/1" })], () => Effect.succeed(chatResponse("sorry, I cannot help")));
+      expect(picks.map((pick) => pick.host)).toEqual(["a"]);
+    })
+  );
 
-    expect(picks.map((pick) => pick.host)).toEqual(["a"]);
-  });
+  it.effect("falls back when the model call throws", () =>
+    Effect.gen(function* () {
+      const picks = yield* runRank([candidate({ host: "a", url: "https://a/1" })], () =>
+        Effect.fail(
+          new HttpStatusError({
+            message: "upstream down",
+            operation: "createChatCompletion",
+            retryable: false,
+            status: 503,
+          })
+        )
+      );
+      expect(picks.map((pick) => pick.host)).toEqual(["a"]);
+    })
+  );
 
-  test("falls back when the model call throws", async () => {
-    const picks = await rankCandidates({
-      candidates: [candidate({ host: "a", url: "https://a/1" })],
-      config,
-      deps: {
-        createChatCompletion: async () => {
-          throw new Error("upstream down");
-        },
-      },
-      localDate: "2026-10-26",
-      profile,
-    });
-
-    expect(picks.map((pick) => pick.host)).toEqual(["a"]);
-  });
-
-  test("returns an empty list when there is nothing to rank", async () => {
-    expect(
-      await rankCandidates({
-        candidates: [],
-        config,
-        localDate: "2026-10-26",
-        profile,
-      })
-    ).toEqual([]);
-  });
+  it.effect("returns an empty list when there is nothing to rank", () =>
+    Effect.gen(function* () {
+      const picks = yield* runRank([], () => Effect.die("provider should not be called"));
+      expect(picks).toEqual([]);
+    })
+  );
 });

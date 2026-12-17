@@ -34,13 +34,7 @@ const actionProposalsTable = sqliteTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (table) => [
-    index("action_proposals_profile_created_idx").on(
-      table.profileId,
-      table.createdAt
-    ),
-    index("action_proposals_decision_idx").on(table.decisionId),
-  ]
+  (table) => [index("action_proposals_profile_created_idx").on(table.profileId, table.createdAt), index("action_proposals_decision_idx").on(table.decisionId)]
 );
 
 const actionAuthorizationsTable = sqliteTable(
@@ -68,10 +62,7 @@ const actionAuthorizationsTable = sqliteTable(
   },
   (table) => [
     index("action_authorizations_proposal_idx").on(table.proposalId),
-    index("action_authorizations_profile_created_idx").on(
-      table.profileId,
-      table.createdAt
-    ),
+    index("action_authorizations_profile_created_idx").on(table.profileId, table.createdAt),
   ]
 );
 

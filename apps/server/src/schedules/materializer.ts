@@ -1,13 +1,9 @@
-import { listActiveProfiles, listDueSchedules } from "@neobuni/db";
-import { Effect } from "effect";
+import { Database, type DbFailure, listActiveProfiles, listDueSchedules } from "@neobuni/db";
+import { Clock, Context, Effect, Layer } from "effect";
 
+import { AppConfig, type ScheduleMaterializerConfig } from "../config";
+import { runWorkerLoop } from "../effect/worker-loop";
 import { materializeDueSchedule } from "./materialize";
-
-interface ScheduleMaterializerConfig {
-  enabled: boolean;
-  limitPerProfile: number;
-  tickMs: number;
-}
 
 interface ScheduleMaterializerProfileResult {
   completedCount: number;
@@ -16,191 +12,89 @@ interface ScheduleMaterializerProfileResult {
   materializedCount: number;
   profileId: string;
 }
-
 interface ScheduleMaterializerSweepResult {
   profileResults: ScheduleMaterializerProfileResult[];
   startedAt: string;
 }
-
-const DEFAULT_SCHEDULE_MATERIALIZER_CONFIG: ScheduleMaterializerConfig = {
-  enabled: true,
-  tickMs: 30_000,
-  limitPerProfile: 20,
-};
-
-const toBoolean = (value: string | undefined, fallback: boolean) => {
-  if (value === undefined) {
-    return fallback;
-  }
-
-  const normalized = value.trim().toLowerCase();
-
-  if (["1", "true", "yes", "on"].includes(normalized)) {
-    return true;
-  }
-
-  if (["0", "false", "no", "off"].includes(normalized)) {
-    return false;
-  }
-
-  return fallback;
-};
-
-const toPositiveInt = (
-  value: string | undefined,
-  fallback: number,
-  min = 1
-) => {
-  const parsed = value ? Number(value) : Number.NaN;
-  return Number.isFinite(parsed) ? Math.max(min, Math.trunc(parsed)) : fallback;
-};
-
-const readScheduleMaterializerConfig = (): ScheduleMaterializerConfig => ({
-  enabled: toBoolean(
-    process.env.NEOBUNI_SCHEDULE_MATERIALIZER_ENABLED,
-    DEFAULT_SCHEDULE_MATERIALIZER_CONFIG.enabled
-  ),
-  tickMs: toPositiveInt(
-    process.env.NEOBUNI_SCHEDULE_MATERIALIZER_TICK_MS,
-    DEFAULT_SCHEDULE_MATERIALIZER_CONFIG.tickMs,
-    1000
-  ),
-  limitPerProfile: toPositiveInt(
-    process.env.NEOBUNI_SCHEDULE_MATERIALIZER_LIMIT_PER_PROFILE,
-    DEFAULT_SCHEDULE_MATERIALIZER_CONFIG.limitPerProfile,
-    1
-  ),
-});
-
-const runScheduleMaterializerSweep = Effect.fnUntraced(function* (input?: {
-  nowIso?: string;
+interface ScheduleMaterializerSweepInput {
   config?: ScheduleMaterializerConfig;
-  profileIds?: string[];
-}) {
-  const config = input?.config ?? readScheduleMaterializerConfig();
-  const startedAt = input?.nowIso ?? new Date().toISOString();
-  const profiles = (yield* listActiveProfiles()).filter(
-    (profile) =>
-      input?.profileIds === undefined || input.profileIds.includes(profile.id)
-  );
-  const profileResults: ScheduleMaterializerProfileResult[] = [];
-
-  for (const profile of profiles) {
-    const dueSchedules = yield* listDueSchedules(profile.id, {
-      nowIso: startedAt,
-      limit: config.limitPerProfile,
-    });
-    let materializedCount = 0;
-    let completedCount = 0;
-    let failureCount = 0;
-
-    for (const schedule of dueSchedules) {
-      const result = yield* materializeDueSchedule({
-        nowIso: startedAt,
-        schedule,
-      }).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning(
-            `[buni/schedule-materializer] schedule=${schedule.id} materialization failed`,
-            error
-          ).pipe(Effect.as(null))
-        ),
-        Effect.catchDefect((defect) =>
-          Effect.logWarning(
-            `[buni/schedule-materializer] schedule=${schedule.id} materialization crashed`,
-            defect
-          ).pipe(Effect.as(null))
-        )
-      );
-
-      if (result === null) {
-        failureCount += 1;
-        continue;
-      }
-
-      if (result.materialized) {
-        materializedCount += 1;
-      }
-
-      if (result.completed) {
-        completedCount += 1;
-      }
-    }
-
-    profileResults.push({
-      profileId: profile.id,
-      dueCount: dueSchedules.length,
-      materializedCount,
-      completedCount,
-      failureCount,
-    });
-  }
-
-  return {
-    startedAt,
-    profileResults,
-  };
-});
+  nowIso?: string;
+  profileIds?: readonly string[];
+}
+interface ScheduleMaterializerShape {
+  readonly runLoop: Effect.Effect<void>;
+  readonly runSweep: (input?: ScheduleMaterializerSweepInput) => Effect.Effect<ScheduleMaterializerSweepResult, DbFailure>;
+}
 
 const logSweepResult = (result: ScheduleMaterializerSweepResult) => {
-  const dueCount = result.profileResults.reduce(
-    (sum, profile) => sum + profile.dueCount,
-    0
-  );
-  const materializedCount = result.profileResults.reduce(
-    (sum, profile) => sum + profile.materializedCount,
-    0
-  );
-  const failureCount = result.profileResults.reduce(
-    (sum, profile) => sum + profile.failureCount,
-    0
-  );
-
-  if (dueCount === 0 && materializedCount === 0 && failureCount === 0) {
-    return Effect.void;
-  }
-
-  return Effect.logInfo(
-    `[buni/schedule-materializer] sweep: profiles=${result.profileResults.length} due=${dueCount} materialized=${materializedCount} failures=${failureCount}`
-  );
+  const total = (key: keyof Omit<ScheduleMaterializerProfileResult, "profileId">) => result.profileResults.reduce((sum, profile) => sum + profile[key], 0);
+  const due = total("dueCount");
+  const materialized = total("materializedCount");
+  const failures = total("failureCount");
+  return due === 0 && materialized === 0 && failures === 0
+    ? Effect.void
+    : Effect.logInfo(
+        `[buni/schedule-materializer] sweep: profiles=${result.profileResults.length} due=${due} materialized=${materialized} failures=${failures}`
+      );
 };
 
-const startScheduleMaterializer = Effect.fn("startScheduleMaterializer")(
-  function* () {
-    const config = readScheduleMaterializerConfig();
+export class ScheduleMaterializer extends Context.Service<ScheduleMaterializer, ScheduleMaterializerShape>()("@neobuni/server/ScheduleMaterializer") {
+  static readonly layer: Layer.Layer<ScheduleMaterializer, never, AppConfig | Database> = Layer.effect(
+    ScheduleMaterializer,
+    Effect.gen(function* () {
+      const database = yield* Database;
+      const config = (yield* AppConfig).workers.scheduleMaterializer;
 
-    if (!config.enabled) {
-      yield* Effect.logInfo("schedule materializer disabled");
-      return;
-    }
+      const runSweep = Effect.fn("ScheduleMaterializer.runSweep")(function* (input?: ScheduleMaterializerSweepInput) {
+        const effectiveConfig = input?.config ?? config;
+        const startedAt = input?.nowIso ?? new Date(yield* Clock.currentTimeMillis).toISOString();
+        const profiles = (yield* listActiveProfiles()).filter((profile) => input?.profileIds === undefined || input.profileIds.includes(profile.id));
+        const profileResults = yield* Effect.forEach(
+          profiles,
+          (profile) =>
+            Effect.gen(function* () {
+              const dueSchedules = yield* listDueSchedules(profile.id, {
+                nowIso: startedAt,
+                limit: effectiveConfig.limitPerProfile,
+              });
+              const results = yield* Effect.forEach(
+                dueSchedules,
+                (schedule) =>
+                  materializeDueSchedule({ nowIso: startedAt, schedule }).pipe(
+                    Effect.catch((error) =>
+                      Effect.logWarning(`[buni/schedule-materializer] schedule=${schedule.id} materialization failed`, error).pipe(Effect.as(null))
+                    ),
+                    Effect.catchDefect((defect) =>
+                      Effect.logWarning(`[buni/schedule-materializer] schedule=${schedule.id} materialization crashed`, defect).pipe(Effect.as(null))
+                    )
+                  ),
+                { concurrency: "unbounded" }
+              );
+              return {
+                profileId: profile.id,
+                dueCount: dueSchedules.length,
+                materializedCount: results.filter((result) => result?.materialized).length,
+                completedCount: results.filter((result) => result?.completed).length,
+                failureCount: results.filter((result) => result === null).length,
+              };
+            }),
+          { concurrency: "unbounded" }
+        );
+        return { startedAt, profileResults };
+      });
 
-    const tick = runScheduleMaterializerSweep({ config }).pipe(
-      Effect.andThen((result) => logSweepResult(result)),
-      Effect.catch((error) =>
-        Effect.logWarning("[buni/schedule-materializer] tick failed", error)
-      ),
-      Effect.catchDefect((defect) =>
-        Effect.logWarning("[buni/schedule-materializer] tick crashed", defect)
-      )
-    );
+      const runSweepBound = (input?: ScheduleMaterializerSweepInput) => runSweep(input).pipe(Effect.provideService(Database, database));
+      const runLoop = config.enabled
+        ? runWorkerLoop({
+            name: "schedule-materializer",
+            tickMs: config.tickMs,
+            tick: runSweepBound({ config }).pipe(Effect.tap(logSweepResult), Effect.asVoid),
+          })
+        : Effect.logInfo("[buni/schedule-materializer] disabled").pipe(Effect.asVoid);
 
-    yield* Effect.logInfo(
-      `[buni/schedule-materializer] started tickMs=${config.tickMs} limitPerProfile=${config.limitPerProfile}`
-    );
+      return ScheduleMaterializer.of({ runSweep: runSweepBound, runLoop });
+    })
+  );
+}
 
-    yield* Effect.forever(
-      tick.pipe(Effect.andThen(Effect.sleep(config.tickMs)))
-    );
-  }
-);
-
-export type {
-  ScheduleMaterializerConfig,
-  ScheduleMaterializerProfileResult,
-  ScheduleMaterializerSweepResult,
-};
-export {
-  readScheduleMaterializerConfig,
-  runScheduleMaterializerSweep,
-  startScheduleMaterializer,
-};
+export type { ScheduleMaterializerProfileResult, ScheduleMaterializerShape, ScheduleMaterializerSweepInput, ScheduleMaterializerSweepResult };

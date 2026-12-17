@@ -1,18 +1,8 @@
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@neobuni/ui/components/accordion";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@neobuni/ui/components/accordion";
 import { Alert, AlertDescription } from "@neobuni/ui/components/alert";
 import { Badge } from "@neobuni/ui/components/badge";
 import { Button } from "@neobuni/ui/components/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@neobuni/ui/components/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@neobuni/ui/components/card";
 import { Spinner } from "@neobuni/ui/components/spinner";
 import { ArrowRight, ArrowsClockwiseIcon } from "@phosphor-icons/react";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -35,15 +25,7 @@ export const Route = createFileRoute("/_app/schedules/$scheduleId")({
 
 const prettyJson = (value: unknown) => JSON.stringify(value, null, 2);
 
-function JsonPreview({
-  title,
-  value,
-  itemValue,
-}: {
-  title: string;
-  value: unknown;
-  itemValue: string;
-}) {
+function JsonPreview({ title, value, itemValue }: { title: string; value: unknown; itemValue: string }) {
   if (value === null || value === undefined) {
     return null;
   }
@@ -51,15 +33,11 @@ function JsonPreview({
   return (
     <Accordion defaultValue={[]}>
       <AccordionItem className="border-none" value={itemValue}>
-        <AccordionTrigger className="py-0 text-muted-foreground text-xs hover:no-underline">
-          {title}
-        </AccordionTrigger>
+        <AccordionTrigger className="py-0 text-muted-foreground text-xs hover:no-underline">{title}</AccordionTrigger>
         <AccordionContent className="pt-3">
           <Card size="sm">
             <CardContent>
-              <pre className="overflow-x-auto whitespace-pre-wrap break-words text-[11px] text-foreground">
-                {prettyJson(value)}
-              </pre>
+              <pre className="overflow-x-auto whitespace-pre-wrap break-words text-[11px] text-foreground">{prettyJson(value)}</pre>
             </CardContent>
           </Card>
         </AccordionContent>
@@ -83,20 +61,11 @@ function ScheduleDetailPage() {
           <Button
             className="rounded-xl text-muted-foreground"
             disabled={isRefreshing}
-            onClick={() =>
-              void Promise.all([
-                scheduleQuery.refetch(),
-                taskRunsQuery.refetch(),
-              ])
-            }
+            onClick={() => void Promise.all([scheduleQuery.refetch(), taskRunsQuery.refetch()])}
             size="icon"
             variant="ghost"
           >
-            <ArrowsClockwiseIcon
-              className={isRefreshing ? "animate-spin" : undefined}
-              size={20}
-              weight="regular"
-            />
+            <ArrowsClockwiseIcon className={isRefreshing ? "animate-spin" : undefined} size={20} weight="regular" />
           </Button>
         }
         title={schedule?.title ?? "日程详情"}
@@ -112,9 +81,7 @@ function ScheduleDetailPage() {
             <Alert variant="destructive">
               <AlertDescription>
                 schedule detail 读取失败：
-                {scheduleQuery.error instanceof Error
-                  ? scheduleQuery.error.message
-                  : "请稍后重试。"}
+                {scheduleQuery.error instanceof Error ? scheduleQuery.error.message : "请稍后重试。"}
               </AlertDescription>
             </Alert>
           ) : schedule ? (
@@ -123,41 +90,23 @@ function ScheduleDetailPage() {
                 <CardHeader className="gap-2">
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1">
-                      <CardTitle className="text-base">
-                        {schedule.title}
-                      </CardTitle>
-                      <p className="text-muted-foreground text-sm">
-                        {schedule.content}
-                      </p>
+                      <CardTitle className="text-base">{schedule.title}</CardTitle>
+                      <p className="text-muted-foreground text-sm">{schedule.content}</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <Badge variant="secondary">
-                        {getScheduleTypeLabel(schedule.type)}
-                      </Badge>
-                      <Badge
-                        variant={getScheduleStatusVariant(schedule.status)}
-                      >
-                        {getScheduleStatusLabel(schedule.status)}
-                      </Badge>
+                      <Badge variant="secondary">{getScheduleTypeLabel(schedule.type)}</Badge>
+                      <Badge variant={getScheduleStatusVariant(schedule.status)}>{getScheduleStatusLabel(schedule.status)}</Badge>
                     </div>
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  <div className="text-muted-foreground text-sm">
-                    {formatScheduleTiming(schedule)}
-                  </div>
+                  <div className="text-muted-foreground text-sm">{formatScheduleTiming(schedule)}</div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="text-muted-foreground text-sm">
-                      last materialized{" "}
-                      <span className="text-foreground">
-                        {schedule.lastMaterializedAt ?? "--"}
-                      </span>
+                      last materialized <span className="text-foreground">{schedule.lastMaterializedAt ?? "--"}</span>
                     </div>
                     <div className="text-muted-foreground text-sm">
-                      delivered{" "}
-                      <span className="text-foreground">
-                        {schedule.deliveredAt ?? "--"}
-                      </span>
+                      delivered <span className="text-foreground">{schedule.deliveredAt ?? "--"}</span>
                     </div>
                   </div>
                 </CardContent>
@@ -172,51 +121,27 @@ function ScheduleDetailPage() {
                     <>
                       <Card size="sm">
                         <CardContent>
-                          <p className="text-[11px] text-muted-foreground uppercase tracking-[0.12em]">
-                            Prompt
-                          </p>
-                          <p className="mt-2 whitespace-pre-wrap text-foreground text-sm">
-                            {blueprint.prompt}
-                          </p>
+                          <p className="text-[11px] text-muted-foreground uppercase tracking-[0.12em]">Prompt</p>
+                          <p className="mt-2 whitespace-pre-wrap text-foreground text-sm">{blueprint.prompt}</p>
                         </CardContent>
                       </Card>
 
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div className="text-muted-foreground text-sm">
-                          timeout{" "}
-                          <span className="text-foreground">
-                            {blueprint.timeoutMs ?? "--"}
-                          </span>
+                          timeout <span className="text-foreground">{blueprint.timeoutMs ?? "--"}</span>
                         </div>
                         <div className="text-muted-foreground text-sm">
-                          max steps{" "}
-                          <span className="text-foreground">
-                            {blueprint.maxSteps ?? "--"}
-                          </span>
+                          max steps <span className="text-foreground">{blueprint.maxSteps ?? "--"}</span>
                         </div>
                       </div>
 
-                      <JsonPreview
-                        itemValue="tool-allowlist"
-                        title="Tool Allowlist"
-                        value={blueprint.toolAllowlist}
-                      />
-                      <JsonPreview
-                        itemValue="delivery-intent"
-                        title="Delivery Intent"
-                        value={blueprint.deliveryIntent}
-                      />
-                      <JsonPreview
-                        itemValue="input-snapshot"
-                        title="Input Snapshot"
-                        value={blueprint.input}
-                      />
+                      <JsonPreview itemValue="tool-allowlist" title="Tool Allowlist" value={blueprint.toolAllowlist} />
+                      <JsonPreview itemValue="delivery-intent" title="Delivery Intent" value={blueprint.deliveryIntent} />
+                      <JsonPreview itemValue="input-snapshot" title="Input Snapshot" value={blueprint.input} />
                     </>
                   ) : (
                     <Alert>
-                      <AlertDescription>
-                        这个 schedule 还没有 blueprint。
-                      </AlertDescription>
+                      <AlertDescription>这个 schedule 还没有 blueprint。</AlertDescription>
                     </Alert>
                   )}
                 </CardContent>
@@ -235,9 +160,7 @@ function ScheduleDetailPage() {
                     <Alert variant="destructive">
                       <AlertDescription>
                         task runs 读取失败：
-                        {taskRunsQuery.error instanceof Error
-                          ? taskRunsQuery.error.message
-                          : "请稍后重试。"}
+                        {taskRunsQuery.error instanceof Error ? taskRunsQuery.error.message : "请稍后重试。"}
                       </AlertDescription>
                     </Alert>
                   ) : taskRunsQuery.data && taskRunsQuery.data.length > 0 ? (
@@ -246,25 +169,15 @@ function ScheduleDetailPage() {
                         <CardContent className="space-y-3">
                           <div className="flex items-start justify-between gap-3">
                             <div className="space-y-1">
-                              <p className="font-medium text-foreground text-sm">
-                                {taskRun.id}
-                              </p>
-                              <p className="text-muted-foreground text-xs">
-                                scheduled {taskRun.scheduledFor}
-                              </p>
+                              <p className="font-medium text-foreground text-sm">{taskRun.id}</p>
+                              <p className="text-muted-foreground text-xs">scheduled {taskRun.scheduledFor}</p>
                             </div>
-                            <Badge
-                              variant={getTaskRunStatusVariant(taskRun.status)}
-                            >
-                              {getTaskRunStatusLabel(taskRun.status)}
-                            </Badge>
+                            <Badge variant={getTaskRunStatusVariant(taskRun.status)}>{getTaskRunStatusLabel(taskRun.status)}</Badge>
                           </div>
 
                           {resolveTaskRunErrorMessage(taskRun) ? (
                             <Alert variant="destructive">
-                              <AlertDescription>
-                                {resolveTaskRunErrorMessage(taskRun)}
-                              </AlertDescription>
+                              <AlertDescription>{resolveTaskRunErrorMessage(taskRun)}</AlertDescription>
                             </Alert>
                           ) : null}
 
@@ -283,9 +196,7 @@ function ScheduleDetailPage() {
                     ))
                   ) : (
                     <Alert>
-                      <AlertDescription>
-                        这个 schedule 还没有 task run。
-                      </AlertDescription>
+                      <AlertDescription>这个 schedule 还没有 task run。</AlertDescription>
                     </Alert>
                   )}
                 </CardContent>

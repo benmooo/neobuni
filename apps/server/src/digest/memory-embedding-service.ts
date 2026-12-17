@@ -1,24 +1,20 @@
-import {
-  createEmbedding,
-  type OpenAICompatibleConfig,
-} from "../providers/openai-compatible-client";
+import { ValidationError } from "@neobuni/contracts";
+import { Effect } from "effect";
+
+import { type OpenAICompatibleConfig, ProviderService } from "../providers/ProviderService";
 
 const MEMORY_EMBEDDING_DIMENSIONS = 1024;
 
-const embedText = async (
-  config: OpenAICompatibleConfig,
-  text: string
-): Promise<Float32Array> => {
-  const values = await createEmbedding(config, text);
+const embedText = Effect.fn("memoryEmbedding.embedText")(function* (config: OpenAICompatibleConfig, text: string) {
+  const provider = yield* ProviderService;
+  const values = yield* provider.createEmbedding(config, text);
 
   if (values.length !== MEMORY_EMBEDDING_DIMENSIONS) {
-    throw new Error(
-      `Expected ${MEMORY_EMBEDDING_DIMENSIONS} embedding dimensions, received ${values.length}`
-    );
+    return yield* new ValidationError({ message: `Expected ${MEMORY_EMBEDDING_DIMENSIONS} embedding dimensions, received ${values.length}` });
   }
 
   return new Float32Array(values);
-};
+});
 
 export type { OpenAICompatibleConfig };
 export { embedText, MEMORY_EMBEDDING_DIMENSIONS };

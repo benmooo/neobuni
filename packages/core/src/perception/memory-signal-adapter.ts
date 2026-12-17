@@ -6,11 +6,7 @@ import { annotateSignalQuality } from "./signal-policy";
 const normalizeText = (text: string) => text.trim().toLowerCase();
 const unique = <T>(values: T[]) => Array.from(new Set(values));
 
-const toTokenSet = (memory: MemorySlice) =>
-  new Set([
-    ...memory.keywords.map(normalizeText),
-    ...extractMemoryKeywords(memory.content),
-  ]);
+const toTokenSet = (memory: MemorySlice) => new Set([...memory.keywords.map(normalizeText), ...extractMemoryKeywords(memory.content)]);
 
 const computeOverlap = (queryTokens: string[], memories: MemorySlice[]) => {
   if (queryTokens.length === 0 || memories.length === 0) {
@@ -38,11 +34,7 @@ const computeOverlap = (queryTokens: string[], memories: MemorySlice[]) => {
   );
 };
 
-const maybeMemorySignal = (
-  score: number,
-  kind: MemorySignal["kind"],
-  memoryIds: string[]
-): MemorySignal[] =>
+const maybeMemorySignal = (score: number, kind: MemorySignal["kind"], memoryIds: string[]): MemorySignal[] =>
   score > 0
     ? [
         {
@@ -54,26 +46,14 @@ const maybeMemorySignal = (
       ]
     : [];
 
-const adaptMemorySignals = (input: {
-  latestUserText: string;
-  unresolvedSlices: MemorySlice[];
-  recentSlices: MemorySlice[];
-}): SignalSet["memorySignals"] => {
+const adaptMemorySignals = (input: { latestUserText: string; unresolvedSlices: MemorySlice[]; recentSlices: MemorySlice[] }): SignalSet["memorySignals"] => {
   const queryTokens = unique(extractMemoryKeywords(input.latestUserText));
   const unresolvedOverlap = computeOverlap(queryTokens, input.unresolvedSlices);
   const recentOverlap = computeOverlap(queryTokens, input.recentSlices);
 
   return [
-    ...maybeMemorySignal(
-      unresolvedOverlap.score,
-      "unresolved_overlap",
-      unresolvedOverlap.memoryIds
-    ),
-    ...maybeMemorySignal(
-      recentOverlap.score,
-      "recent_overlap",
-      recentOverlap.memoryIds
-    ),
+    ...maybeMemorySignal(unresolvedOverlap.score, "unresolved_overlap", unresolvedOverlap.memoryIds),
+    ...maybeMemorySignal(recentOverlap.score, "recent_overlap", recentOverlap.memoryIds),
   ].map(annotateSignalQuality);
 };
 

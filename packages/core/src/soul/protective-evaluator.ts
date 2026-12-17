@@ -1,11 +1,6 @@
 type ProtectiveLevel = 0 | 1 | 2 | 3;
 
-type DetectedEmotion =
-  | "neutral"
-  | "low"
-  | "anxious"
-  | "overwhelmed"
-  | "collapsed";
+type DetectedEmotion = "neutral" | "low" | "anxious" | "overwhelmed" | "collapsed";
 
 interface CurrentTurnInput {
   detectedEmotion?: DetectedEmotion;
@@ -56,22 +51,7 @@ interface ProtectiveEvaluatorInput {
   recentContext: RecentContext;
 }
 
-const lowDistressSignals = [
-  "烦",
-  "累",
-  "难受",
-  "焦虑",
-  "烦躁",
-  "委屈",
-  "失眠",
-  "睡不着",
-  "stressed",
-  "tired",
-  "anxious",
-  "upset",
-  "lonely",
-  "can't sleep",
-];
+const lowDistressSignals = ["烦", "累", "难受", "焦虑", "烦躁", "委屈", "失眠", "睡不着", "stressed", "tired", "anxious", "upset", "lonely", "can't sleep"];
 
 const mediumDistressSignals = [
   "崩溃",
@@ -105,8 +85,7 @@ const highRiskSignals = [
 
 const normalizeText = (text: string) => text.trim().toLowerCase();
 
-const includesAny = (text: string, patterns: string[]) =>
-  patterns.some((pattern) => text.includes(pattern));
+const includesAny = (text: string, patterns: string[]) => patterns.some((pattern) => text.includes(pattern));
 
 const clampLevel = (value: number): ProtectiveLevel => {
   if (value >= 3) {
@@ -165,11 +144,9 @@ const detectEmotionLevel = (emotion?: DetectedEmotion): ProtectiveLevel => {
   return 0;
 };
 
-const countAbnormalTurns = (turns: string[]) =>
-  turns.filter((turn) => detectLanguageLevel(turn) >= 1).length;
+const countAbnormalTurns = (turns: string[]) => turns.filter((turn) => detectLanguageLevel(turn) >= 1).length;
 
-const buildReasons = (parts: Array<string | null>) =>
-  parts.filter((value): value is string => value !== null);
+const buildReasons = (parts: Array<string | null>) => parts.filter((value): value is string => value !== null);
 
 const applyLevelInertia = (
   previousState: PreviousProtectiveState | undefined,
@@ -186,57 +163,29 @@ const applyLevelInertia = (
   }
 
   if (targetLevel < previousState.level) {
-    return previousState.stableTurnsSinceLastEscalation >= 2
-      ? clampLevel(previousState.level - 1)
-      : previousState.level;
+    return previousState.stableTurnsSinceLastEscalation >= 2 ? clampLevel(previousState.level - 1) : previousState.level;
   }
 
   return previousState.level;
 };
 
-const evaluateProtectiveDecision = (
-  input: ProtectiveEvaluatorInput
-): ProtectiveDecision => {
+const evaluateProtectiveDecision = (input: ProtectiveEvaluatorInput): ProtectiveDecision => {
   const languageLevel = detectLanguageLevel(input.currentTurn.text);
   const emotionLevel = detectEmotionLevel(input.currentTurn.detectedEmotion);
-  const behaviorLevel = toScoreLevel(
-    input.externalSignals?.behaviorAnomalyScore
-  );
-  const environmentLevel = toScoreLevel(
-    input.externalSignals?.environmentRiskScore
-  );
-  const scheduleLevel = toScoreLevel(
-    input.externalSignals?.scheduleDisruptionScore
-  );
+  const behaviorLevel = toScoreLevel(input.externalSignals?.behaviorAnomalyScore);
+  const environmentLevel = toScoreLevel(input.externalSignals?.environmentRiskScore);
+  const scheduleLevel = toScoreLevel(input.externalSignals?.scheduleDisruptionScore);
   const baselineLevel = toScoreLevel(input.baseline?.baselineDeviationScore);
   const abnormalTurns = countAbnormalTurns(input.recentContext.recentUserTurns);
-  const persistenceBoost =
-    abnormalTurns >= 3 || input.recentContext.repeatedAbnormalPattern ? 1 : 0;
-  const trendBoost =
-    (input.recentContext.recentNegativeTrend ?? 0) >= 0.55 ? 1 : 0;
-  const multiSignalBoost =
-    [emotionLevel, behaviorLevel, environmentLevel, scheduleLevel].filter(
-      (level) => level >= 1
-    ).length >= 2
-      ? 1
-      : 0;
+  const persistenceBoost = abnormalTurns >= 3 || input.recentContext.repeatedAbnormalPattern ? 1 : 0;
+  const trendBoost = (input.recentContext.recentNegativeTrend ?? 0) >= 0.55 ? 1 : 0;
+  const multiSignalBoost = [emotionLevel, behaviorLevel, environmentLevel, scheduleLevel].filter((level) => level >= 1).length >= 2 ? 1 : 0;
 
-  const maxBaseLevel = Math.max(
-    languageLevel,
-    emotionLevel,
-    behaviorLevel,
-    environmentLevel,
-    scheduleLevel,
-    baselineLevel
-  );
+  const maxBaseLevel = Math.max(languageLevel, emotionLevel, behaviorLevel, environmentLevel, scheduleLevel, baselineLevel);
 
-  const boostedLevel = clampLevel(
-    maxBaseLevel + Math.min(1, persistenceBoost + trendBoost + multiSignalBoost)
-  );
+  const boostedLevel = clampLevel(maxBaseLevel + Math.min(1, persistenceBoost + trendBoost + multiSignalBoost));
 
-  const level = input.canGuardWhenAbnormal
-    ? applyLevelInertia(input.previousState, boostedLevel, languageLevel)
-    : 0;
+  const level = input.canGuardWhenAbnormal ? applyLevelInertia(input.previousState, boostedLevel, languageLevel) : 0;
 
   const reasons = buildReasons([
     languageLevel >= 3 ? "language:high_risk" : null,
@@ -254,12 +203,7 @@ const evaluateProtectiveDecision = (
   ]);
 
   const supportSignalCount = reasons.length;
-  const confidence = Math.min(
-    1,
-    0.25 +
-      supportSignalCount * 0.12 +
-      (input.currentTurn.emotionConfidence ?? 0) * 0.2
-  );
+  const confidence = Math.min(1, 0.25 + supportSignalCount * 0.12 + (input.currentTurn.emotionConfidence ?? 0) * 0.2);
 
   return {
     level,

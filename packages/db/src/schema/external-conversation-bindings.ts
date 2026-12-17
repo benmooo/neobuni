@@ -26,14 +26,7 @@ const externalConversationBindingsTable = sqliteTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (table) => [
-    uniqueIndex("external_conversation_bindings_scope_idx").on(
-      table.profileId,
-      table.platform,
-      table.scopeType,
-      table.scopeKey
-    ),
-  ]
+  (table) => [uniqueIndex("external_conversation_bindings_scope_idx").on(table.profileId, table.platform, table.scopeType, table.scopeKey)]
 );
 
 export { externalConversationBindingsTable };

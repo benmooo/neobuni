@@ -1,3 +1,4 @@
+import { ValidationError } from "@neobuni/contracts";
 import { Cron } from "croner";
 
 import { formatLocalDisplay } from "../tools/datetime-utils";
@@ -21,9 +22,7 @@ const createCronExpression = (input: CronScheduleInput) =>
     mode: CRONER_MODE,
   });
 
-const validateCronSchedule = (
-  input: CronScheduleInput
-): CronScheduleValidationResult => {
+const validateCronSchedule = (input: CronScheduleInput): CronScheduleValidationResult => {
   try {
     createCronExpression(input);
     return {
@@ -33,8 +32,7 @@ const validateCronSchedule = (
   } catch (error) {
     return {
       valid: false,
-      error:
-        error instanceof Error ? error.message : "Invalid cron expression.",
+      error: error instanceof Error ? error.message : "Invalid cron expression.",
     };
   }
 };
@@ -43,7 +41,7 @@ const assertValidCronSchedule = (input: CronScheduleInput) => {
   const validation = validateCronSchedule(input);
 
   if (!validation.valid) {
-    throw new Error(validation.error ?? "Invalid cron expression.");
+    throw new ValidationError({ message: validation.error ?? "Invalid cron expression." });
   }
 };
 
@@ -67,9 +65,7 @@ const getNextCronTriggerAt = (
   const next = createCronExpression(input).nextRun(new Date(input.afterIso));
 
   if (!next) {
-    throw new Error(
-      `No future trigger could be derived from cron expression: ${input.cronExpr}`
-    );
+    throw new ValidationError({ message: `No future trigger could be derived from cron expression: ${input.cronExpr}` });
   }
 
   return next.toISOString();
@@ -95,10 +91,4 @@ const getNextCronTriggers = (
 };
 
 export type { CronScheduleInput, CronScheduleValidationResult };
-export {
-  getNextCronLocalDisplay,
-  getNextCronTriggerAt,
-  getNextCronTriggers,
-  matchesCronSchedule,
-  validateCronSchedule,
-};
+export { getNextCronLocalDisplay, getNextCronTriggerAt, getNextCronTriggers, matchesCronSchedule, validateCronSchedule };

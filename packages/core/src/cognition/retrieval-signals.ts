@@ -36,47 +36,20 @@ interface RetrievalSignals {
   worldKnowledgeScore: number;
 }
 
-const buildRetrievalSignals = (
-  input: RetrievalSignalInput
-): RetrievalSignals => {
+const buildRetrievalSignals = (input: RetrievalSignalInput): RetrievalSignals => {
   const normalized = normalizeText(input.latestUserText);
   const queryTokens = extractMemoryKeywords(input.latestUserText);
-  const explicitPersonalReferenceScore = includesAny(
-    normalized,
-    explicitReferencePatterns
-  )
-    ? 0.88
-    : 0;
+  const explicitPersonalReferenceScore = includesAny(normalized, explicitReferencePatterns) ? 0.88 : 0;
   const autobiographicalIntentScore =
-    includesAny(normalized, preferencePatterns) ||
-    includesAny(normalized, taskPatterns) ||
-    includesAny(normalized, historyPatterns)
-      ? 0.58
-      : 0;
-  const continuityScore =
-    includesAny(normalized, continuityPatterns) &&
-    input.recentUserTexts.length > 1
-      ? 0.42
-      : 0;
-  const unresolvedOverlapScore = clampScore(
-    computeOverlap(queryTokens, input.unresolvedMemories)
-  );
-  const recentOverlapScore = clampScore(
-    computeOverlap(queryTokens, input.recentMemories)
-  );
-  const relationshipLookupScore = includesAny(normalized, relationshipPatterns)
-    ? 0.84
-    : 0;
+    includesAny(normalized, preferencePatterns) || includesAny(normalized, taskPatterns) || includesAny(normalized, historyPatterns) ? 0.58 : 0;
+  const continuityScore = includesAny(normalized, continuityPatterns) && input.recentUserTexts.length > 1 ? 0.42 : 0;
+  const unresolvedOverlapScore = clampScore(computeOverlap(queryTokens, input.unresolvedMemories));
+  const recentOverlapScore = clampScore(computeOverlap(queryTokens, input.recentMemories));
+  const relationshipLookupScore = includesAny(normalized, relationshipPatterns) ? 0.84 : 0;
   const taskFollowupScore = includesAny(normalized, taskPatterns) ? 0.74 : 0;
-  const worldKnowledgeScore = includesAny(normalized, worldKnowledgePatterns)
-    ? explicitPersonalReferenceScore > 0
-      ? 0.36
-      : 0.82
-    : 0;
+  const worldKnowledgeScore = includesAny(normalized, worldKnowledgePatterns) ? (explicitPersonalReferenceScore > 0 ? 0.36 : 0.82) : 0;
   const topicTerms = queryTokens.slice(0, 8);
-  const entityTerms = topicTerms
-    .filter((token) => token.length >= 3 || /[\u4e00-\u9fff]{2,}/.test(token))
-    .slice(0, 6);
+  const entityTerms = topicTerms.filter((token) => token.length >= 3 || /[\u4e00-\u9fff]{2,}/.test(token)).slice(0, 6);
 
   return {
     explicitPersonalReferenceScore: roundScore(explicitPersonalReferenceScore),

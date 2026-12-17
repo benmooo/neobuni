@@ -31,8 +31,7 @@ function useCreateKnowledgeDocument() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: KnowledgeDocumentCreateInput) =>
-      api.knowledge.create(input),
+    mutationFn: (input: KnowledgeDocumentCreateInput) => api.knowledge.create(input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
@@ -51,9 +50,4 @@ function useDeleteKnowledgeDocument() {
   });
 }
 
-export {
-  useCreateKnowledgeDocument,
-  useDeleteKnowledgeDocument,
-  useKnowledgeDocumentDetail,
-  useKnowledgeDocuments,
-};
+export { useCreateKnowledgeDocument, useDeleteKnowledgeDocument, useKnowledgeDocumentDetail, useKnowledgeDocuments };

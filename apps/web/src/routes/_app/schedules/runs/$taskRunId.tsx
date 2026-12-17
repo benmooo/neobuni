@@ -1,29 +1,14 @@
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@neobuni/ui/components/accordion";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@neobuni/ui/components/accordion";
 import { Alert, AlertDescription } from "@neobuni/ui/components/alert";
 import { Badge } from "@neobuni/ui/components/badge";
 import { Button } from "@neobuni/ui/components/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@neobuni/ui/components/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@neobuni/ui/components/card";
 import { Spinner } from "@neobuni/ui/components/spinner";
 import { ArrowsClockwiseIcon } from "@phosphor-icons/react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { PageHeader } from "@/components/PageHeader";
 import { TaskRunTracePanel } from "@/components/runtime/TaskRunTracePanel";
-import {
-  getTaskRunStatusLabel,
-  getTaskRunStatusVariant,
-  resolveTaskRunErrorMessage,
-  resolveTaskRunResultPreview,
-} from "@/features/schedules/view-model";
+import { getTaskRunStatusLabel, getTaskRunStatusVariant, resolveTaskRunErrorMessage, resolveTaskRunResultPreview } from "@/features/schedules/view-model";
 import { useTaskRunTrace } from "@/hooks/use-schedules";
 
 export const Route = createFileRoute("/_app/schedules/runs/$taskRunId")({
@@ -32,15 +17,7 @@ export const Route = createFileRoute("/_app/schedules/runs/$taskRunId")({
 
 const prettyJson = (value: unknown) => JSON.stringify(value, null, 2);
 
-function JsonPreview({
-  title,
-  value,
-  itemValue,
-}: {
-  title: string;
-  value: unknown;
-  itemValue: string;
-}) {
+function JsonPreview({ title, value, itemValue }: { title: string; value: unknown; itemValue: string }) {
   if (value === null || value === undefined) {
     return null;
   }
@@ -48,15 +25,11 @@ function JsonPreview({
   return (
     <Accordion defaultValue={[]}>
       <AccordionItem className="border-none" value={itemValue}>
-        <AccordionTrigger className="py-0 text-muted-foreground text-xs hover:no-underline">
-          {title}
-        </AccordionTrigger>
+        <AccordionTrigger className="py-0 text-muted-foreground text-xs hover:no-underline">{title}</AccordionTrigger>
         <AccordionContent className="pt-3">
           <Card size="sm">
             <CardContent>
-              <pre className="overflow-x-auto whitespace-pre-wrap break-words text-[11px] text-foreground">
-                {prettyJson(value)}
-              </pre>
+              <pre className="overflow-x-auto whitespace-pre-wrap break-words text-[11px] text-foreground">{prettyJson(value)}</pre>
             </CardContent>
           </Card>
         </AccordionContent>
@@ -85,11 +58,7 @@ function TaskRunDetailPage() {
             size="icon"
             variant="ghost"
           >
-            <ArrowsClockwiseIcon
-              className={traceQuery.isFetching ? "animate-spin" : undefined}
-              size={20}
-              weight="regular"
-            />
+            <ArrowsClockwiseIcon className={traceQuery.isFetching ? "animate-spin" : undefined} size={20} weight="regular" />
           </Button>
         }
         title={taskRun ? `Task Run ${taskRun.id.slice(0, 8)}` : "Task Run"}
@@ -105,9 +74,7 @@ function TaskRunDetailPage() {
             <Alert variant="destructive">
               <AlertDescription>
                 task run detail 读取失败：
-                {traceQuery.error instanceof Error
-                  ? traceQuery.error.message
-                  : "请稍后重试。"}
+                {traceQuery.error instanceof Error ? traceQuery.error.message : "请稍后重试。"}
               </AlertDescription>
             </Alert>
           ) : taskRun ? (
@@ -117,22 +84,15 @@ function TaskRunDetailPage() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1">
                       <CardTitle className="text-base">{taskRun.id}</CardTitle>
-                      <p className="text-muted-foreground text-sm">
-                        schedule {taskRun.scheduleId}
-                      </p>
+                      <p className="text-muted-foreground text-sm">schedule {taskRun.scheduleId}</p>
                     </div>
-                    <Badge variant={getTaskRunStatusVariant(taskRun.status)}>
-                      {getTaskRunStatusLabel(taskRun.status)}
-                    </Badge>
+                    <Badge variant={getTaskRunStatusVariant(taskRun.status)}>{getTaskRunStatusLabel(taskRun.status)}</Badge>
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                     <div className="text-muted-foreground text-sm">
-                      scheduled{" "}
-                      <span className="text-foreground">
-                        {taskRun.scheduledFor}
-                      </span>
+                      scheduled <span className="text-foreground">{taskRun.scheduledFor}</span>
                     </div>
                     <div className="text-muted-foreground text-sm">
                       attempt{" "}
@@ -141,28 +101,16 @@ function TaskRunDetailPage() {
                       </span>
                     </div>
                     <div className="text-muted-foreground text-sm">
-                      started{" "}
-                      <span className="text-foreground">
-                        {taskRun.startedAt ?? "--"}
-                      </span>
+                      started <span className="text-foreground">{taskRun.startedAt ?? "--"}</span>
                     </div>
                     <div className="text-muted-foreground text-sm">
-                      finished{" "}
-                      <span className="text-foreground">
-                        {taskRun.finishedAt ?? "--"}
-                      </span>
+                      finished <span className="text-foreground">{taskRun.finishedAt ?? "--"}</span>
                     </div>
                     <div className="text-muted-foreground text-sm">
-                      runtime turn{" "}
-                      <span className="text-foreground">
-                        {taskRun.runtimeTurnId ?? "--"}
-                      </span>
+                      runtime turn <span className="text-foreground">{taskRun.runtimeTurnId ?? "--"}</span>
                     </div>
                     <div className="text-muted-foreground text-sm">
-                      retry at{" "}
-                      <span className="text-foreground">
-                        {taskRun.nextRetryAt ?? "--"}
-                      </span>
+                      retry at <span className="text-foreground">{taskRun.nextRetryAt ?? "--"}</span>
                     </div>
                   </div>
 
@@ -197,14 +145,10 @@ function TaskRunDetailPage() {
               {resultPreview ? (
                 <Card>
                   <CardHeader className="pb-2">
-                    <CardTitle className="text-base">
-                      Assistant Result
-                    </CardTitle>
+                    <CardTitle className="text-base">Assistant Result</CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <p className="whitespace-pre-wrap text-foreground text-sm">
-                      {resultPreview}
-                    </p>
+                    <p className="whitespace-pre-wrap text-foreground text-sm">{resultPreview}</p>
                   </CardContent>
                 </Card>
               ) : null}
@@ -214,26 +158,10 @@ function TaskRunDetailPage() {
                   <CardTitle className="text-base">Execution Payload</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  <JsonPreview
-                    itemValue="tool-policy-snapshot"
-                    title="Tool Policy Snapshot"
-                    value={taskRun.toolPolicySnapshot}
-                  />
-                  <JsonPreview
-                    itemValue="input-snapshot"
-                    title="Input Snapshot"
-                    value={taskRun.inputSnapshot}
-                  />
-                  <JsonPreview
-                    itemValue="result-json"
-                    title="Result JSON"
-                    value={taskRun.result}
-                  />
-                  <JsonPreview
-                    itemValue="error-json"
-                    title="Error JSON"
-                    value={taskRun.error}
-                  />
+                  <JsonPreview itemValue="tool-policy-snapshot" title="Tool Policy Snapshot" value={taskRun.toolPolicySnapshot} />
+                  <JsonPreview itemValue="input-snapshot" title="Input Snapshot" value={taskRun.inputSnapshot} />
+                  <JsonPreview itemValue="result-json" title="Result JSON" value={taskRun.result} />
+                  <JsonPreview itemValue="error-json" title="Error JSON" value={taskRun.error} />
                 </CardContent>
               </Card>
 
