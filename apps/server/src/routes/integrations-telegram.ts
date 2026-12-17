@@ -1,4 +1,5 @@
 import type { EffectRuntime } from "@neobuni/api/context";
+import { AdapterError } from "@neobuni/contracts";
 import {
   createConversation,
   createExternalConversationBinding,
@@ -117,7 +118,10 @@ const replyOptions = (message: TelegramMessage) => ({
 });
 
 const handleTelegramEvent = Effect.fnUntraced(function* (c: HonoContext) {
-  const rawBody = yield* Effect.promise(() => c.req.raw.clone().text());
+  const rawBody = yield* Effect.tryPromise({
+    try: () => c.req.raw.clone().text(),
+    catch: (cause) => new AdapterError({ operation: "readTelegramWebhookBody", message: "Failed to read Telegram webhook body", cause }),
+  });
   const update = readTelegramUpdate(rawBody);
 
   if (!update) {

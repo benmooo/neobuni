@@ -1,14 +1,14 @@
-import { boundedString, messageCreateSchema, messageUpdateSchema, Schema, standardSchema } from "@neobuni/contracts";
+import { messageCreateSchema, messageUpdateSchema } from "@neobuni/contracts";
 import { appendEvent, createMessage, deleteMessage, getConversation, listMessages, updateMessage } from "@neobuni/db";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { procedureWithInput, requireOwned, routesFor } from "./shared";
 
 const messagesRoute = routesFor(["Messages"]);
-const conversationInput = standardSchema(Schema.Struct({ conversationId: boundedString({ min: 1 }) }));
-const messageInput = standardSchema(Schema.Struct({ ...conversationInput.fields, messageId: boundedString({ min: 1 }) }));
-const messageCreateInput = standardSchema(Schema.Struct({ ...conversationInput.fields, ...messageCreateSchema.fields }));
-const messageUpdateInput = standardSchema(Schema.Struct({ ...messageInput.fields, ...messageUpdateSchema.fields }));
+const conversationInput = Schema.Struct({ conversationId: Schema.NonEmptyString });
+const messageInput = Schema.Struct({ ...conversationInput.fields, messageId: Schema.NonEmptyString });
+const messageCreateInput = Schema.Struct({ ...conversationInput.fields, ...messageCreateSchema.fields });
+const messageUpdateInput = Schema.Struct({ ...messageInput.fields, ...messageUpdateSchema.fields });
 const requireConversation = (profileId: string, conversationId: string) =>
   requireOwned(getConversation(conversationId), profileId, "conversation", conversationId, "Conversation not found");
 

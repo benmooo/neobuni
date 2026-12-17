@@ -103,9 +103,6 @@ const toORPCError = (error: unknown): ORPCError<string, unknown> => {
   });
 };
 
-export const mapORPCError = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, ORPCError<string, unknown>, R> =>
-  effect.pipe(Effect.mapError(toORPCError));
-
 export const run = <A, E, R>(runtime: EffectRuntime, effect: Effect.Effect<A, E, R>): Promise<A> =>
   runtime.runPromise(effect.pipe(Effect.mapError(toORPCError)));
 

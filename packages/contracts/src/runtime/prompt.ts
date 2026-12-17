@@ -1,29 +1,31 @@
-import { array, type Infer, literals, nullable, Schema, standardSchema, trimmedString } from "../schema";
+import { Schema } from "effect";
 
 import { compiledExpressionSetSchema } from "./expression";
 
-const promptSectionKeySchema = standardSchema(
-  literals(["identity", "soul_runtime", "text_expression", "tool_semantics", "goal_context", "working_memory", "background_memories"])
-);
+const promptSectionKeySchema = Schema.Literals([
+  "identity",
+  "soul_runtime",
+  "text_expression",
+  "tool_semantics",
+  "goal_context",
+  "working_memory",
+  "background_memories",
+]);
 
-const promptSectionSchema = standardSchema(
-  Schema.Struct({
-    key: promptSectionKeySchema,
-    title: trimmedString({ min: 1 }),
-    body: trimmedString({ min: 1 }),
-  })
-);
+const promptSectionSchema = Schema.Struct({
+  key: promptSectionKeySchema,
+  title: Schema.Trim.check(Schema.isMinLength(1)),
+  body: Schema.Trim.check(Schema.isMinLength(1)),
+});
 
-const providerPromptPacketSchema = standardSchema(
-  Schema.Struct({
-    systemPrompt: trimmedString({ min: 1 }),
-    sections: array(promptSectionSchema, { min: 1 }),
-    compiledExpression: nullable(compiledExpressionSetSchema),
-  })
-);
+const providerPromptPacketSchema = Schema.Struct({
+  systemPrompt: Schema.Trim.check(Schema.isMinLength(1)),
+  sections: Schema.Array(promptSectionSchema).check(Schema.isMinLength(1)),
+  compiledExpression: Schema.NullOr(compiledExpressionSetSchema),
+});
 
 export { promptSectionKeySchema, promptSectionSchema, providerPromptPacketSchema };
 
-export type PromptSection = Infer<typeof promptSectionSchema>;
-export type PromptSectionKey = Infer<typeof promptSectionKeySchema>;
-export type ProviderPromptPacket = Infer<typeof providerPromptPacketSchema>;
+export type PromptSection = typeof promptSectionSchema.Type;
+export type PromptSectionKey = typeof promptSectionKeySchema.Type;
+export type ProviderPromptPacket = typeof providerPromptPacketSchema.Type;

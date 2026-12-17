@@ -88,7 +88,7 @@ const findKnowledgeDocumentByChecksum = (input: { checksum: string; profileId?: 
     toDocument
   );
 
-const createKnowledgeChunk = (input: { documentId: string; chunkIndex: number; content: string; keywords: string[]; tokenCount: number }) =>
+const createKnowledgeChunk = (input: { documentId: string; chunkIndex: number; content: string; keywords: readonly string[]; tokenCount: number }) =>
   Effect.gen(function* () {
     const timestamp = now();
     const record = {
@@ -134,7 +134,7 @@ const createKnowledgeFacts = (
     return records.map(toFact);
   });
 
-const upsertKnowledgeChunkFts = (input: { chunkId: string; content: string; keywords: string[] }) =>
+const upsertKnowledgeChunkFts = (input: { chunkId: string; content: string; keywords: readonly string[] }) =>
   cq("upsertKnowledgeChunkFts", async (client) => {
     await client.execute({ sql: "DELETE FROM fts_knowledge_chunks WHERE chunk_id = ?", args: [input.chunkId] });
     await client.execute({

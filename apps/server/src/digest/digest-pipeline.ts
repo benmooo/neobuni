@@ -62,7 +62,14 @@ const runManualDigest = Effect.fn("digest.runManualDigest")(function* (
           unresolved: memory.unresolved,
         });
         yield* embedAndStoreMemory(embeddingConfig, created.id, created.content).pipe(
-          Effect.catch((error) => Effect.logWarning(`Failed to embed memory ${created.id}`, error))
+          Effect.catchTags({
+            ConflictError: (error) => Effect.logWarning(`Failed to embed memory ${created.id}`, error),
+            DbError: (error) => Effect.logWarning(`Failed to embed memory ${created.id}`, error),
+            ProviderError: (error) => Effect.logWarning(`Failed to embed memory ${created.id}`, error),
+            ProviderRateLimitError: (error) => Effect.logWarning(`Failed to embed memory ${created.id}`, error),
+            ProviderTimeoutError: (error) => Effect.logWarning(`Failed to embed memory ${created.id}`, error),
+            ValidationError: (error) => Effect.logWarning(`Failed to embed memory ${created.id}`, error),
+          })
         );
         createdBatch.push({
           id: created.id,
@@ -78,7 +85,10 @@ const runManualDigest = Effect.fn("digest.runManualDigest")(function* (
     })
   ).pipe(Effect.map((groups) => groups.flat()));
   yield* projectMemoriesToGraph(profileId, createdMemories).pipe(
-    Effect.catch((error) => Effect.logWarning("Failed to project digest memories into graph", error))
+    Effect.catchTags({
+      ConflictError: (error) => Effect.logWarning("Failed to project digest memories into graph", error),
+      DbError: (error) => Effect.logWarning("Failed to project digest memories into graph", error),
+    })
   );
   const lastMessage = messagesToProcess.at(-1);
   if (lastMessage) {

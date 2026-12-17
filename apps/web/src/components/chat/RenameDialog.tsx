@@ -2,10 +2,10 @@ import { Button } from "@neobuni/ui/components/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@neobuni/ui/components/dialog";
 import { Input } from "@neobuni/ui/components/input";
 import { useForm } from "@tanstack/react-form";
+import { Schema } from "effect";
 
 import { FormFieldBlock } from "@/components/form/FormFieldBlock";
-import { readValidationMessage, schemaValidation } from "@/lib/form-errors";
-import { Schema, trimmedString } from "@/lib/schema";
+import { fieldError, schemaValidation } from "@/lib/form";
 
 import { useRenameConversation } from "../../hooks/use-conversation-list";
 
@@ -17,7 +17,7 @@ interface Props {
 }
 
 const renameConversationSchema = Schema.Struct({
-  title: trimmedString({ min: 1, max: 120, message: "请输入新名称。" }),
+  title: Schema.Trim.check(Schema.isMinLength(1, { message: "请输入新名称。" }), Schema.isMaxLength(120, { message: "请输入新名称。" })),
 });
 
 function RenameDialog({ open, onClose, conversationId, currentTitle }: Props) {
@@ -57,7 +57,7 @@ function RenameDialog({ open, onClose, conversationId, currentTitle }: Props) {
         >
           <form.Field name="title">
             {(field) => (
-              <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="名称">
+              <FormFieldBlock error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} label="名称">
                 <Input
                   autoFocus
                   maxLength={120}

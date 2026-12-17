@@ -10,7 +10,7 @@ import {
 
 interface RecalledMemory {
   content: string;
-  keywords: string[];
+  keywords: readonly string[];
   type: string;
 }
 
@@ -57,10 +57,10 @@ interface SoulRuntimeState {
 
 interface BuildSoulRuntimeStateInput {
   latestUserText: string;
-  memories?: RecalledMemory[];
+  memories?: readonly RecalledMemory[];
   previousProtectiveState?: PreviousProtectiveState;
-  recentAssistantTexts?: string[];
-  recentUserTexts: string[];
+  recentAssistantTexts?: readonly string[];
+  recentUserTexts: readonly string[];
   signals: SignalSet;
   soulConfig: SoulConfig;
 }
@@ -140,7 +140,12 @@ const detectEmotion = (text: string): DetectedEmotion => {
   return "neutral";
 };
 
-const appraiseContext = (input: { latestUserText: string; recentUserTexts: string[]; signals: SignalSet; memories?: RecalledMemory[] }): AppraisedContext => {
+const appraiseContext = (input: {
+  latestUserText: string;
+  recentUserTexts: readonly string[];
+  signals: SignalSet;
+  memories?: readonly RecalledMemory[];
+}): AppraisedContext => {
   const normalized = normalizeText(input.latestUserText);
   const consumableSignals = flattenSignalSet(input.signals).filter((signal) => hasMinimumConsumptionMode(signal, "context_hint"));
   const detectedEmotion = detectEmotion(normalized);
@@ -377,8 +382,8 @@ const buildSoulRuntimeState = (input: BuildSoulRuntimeStateInput): SoulRuntimeSt
       emotionConfidence: appraisal.emotionalLoad === "high" ? 0.9 : 0.65,
     },
     recentContext: {
-      recentUserTurns: input.recentUserTexts,
-      recentAssistantTurns: input.recentAssistantTexts ?? [],
+      recentUserTurns: [...input.recentUserTexts],
+      recentAssistantTurns: [...(input.recentAssistantTexts ?? [])],
       recentNegativeTrend: appraisal.recentNegativeTrend,
       repeatedAbnormalPattern: appraisal.repeatedAbnormalPattern,
     },

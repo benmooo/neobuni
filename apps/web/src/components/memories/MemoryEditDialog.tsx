@@ -8,11 +8,11 @@ import { Switch } from "@neobuni/ui/components/switch";
 import { Textarea } from "@neobuni/ui/components/textarea";
 import { X } from "@phosphor-icons/react";
 import { useForm } from "@tanstack/react-form";
+import { Schema } from "effect";
 import { useState } from "react";
 
 import { FormFieldBlock, FormToggleField } from "@/components/form/FormFieldBlock";
-import { readValidationMessage, schemaValidation } from "@/lib/form-errors";
-import { literals, mutableArray, Schema, trimmedString } from "@/lib/schema";
+import { fieldError, schemaValidation } from "@/lib/form";
 
 import { type MemoryType, useCreateMemory, useUpdateMemory } from "../../hooks/use-memories";
 
@@ -40,13 +40,9 @@ const TYPE_OPTIONS: Array<{ value: MemoryType; label: string }> = [
 ];
 
 const memoryFormSchema = Schema.Struct({
-  content: trimmedString({
-    min: 1,
-    max: 8000,
-    message: "记忆内容不能为空。",
-  }),
-  type: literals(["event", "thought", "preference", "fact", "task"]),
-  keywords: mutableArray(trimmedString({ min: 1 })).check(Schema.isMaxLength(10, { message: "最多添加 10 个关键词。" })),
+  content: Schema.Trim.check(Schema.isMinLength(1, { message: "记忆内容不能为空。" }), Schema.isMaxLength(8000, { message: "记忆内容不能为空。" })),
+  type: Schema.Literals(["event", "thought", "preference", "fact", "task"]),
+  keywords: Schema.mutable(Schema.Array(Schema.Trim.check(Schema.isMinLength(1)))).check(Schema.isMaxLength(10, { message: "最多添加 10 个关键词。" })),
   importance: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
   unresolved: Schema.Boolean,
 });
@@ -124,7 +120,7 @@ function MemoryEditDialog({ open, onClose, initial }: Props) {
         >
           <form.Field name="content">
             {(field) => (
-              <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="记忆内容">
+              <FormFieldBlock error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} label="记忆内容">
                 <Textarea
                   autoFocus
                   maxLength={8000}
@@ -142,7 +138,15 @@ function MemoryEditDialog({ open, onClose, initial }: Props) {
             <form.Field name="type">
               {(field) => (
                 <FormFieldBlock label="类型">
-                  <Select onValueChange={(value) => value && field.handleChange(value as MemoryType)} value={field.state.value}>
+                  <Select
+                    onValueChange={(value) => {
+                      const option = TYPE_OPTIONS.find((item) => item.value === value);
+                      if (option) {
+                        field.handleChange(option.value);
+                      }
+                    }}
+                    value={field.state.value}
+                  >
                     <SelectTrigger className="w-32">
                       <SelectValue />
                     </SelectTrigger>
@@ -169,7 +173,7 @@ function MemoryEditDialog({ open, onClose, initial }: Props) {
 
           <form.Field name="keywords">
             {(field) => (
-              <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} hint="最多 10 个。" label="关键词">
+              <FormFieldBlock error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} hint="最多 10 个。" label="关键词">
                 <div className="flex gap-2">
                   <Input
                     onChange={(event) => setKeywordInput(event.target.value)}

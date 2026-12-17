@@ -1,13 +1,13 @@
-import { boundedString, literals, memoryCreateSchema, memoryTypeSchema, memoryUpdateSchema, optional, Schema, standardSchema } from "@neobuni/contracts";
+import { memoryCreateSchema, memoryTypeSchema, memoryUpdateSchema } from "@neobuni/contracts";
 import { appendEvent, createMemory, deleteMemory, deleteMemoryEmbedding, getMemory, listMemories, updateMemory } from "@neobuni/db";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { notFound, procedureWithInput, requireOwned, routesFor } from "./shared";
 
 const memoriesRoute = routesFor(["Memories"]);
-const memoryIdInput = standardSchema(Schema.Struct({ memoryId: boundedString({ min: 1 }) }));
-const memoryListInput = standardSchema(Schema.Struct({ type: optional(memoryTypeSchema), unresolved: optional(literals(["true", "false"])) }));
-const memoryUpdateInput = standardSchema(Schema.Struct({ ...memoryIdInput.fields, ...memoryUpdateSchema.fields }));
+const memoryIdInput = Schema.Struct({ memoryId: Schema.NonEmptyString });
+const memoryListInput = Schema.Struct({ type: Schema.optional(memoryTypeSchema), unresolved: Schema.optional(Schema.Literals(["true", "false"])) });
+const memoryUpdateInput = Schema.Struct({ ...memoryIdInput.fields, ...memoryUpdateSchema.fields });
 const requireMemory = (profileId: string, memoryId: string) => requireOwned(getMemory(memoryId), profileId, "memory", memoryId, "Memory not found");
 
 export const memoriesRouter = {

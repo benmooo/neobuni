@@ -1,8 +1,8 @@
-import type { RendererState } from "@neobuni/contracts";
+import { rendererStateSchema } from "@neobuni/contracts";
 import { Spinner } from "@neobuni/ui/components/spinner";
-import type { UIMessage } from "@tanstack/ai-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Result, Schema } from "effect";
 import { useEffect, useRef, useState } from "react";
 import { AssistantUiRuntimeProvider } from "@/components/assistant-ui/runtime-provider";
 import { AssistantUiThread } from "@/components/assistant-ui/thread";
@@ -25,16 +25,13 @@ interface ChatViewProps {
   userName: string;
 }
 
-const asRecord = (value: unknown): Record<string, unknown> | null =>
-  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
-
-const getLatestRuntimeRendererState = (spans: Array<{ stage: string; output: unknown }>) => {
+const getLatestRuntimeRendererState = (spans: ReadonlyArray<{ stage: string; output: unknown }>) => {
   const responseSpecSpan = [...spans].reverse().find((span) => span.stage === "response_spec_build");
+  const output = responseSpecSpan?.output;
+  const rendererState = typeof output === "object" && output !== null && "rendererState" in output ? output.rendererState : undefined;
+  const result = Schema.decodeUnknownResult(rendererStateSchema)(rendererState);
 
-  const output = asRecord(responseSpecSpan?.output);
-  const rendererState = asRecord(output?.rendererState);
-
-  return rendererState ? (rendererState as RendererState) : null;
+  return Result.isSuccess(result) ? result.success : null;
 };
 
 function ChatView({ conversationId, conversationTitle, initialDbMessages, aiName, avatarUri, userName }: ChatViewProps) {
@@ -47,7 +44,7 @@ function ChatView({ conversationId, conversationTitle, initialDbMessages, aiName
 
   const runtimeTurnsQuery = useQuery({
     queryKey: ["runtime-turns", conversationId],
-    queryFn: async () => api.runtime.listTurns({ conversationId }),
+    queryFn: () => api.runtime.listTurns({ conversationId }),
     refetchInterval: (query) => {
       const turns = query.state.data;
       return isLoading || turns?.some((turn) => turn.status === "running") ? 1000 : false;
@@ -95,13 +92,13 @@ function ChatView({ conversationId, conversationTitle, initialDbMessages, aiName
 
     const nextMessages = messages.map((message) =>
       message.id === latestAssistantMessage.id
-        ? ({
+        ? {
             ...message,
             metadata: {
-              ...(message as UIMessage & { metadata?: Record<string, unknown> }).metadata,
+              ...message.metadata,
               render: runtimeRendererState,
             },
-          } as UIMessage)
+          }
         : message
     );
 
@@ -166,17 +163,17 @@ function ConversationPage() {
 
   const conversationQuery = useQuery({
     queryKey: ["conversation", conversationId],
-    queryFn: async () => api.conversations.get({ conversationId }),
+    queryFn: () => api.conversations.get({ conversationId }),
   });
 
   const messagesQuery = useQuery({
     queryKey: ["messages", conversationId],
-    queryFn: async () => api.messages.list({ conversationId }),
+    queryFn: () => api.messages.list({ conversationId }),
   });
 
   const agentQuery = useQuery({
     queryKey: ["agent-config"],
-    queryFn: async () => api.config.agent.get(),
+    queryFn: () => api.config.agent.get(),
   });
 
   if (messagesQuery.isLoading) {

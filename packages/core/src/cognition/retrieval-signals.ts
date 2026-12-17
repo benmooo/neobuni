@@ -18,9 +18,9 @@ import {
 
 interface RetrievalSignalInput {
   latestUserText: string;
-  recentMemories: MemorySlice[];
-  recentUserTexts: string[];
-  unresolvedMemories: MemorySlice[];
+  recentMemories: readonly MemorySlice[];
+  recentUserTexts: readonly string[];
+  unresolvedMemories: readonly MemorySlice[];
 }
 
 interface RetrievalSignals {

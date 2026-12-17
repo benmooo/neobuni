@@ -10,7 +10,7 @@ interface RecalledMemory {
   content: string;
   id?: string;
   importance?: number;
-  keywords: string[];
+  keywords: readonly string[];
   similarity?: number;
   sourceTier?: "vector_hit" | "unresolved_carryover" | "recent_continuity";
   type: string;
@@ -18,10 +18,10 @@ interface RecalledMemory {
 }
 
 interface RetrievedEvidence {
-  graphEvidence?: EvidenceItem[];
-  knowledgeEvidence?: EvidenceItem[];
+  graphEvidence?: readonly EvidenceItem[];
+  knowledgeEvidence?: readonly EvidenceItem[];
   retrievalReason: RetrievalReason;
-  temporalMemories: RecalledMemory[];
+  temporalMemories: readonly RecalledMemory[];
 }
 
 const runTurnKernel = (input: {

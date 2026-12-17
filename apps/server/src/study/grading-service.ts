@@ -1,5 +1,4 @@
-import { array, boundedString, defaulted, Schema } from "@neobuni/contracts";
-import { Effect, Option } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { decodeModelJson } from "../digest/llm-json";
 import { ProviderService } from "../providers/ProviderService";
@@ -27,9 +26,11 @@ const PASS_THRESHOLD = 0.6;
 const gradeResponseSchema = Schema.Struct({
   grades: Schema.Array(
     Schema.Struct({
-      feedback: boundedString({ max: 8000 }),
-      missingPoints: defaulted(array(boundedString({ max: 500 }), { max: 16 }), []),
-      promptId: boundedString({ min: 1 }),
+      feedback: Schema.String.check(Schema.isMaxLength(8000)),
+      missingPoints: Schema.Array(Schema.String.check(Schema.isMaxLength(500)))
+        .check(Schema.isMaxLength(16))
+        .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+      promptId: Schema.NonEmptyString,
       score: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
     })
   ),
@@ -78,6 +79,7 @@ const gradeStudyChecks = Effect.fn("study.grading")(function* (input: {
     return fallbackResult(input.checks);
   }
   const provider = yield* ProviderService;
+  const onProviderError = (error: unknown) => Effect.logWarning("Study grading provider failed; using deterministic fallback", error).pipe(Effect.as(null));
   const text = yield* provider
     .createChatCompletion(
       config,
@@ -98,7 +100,14 @@ const gradeStudyChecks = Effect.fn("study.grading")(function* (input: {
       ],
       { maxTokens: 2500, temperature: 0 }
     )
-    .pipe(Effect.catch(() => Effect.succeed(null)));
+    .pipe(
+      Effect.catchTags({
+        ProviderError: onProviderError,
+        ProviderRateLimitError: onProviderError,
+        ProviderTimeoutError: onProviderError,
+        ValidationError: onProviderError,
+      })
+    );
   const parsed = text === null ? Option.none() : decodeModelJson(gradeResponseSchema, text);
   if (Option.isNone(parsed)) {
     return fallbackResult(input.checks);

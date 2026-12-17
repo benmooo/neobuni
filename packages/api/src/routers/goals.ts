@@ -1,8 +1,6 @@
 import {
   actionAuthorizationCreateSchema,
   actionProposalCreateSchema,
-  array,
-  boundedString,
   commitmentKindSchema,
   commitmentOwnerSchema,
   commitmentStatusSchema,
@@ -12,10 +10,6 @@ import {
   goalParamSchema,
   goalUpdateSchema,
   isoDateTimeSchema,
-  nullable,
-  Schema,
-  standardSchema,
-  trimmedString,
 } from "@neobuni/contracts";
 import {
   appendEvent,
@@ -37,7 +31,7 @@ import {
   updateCommitment,
   updateGoal,
 } from "@neobuni/db";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { conflict, notFound, procedure, procedureWithInput, requireOwned, routesFor, unprocessable } from "./shared";
 
@@ -46,38 +40,32 @@ const decisionsRoute = routesFor(["Decisions"]);
 const proposalsRoute = routesFor(["Action Proposals"]);
 const runsRoute = routesFor(["Action Runs"]);
 
-const commitmentParamSchema = standardSchema(Schema.Struct({ ...goalParamSchema.fields, commitmentId: boundedString({ min: 1 }) }));
-const decisionParamSchema = standardSchema(Schema.Struct({ ...goalParamSchema.fields, decisionId: boundedString({ min: 1 }) }));
-const decisionIdSchema = standardSchema(Schema.Struct({ decisionId: boundedString({ min: 1 }) }));
-const proposalIdSchema = standardSchema(Schema.Struct({ proposalId: boundedString({ min: 1 }) }));
-const actionRunIdSchema = standardSchema(Schema.Struct({ actionRunId: boundedString({ min: 1 }) }));
-const commitmentCreateSchema = standardSchema(
-  Schema.Struct({
-    kind: commitmentKindSchema,
-    status: commitmentStatusSchema,
-    owner: commitmentOwnerSchema,
-    title: trimmedString({ min: 1, max: 1000 }),
-    dueAt: nullable(isoDateTimeSchema),
-    evidenceIds: array(boundedString({ min: 1 }), { max: 64 }),
-  })
-);
+const commitmentParamSchema = Schema.Struct({ ...goalParamSchema.fields, commitmentId: Schema.NonEmptyString });
+const decisionParamSchema = Schema.Struct({ ...goalParamSchema.fields, decisionId: Schema.NonEmptyString });
+const decisionIdSchema = Schema.Struct({ decisionId: Schema.NonEmptyString });
+const proposalIdSchema = Schema.Struct({ proposalId: Schema.NonEmptyString });
+const actionRunIdSchema = Schema.Struct({ actionRunId: Schema.NonEmptyString });
+const commitmentCreateSchema = Schema.Struct({
+  kind: commitmentKindSchema,
+  status: commitmentStatusSchema,
+  owner: commitmentOwnerSchema,
+  title: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(1000)),
+  dueAt: Schema.NullOr(isoDateTimeSchema),
+  evidenceIds: Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(64)),
+});
 const hasUpdateField = (ignoredKeys: string[], message: string) => (value: object) =>
   Object.keys(value).some((key) => !ignoredKeys.includes(key)) ? undefined : message;
 
-const goalUpdateInput = standardSchema(
-  Schema.Struct({ ...goalParamSchema.fields, ...goalUpdateSchema.fields }).check(
-    Schema.makeFilter(hasUpdateField(["goalId"], "At least one goal field is required"))
-  )
+const goalUpdateInput = Schema.Struct({ ...goalParamSchema.fields, ...goalUpdateSchema.fields }).check(
+  Schema.makeFilter(hasUpdateField(["goalId"], "At least one goal field is required"))
 );
-const commitmentCreateInput = standardSchema(Schema.Struct({ ...goalParamSchema.fields, ...commitmentCreateSchema.fields }));
-const commitmentUpdateInput = standardSchema(
-  Schema.Struct({ ...commitmentParamSchema.fields, ...commitmentUpdateSchema.fields }).check(
-    Schema.makeFilter(hasUpdateField(["goalId", "commitmentId"], "At least one commitment field is required"))
-  )
+const commitmentCreateInput = Schema.Struct({ ...goalParamSchema.fields, ...commitmentCreateSchema.fields });
+const commitmentUpdateInput = Schema.Struct({ ...commitmentParamSchema.fields, ...commitmentUpdateSchema.fields }).check(
+  Schema.makeFilter(hasUpdateField(["goalId", "commitmentId"], "At least one commitment field is required"))
 );
-const decisionFeedbackInput = standardSchema(Schema.Struct({ ...decisionIdSchema.fields, ...decisionFeedbackCreateSchema.fields }));
-const actionProposalInput = standardSchema(Schema.Struct({ ...decisionIdSchema.fields, ...actionProposalCreateSchema.fields }));
-const actionAuthorizationInput = standardSchema(Schema.Struct({ ...proposalIdSchema.fields, ...actionAuthorizationCreateSchema.fields }));
+const decisionFeedbackInput = Schema.Struct({ ...decisionIdSchema.fields, ...decisionFeedbackCreateSchema.fields });
+const actionProposalInput = Schema.Struct({ ...decisionIdSchema.fields, ...actionProposalCreateSchema.fields });
+const actionAuthorizationInput = Schema.Struct({ ...proposalIdSchema.fields, ...actionAuthorizationCreateSchema.fields });
 
 const requireGoal = (profileId: string, goalId: string) => requireOwned(getGoal(goalId), profileId, "goal", goalId, "Goal not found");
 

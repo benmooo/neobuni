@@ -1,5 +1,5 @@
 import { Database, fromPromise, getMemoryEmbeddingProviderConfig, upsertKnowledgeChunkEmbedding } from "@neobuni/db";
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 
 import { embedQueryForSearch } from "../src/digest/embedding-service";
 import { toOpenAICompatibleConfig } from "../src/digest/memory-provider-config";
@@ -19,10 +19,20 @@ if (!profileId) {
   throw new Error("usage: PROFILE_ID=... bun run embed-knowledge.ts");
 }
 
+class EmbedKnowledgeError extends Schema.TaggedError<EmbedKnowledgeError>()("EmbedKnowledgeError", {
+  operation: Schema.String,
+  message: Schema.String,
+}) {}
+
 const main = Effect.gen(function* () {
   const embeddingConfig = toOpenAICompatibleConfig(yield* getMemoryEmbeddingProviderConfig(profileId));
   if (!embeddingConfig) {
-    return yield* Effect.fail(new Error(`No memory_embedding provider configured for profile ${profileId}`));
+    return yield* Effect.fail(
+      new EmbedKnowledgeError({
+        operation: "resolveEmbeddingConfig",
+        message: `No memory_embedding provider configured for profile ${profileId}`,
+      })
+    );
   }
 
   const database = yield* Database;

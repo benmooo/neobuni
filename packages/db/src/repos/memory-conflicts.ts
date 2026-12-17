@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect";
 
 import { runQuery, runQueryFirstMap, runWrite } from "../repo-helpers";
 import { memoryConflictsTable } from "../schema";
-import { arrayOf, decodeValue, encodeJson, jsonRecordSchema, nullableJsonRecordSchema, parseJson } from "../schema-codec";
+import { decodeValue, encodeJson, jsonRecordSchema, nullableJsonRecordSchema, parseJson } from "../schema-codec";
 
 const createMemoryConflictRecord = makeMemoryConflict();
 const memoryConflictStatusSchema = Schema.Literals(["open", "resolved", "cancelled"]);
@@ -13,7 +13,7 @@ const memoryConflictKindSchema = Schema.Literals(["semantic_overlap", "task_over
 const proposedMemorySchema = Schema.Struct({
   content: Schema.String,
   importance: Schema.Number,
-  keywords: arrayOf(Schema.String),
+  keywords: Schema.mutable(Schema.Array(Schema.String)),
   memoryClass: Schema.Literals(["episodic", "semantic", "task"]),
   status: Schema.Literals(["active", "done", "superseded", "archived"]),
   type: Schema.Literals(["event", "thought", "preference", "fact", "task"]),

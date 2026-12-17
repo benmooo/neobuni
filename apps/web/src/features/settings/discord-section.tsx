@@ -10,34 +10,22 @@ import { Card, CardContent } from "@neobuni/ui/components/card";
 import { Input } from "@neobuni/ui/components/input";
 import { Switch } from "@neobuni/ui/components/switch";
 import { useForm } from "@tanstack/react-form";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Schema } from "effect";
 
 import { FormFieldBlock, FormToggleField } from "@/components/form/FormFieldBlock";
 import { api } from "@/lib/api";
-import { readValidationMessage, schemaValidation } from "@/lib/form-errors";
-import { checkAgainst, mutableArray, parse, Schema, trimmedString } from "@/lib/schema";
+import { fieldError, schemaValidation, validateInput } from "@/lib/form";
 import { getMessagingPlatformDescription, messagingSettingsCopy } from "./messaging-settings-copy";
 import {
   createMessagingTargetDraft,
   getMessagingConfigSourceLabel,
-  type MessagingTargetDraft,
   messagingTargetDraftSchema,
   stripMessagingTargetClientId,
   toMessagingTargetDrafts,
 } from "./messaging-settings-model";
 import { TargetsField } from "./messaging-targets-field";
-import { FieldHint, getMutationErrorMessage, Section, SummaryChip } from "./shared";
-
-interface DiscordFormValue {
-  appId: string;
-  botToken: string;
-  enabled: boolean;
-  metadata: Record<string, unknown>;
-  publicKey: string;
-  targets: MessagingTargetDraft[];
-  webhookSecret: string;
-}
+import { FieldHint, Section, SummaryChip, useFormMutation } from "./shared";
 
 interface MessagingTargetTypeOption {
   hint: string;
@@ -69,24 +57,26 @@ const DISCORD_TARGET_TYPE_OPTIONS: MessagingTargetTypeOption[] = [
 ];
 const DISCORD_SECTION_DESCRIPTION = getMessagingPlatformDescription("discord");
 
-const discordFormSchema = checkAgainst(
-  Schema.Struct({
-    enabled: Schema.Boolean,
-    botToken: trimmedString({ max: 400 }),
-    appId: trimmedString({ max: 200 }),
-    publicKey: trimmedString({ max: 300 }),
-    webhookSecret: trimmedString({ max: 300 }),
-    metadata: Schema.Record(Schema.String, Schema.Unknown),
-    targets: mutableArray(messagingTargetDraftSchema).check(Schema.isMaxLength(100)),
-  }),
-  discordMessagingConfigInputSchema,
-  (value) => ({
-    ...value,
-    targets: value.targets.map(stripMessagingTargetClientId),
-  })
+const discordFormSchema = Schema.Struct({
+  enabled: Schema.Boolean,
+  botToken: Schema.Trim.check(Schema.isMaxLength(400)),
+  appId: Schema.Trim.check(Schema.isMaxLength(200)),
+  publicKey: Schema.Trim.check(Schema.isMaxLength(300)),
+  webhookSecret: Schema.Trim.check(Schema.isMaxLength(300)),
+  metadata: Schema.Record(Schema.String, Schema.Unknown),
+  targets: Schema.mutable(Schema.Array(messagingTargetDraftSchema)).check(Schema.isMaxLength(100)),
+}).check(
+  Schema.makeFilter((value) =>
+    validateInput(discordMessagingConfigInputSchema, {
+      ...value,
+      targets: value.targets.map(stripMessagingTargetClientId),
+    })
+  )
 );
 
-const fetchDiscordConfig = async () => parse(discordMessagingConfigSchema, await api.config.messaging.discord.get());
+type DiscordFormValue = typeof discordFormSchema.Type;
+
+const fetchDiscordConfig = async () => Schema.decodeUnknownSync(discordMessagingConfigSchema)(await api.config.messaging.discord.get());
 
 function DiscordSection() {
   const queryClient = useQueryClient();
@@ -132,8 +122,7 @@ const toDiscordFormValue = (config: DiscordMessagingConfig): DiscordFormValue =>
 });
 
 function DiscordConfigForm({ source, initialValue, onSaved }: { source: MessagingConfigSource; initialValue: DiscordFormValue; onSaved: () => void }) {
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const save = useMutation({
+  const { onSubmit, submitError } = useFormMutation({
     mutationFn: async (value: DiscordFormValue) => {
       await api.config.messaging.discord.put({
         enabled: value.enabled,
@@ -151,15 +140,7 @@ function DiscordConfigForm({ source, initialValue, onSaved }: { source: Messagin
   const form = useForm({
     defaultValues: initialValue,
     ...schemaValidation(discordFormSchema),
-    onSubmit: async ({ value }) => {
-      setSubmitError(null);
-
-      try {
-        await save.mutateAsync(value);
-      } catch (error) {
-        setSubmitError(getMutationErrorMessage(error));
-      }
-    },
+    onSubmit,
   });
 
   return (
@@ -184,7 +165,7 @@ function DiscordConfigForm({ source, initialValue, onSaved }: { source: Messagin
       >
         <form.Field name="botToken">
           {(field) => (
-            <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="Bot Token">
+            <FormFieldBlock error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} label="Bot Token">
               <Input
                 onBlur={field.handleBlur}
                 onChange={(event) => field.handleChange(event.target.value)}
@@ -199,7 +180,7 @@ function DiscordConfigForm({ source, initialValue, onSaved }: { source: Messagin
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <form.Field name="appId">
             {(field) => (
-              <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="App ID">
+              <FormFieldBlock error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} label="App ID">
                 <Input
                   onBlur={field.handleBlur}
                   onChange={(event) => field.handleChange(event.target.value)}
@@ -212,7 +193,7 @@ function DiscordConfigForm({ source, initialValue, onSaved }: { source: Messagin
 
           <form.Field name="publicKey">
             {(field) => (
-              <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="Public Key">
+              <FormFieldBlock error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} label="Public Key">
                 <Input
                   onBlur={field.handleBlur}
                   onChange={(event) => field.handleChange(event.target.value)}
@@ -227,7 +208,7 @@ function DiscordConfigForm({ source, initialValue, onSaved }: { source: Messagin
         <form.Field name="webhookSecret">
           {(field) => (
             <FormFieldBlock
-              error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null}
+              error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null}
               hint="用于额外保护你的 `/v1/integrations/discord/events` 入口。"
               label="Webhook Secret（可选）"
             >
@@ -256,7 +237,7 @@ function DiscordConfigForm({ source, initialValue, onSaved }: { source: Messagin
               aliasPlaceholder="friends_server"
               createTarget={createMessagingTargetDraft}
               emptyFollowUp="Discord 频道别名"
-              error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null}
+              error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null}
               inputs={[
                 {
                   key: "targetId",

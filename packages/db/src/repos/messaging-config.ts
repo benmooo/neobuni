@@ -53,23 +53,23 @@ interface StoredExternalEventReceipt {
   receivedAt: string;
 }
 interface MessagingPlatformTargetInput {
-  alias: string;
-  enabled: boolean;
-  label: string;
-  metadata: Record<string, unknown>;
-  targetId: string;
-  targetType: string;
+  readonly alias: string;
+  readonly enabled: boolean;
+  readonly label: string;
+  readonly metadata: Record<string, unknown>;
+  readonly targetId: string;
+  readonly targetType: string;
 }
 interface MessagingPlatformConfigInput {
-  appId: string;
-  appSecret?: string;
-  baseUrl?: string;
-  botToken: string;
-  enabled: boolean;
-  metadata: Record<string, unknown>;
-  publicKey: string;
-  targets: MessagingPlatformTargetInput[];
-  webhookSecret: string;
+  readonly appId: string;
+  readonly appSecret?: string;
+  readonly baseUrl?: string;
+  readonly botToken: string;
+  readonly enabled: boolean;
+  readonly metadata: Record<string, unknown>;
+  readonly publicKey: string;
+  readonly targets: readonly MessagingPlatformTargetInput[];
+  readonly webhookSecret: string;
 }
 
 const optional = (value: string | null | undefined) => value?.trim() ?? "";
@@ -108,13 +108,7 @@ const toExternalEventReceipt = (row: typeof externalEventReceiptsTable.$inferSel
 };
 
 const findIntegration = (operation: string, where: Partial<{ profileId: string; platform: MessagingPlatform; appId: string; webhookSecret: string }>) =>
-  q(operation, async (db) => {
-    try {
-      return await db.query.messagingIntegrationsTable.findFirst({ where });
-    } catch {
-      return null;
-    }
-  }).pipe(Effect.map((row) => (row ? toStoredMessagingIntegration(row) : null)));
+  q(operation, (db) => db.query.messagingIntegrationsTable.findFirst({ where })).pipe(Effect.map((row) => (row ? toStoredMessagingIntegration(row) : null)));
 
 export const getStoredMessagingIntegration = (profileId: string, platform: MessagingPlatform) =>
   findIntegration("getStoredMessagingIntegration", { profileId, platform });
@@ -130,21 +124,17 @@ export const getMessagingIntegrationByWebhookSecret = (platform: MessagingPlatfo
 };
 
 export const listStoredMessagingTargets = (profileId: string, platform?: MessagingPlatform) =>
-  q("listStoredMessagingTargets", async (db) => {
-    try {
-      return await db
-        .select()
-        .from(messagingTargetsTable)
-        .where(
-          platform
-            ? and(eq(messagingTargetsTable.profileId, profileId), eq(messagingTargetsTable.platform, platform))
-            : eq(messagingTargetsTable.profileId, profileId)
-        )
-        .orderBy(asc(messagingTargetsTable.platform), asc(messagingTargetsTable.alias));
-    } catch {
-      return [];
-    }
-  }).pipe(Effect.map((rows) => rows.map(toStoredMessagingTarget)));
+  q("listStoredMessagingTargets", (db) =>
+    db
+      .select()
+      .from(messagingTargetsTable)
+      .where(
+        platform
+          ? and(eq(messagingTargetsTable.profileId, profileId), eq(messagingTargetsTable.platform, platform))
+          : eq(messagingTargetsTable.profileId, profileId)
+      )
+      .orderBy(asc(messagingTargetsTable.platform), asc(messagingTargetsTable.alias))
+  ).pipe(Effect.map((rows) => rows.map(toStoredMessagingTarget)));
 
 export const getStoredMessagingPlatformConfig = (profileId: string, platform: MessagingPlatform) =>
   Effect.gen(function* () {
@@ -228,15 +218,11 @@ const findExternalConversationBinding = (input: {
   scopeType: ExternalConversationScopeType;
   scopeKey: string;
 }) =>
-  q("getExternalConversationBinding", async (db) => {
-    try {
-      return await db.query.externalConversationBindingsTable.findFirst({
-        where: { profileId: input.profileId, platform: input.platform, scopeType: input.scopeType, scopeKey: input.scopeKey },
-      });
-    } catch {
-      return null;
-    }
-  }).pipe(Effect.map((row) => (row ? toExternalConversationBinding(row) : null)));
+  q("getExternalConversationBinding", (db) =>
+    db.query.externalConversationBindingsTable.findFirst({
+      where: { profileId: input.profileId, platform: input.platform, scopeType: input.scopeType, scopeKey: input.scopeKey },
+    })
+  ).pipe(Effect.map((row) => (row ? toExternalConversationBinding(row) : null)));
 
 export const createExternalConversationBinding = (input: {
   profileId: string;

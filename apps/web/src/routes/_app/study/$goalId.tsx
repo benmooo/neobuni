@@ -30,13 +30,13 @@ const PAPER_LABELS = {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-const lessonForTopic = (nodes: StudyPlanNode[], topicId: string): StudyPlanNode[] =>
+const lessonForTopic = (nodes: readonly StudyPlanNode[], topicId: string): StudyPlanNode[] =>
   nodes.filter((node) => node.kind === "lesson" && node.parentId === topicId).sort((left, right) => left.order - right.order);
 
-const topicsForModule = (nodes: StudyPlanNode[], moduleId: string): StudyPlanNode[] =>
+const topicsForModule = (nodes: readonly StudyPlanNode[], moduleId: string): StudyPlanNode[] =>
   nodes.filter((node) => node.kind === "topic" && node.parentId === moduleId).sort((left, right) => left.order - right.order);
 
-const moduleLessons = (nodes: StudyPlanNode[], moduleId: string): StudyPlanNode[] =>
+const moduleLessons = (nodes: readonly StudyPlanNode[], moduleId: string): StudyPlanNode[] =>
   topicsForModule(nodes, moduleId).flatMap((topic) => lessonForTopic(nodes, topic.id));
 
 function SummaryCard({ progress }: { progress: NonNullable<ReturnType<typeof useStudyProgress>["data"]> }) {
@@ -92,7 +92,7 @@ function PlanTree({
   completed,
 }: {
   goalId: string;
-  nodes: StudyPlanNode[];
+  nodes: readonly StudyPlanNode[];
   masteryByNode: Map<string, StudyMastery>;
   completed: Set<string>;
 }) {

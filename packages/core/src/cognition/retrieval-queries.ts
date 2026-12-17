@@ -12,9 +12,9 @@ import type { RetrievalSignals } from "./retrieval-signals";
 
 const buildTemporalQuery = (input: {
   latestUserText: string;
-  recentUserTexts: string[];
-  unresolvedMemories: MemorySlice[];
-  recentMemories: MemorySlice[];
+  recentUserTexts: readonly string[];
+  unresolvedMemories: readonly MemorySlice[];
+  recentMemories: readonly MemorySlice[];
   signals: RetrievalSignals;
 }): TemporalRetrievalQuery => {
   const rawQuery = input.latestUserText.trim();
@@ -68,9 +68,9 @@ const buildKnowledgeQuery = (input: { latestUserText: string; signals: Retrieval
 
 const buildStoreQueries = (input: {
   latestUserText: string;
-  recentUserTexts: string[];
-  unresolvedMemories: MemorySlice[];
-  recentMemories: MemorySlice[];
+  recentUserTexts: readonly string[];
+  unresolvedMemories: readonly MemorySlice[];
+  recentMemories: readonly MemorySlice[];
   primaryIntent: RetrievalIntent;
   activation: StoreActivationPlan;
   signals: RetrievalSignals;

@@ -7,7 +7,7 @@ const PAPERS: StudyPaper[] = ["comprehensive", "case", "essay"];
 
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 
-const weighted = (lessons: StudyPlanNode[], valueFor: (lesson: StudyPlanNode) => number): number => {
+const weighted = (lessons: readonly StudyPlanNode[], valueFor: (lesson: StudyPlanNode) => number): number => {
   const total = lessons.reduce((sum, lesson) => sum + lesson.weight, 0);
   if (total <= 0) {
     return 0;
@@ -15,7 +15,7 @@ const weighted = (lessons: StudyPlanNode[], valueFor: (lesson: StudyPlanNode) =>
   return lessons.reduce((sum, lesson) => sum + lesson.weight * valueFor(lesson), 0) / total;
 };
 
-const latestMockScore = (paper: StudyPaper, lessons: StudyPlanNode[], checks: StudyCheck[]): number | null => {
+const latestMockScore = (paper: StudyPaper, lessons: readonly StudyPlanNode[], checks: readonly StudyCheck[]): number | null => {
   const paperNodeIds = new Set(lessons.filter((lesson) => lesson.paper === paper || lesson.paper === "shared").map((lesson) => lesson.id));
   const mock = checks
     .filter((check) => check.kind === "mock" && paperNodeIds.has(check.planNodeId) && check.score !== null)
@@ -36,7 +36,7 @@ const addDays = (localDate: string, days: number): string => {
   return parsed.toISOString().slice(0, 10);
 };
 
-const computeStreakDays = (input: { completedDates: string[]; today: string }): number => {
+const computeStreakDays = (input: { completedDates: readonly string[]; today: string }): number => {
   const dates = new Set(input.completedDates);
   let cursor = dates.has(input.today) ? input.today : addDays(input.today, -1);
   let streak = 0;
@@ -48,14 +48,14 @@ const computeStreakDays = (input: { completedDates: string[]; today: string }): 
 };
 
 interface ComputeStudyProgressInput {
-  checks: StudyCheck[];
+  checks: readonly StudyCheck[];
   goalId: string;
-  mastery: StudyMastery[];
-  nodes: StudyPlanNode[];
+  mastery: readonly StudyMastery[];
+  nodes: readonly StudyPlanNode[];
   now: string;
   nowLocalDateTime: string;
   reviewRatio?: number;
-  sessions: StudySession[];
+  sessions: readonly StudySession[];
   targetAt: string;
 }
 

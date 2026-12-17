@@ -1,8 +1,5 @@
 import { procedure, procedureWithInput, requireOwned, routesFor } from "@neobuni/api/routers/shared";
 import {
-  parseSchema,
-  Schema,
-  type StudyActivityDay,
   type StudyGoalConfig,
   type StudyGoalCreate,
   type StudyPlanView,
@@ -62,7 +59,7 @@ import {
   upsertStudyMastery,
 } from "@neobuni/db";
 import { ORPCError } from "@orpc/server";
-import { Effect, Option } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { StudyPreconditionError, submitStudyCheck } from "../study/check-service";
 import { enrichStudyLesson } from "../study/enrichment-service";
@@ -156,7 +153,7 @@ const fail = (code: OrpcErrorCode, message: string, data?: unknown) => Effect.fa
 const notFound = (message: string) => fail("NOT_FOUND", message);
 const badRequest = (message: string) => fail("BAD_REQUEST", message);
 const requireStudyGoal = (profileId: string, goalId: string) => requireOwned(getGoal(goalId), profileId, "goal", goalId, "Goal not found");
-const mutableConfig = (config: unknown): StudyGoalConfig => parseSchema(studyGoalConfigSchema, config);
+const mutableConfig = (config: unknown): StudyGoalConfig => Schema.decodeUnknownSync(studyGoalConfigSchema)(config);
 const requireStudyConfig = (goalId: string) =>
   Effect.flatMap(getStudyGoalConfig(goalId), (config) =>
     config ? Effect.succeed(config) : fail("PRECONDITION_FAILED", "This goal has no study configuration")
@@ -278,7 +275,7 @@ const generatePlanForGoal = Effect.fnUntraced(function* (input: { goalId: string
         const { updatedAt: _updatedAt, ...mastery } = copy;
         return upsertStudyMastery(mastery);
       },
-      { concurrency: "unbounded", discard: true }
+      { concurrency: 8, discard: true }
     );
   }
   yield* appendEvent(input.profileId, "study.plan_generated", {
@@ -527,7 +524,7 @@ export const studyRouter = {
       const { localDate } = nowInTimezone(config);
       const startDate = addLocalDays(localDate, -(input.days - 1));
       const endDate = addLocalDays(localDate, ACTIVITY_FUTURE_DAYS);
-      const buckets = new Map<string, StudyActivityDay>();
+      const buckets = new Map<string, { completedMinutes: number; completedSessions: number; date: string; plannedMinutes: number; plannedSessions: number }>();
       for (let cursor = startDate; cursor <= endDate; cursor = addLocalDays(cursor, 1)) {
         buckets.set(cursor, {
           date: cursor,

@@ -3,18 +3,18 @@ import { Button } from "@neobuni/ui/components/button";
 import { Spinner } from "@neobuni/ui/components/spinner";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Schema } from "effect";
 
 import { RuntimeTimelinePage } from "@/components/chat/RuntimeTimelineSheet";
 import { PageHeader } from "@/components/PageHeader";
 import { api } from "@/lib/api";
-import { optional, Schema, toFormSchema } from "@/lib/schema";
 
 const conversationRuntimeSearchSchema = Schema.Struct({
-  turnId: optional(idSchema),
+  turnId: Schema.optional(idSchema),
 });
 
 export const Route = createFileRoute("/_app/chat/$conversationId/runtime")({
-  validateSearch: toFormSchema(conversationRuntimeSearchSchema),
+  validateSearch: Schema.toStandardSchemaV1(conversationRuntimeSearchSchema),
   component: ConversationRuntimePage,
 });
 
@@ -25,7 +25,7 @@ function ConversationRuntimePage() {
 
   const conversationQuery = useQuery({
     queryKey: ["conversation", conversationId],
-    queryFn: async () => api.conversations.get({ conversationId }),
+    queryFn: () => api.conversations.get({ conversationId }),
   });
 
   if (conversationQuery.isLoading) {

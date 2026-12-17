@@ -3,7 +3,7 @@ interface MemoryEntry {
   createdAt: string;
   id: string;
   importance: number;
-  keywords: string[];
+  keywords: readonly string[];
   similarity?: number;
   type: string;
   unresolved: boolean;
@@ -22,7 +22,11 @@ const MAX_TOTAL = 8;
 const MAX_UNRESOLVED = 2;
 const MAX_TOPIC = 3;
 
-const surfaceMemories = (scoredMemories: MemoryEntry[], unresolvedMemories: MemoryEntry[], recentMemories: MemoryEntry[]): SurfacingResult => {
+const surfaceMemories = (
+  scoredMemories: readonly MemoryEntry[],
+  unresolvedMemories: readonly MemoryEntry[],
+  recentMemories: readonly MemoryEntry[]
+): SurfacingResult => {
   const selected = new Set<string>();
   const result: MemoryEntry[] = [];
   const tiers = {

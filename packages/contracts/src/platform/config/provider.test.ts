@@ -61,10 +61,11 @@ describe("provider config contracts", () => {
     expect(OPENCODE_CONSOLE_BASE_URL).toBe("https://opencode.ai/inference/openai/v1");
   });
 
-  test("exposes standard schema validation metadata", () => {
-    expect(providerConfigInputSchema["~standard"].vendor).toBe("effect");
-    expect(typeof providerConfigInputSchema["~standard"].validate).toBe("function");
-    expect(typeof providerConfigInputSchema["~standard"].jsonSchema.input).toBe("function");
+  test("can be converted to standard schema at external boundaries", () => {
+    const standard = Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(providerConfigInputSchema));
+    expect(standard["~standard"].vendor).toBe("effect");
+    expect(typeof standard["~standard"].validate).toBe("function");
+    expect(typeof standard["~standard"].jsonSchema.input).toBe("function");
   });
 });
 

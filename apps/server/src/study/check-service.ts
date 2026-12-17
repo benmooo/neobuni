@@ -1,4 +1,4 @@
-import { NotFoundError, Schema, type StudyCheckAnswer, type StudyCheckResult } from "@neobuni/contracts";
+import { NotFoundError, type StudyCheckAnswer, type StudyCheckResult } from "@neobuni/contracts";
 import { localDateOf, updateStudyMastery } from "@neobuni/core";
 import {
   appendEvent,
@@ -12,7 +12,7 @@ import {
   updateStudySession,
   upsertStudyMastery,
 } from "@neobuni/db";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { gradeStudyChecks } from "./grading-service";
 

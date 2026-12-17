@@ -5,7 +5,10 @@ export class ValidationError extends Schema.TaggedError<ValidationError>()("Vali
   issues: Schema.optional(Schema.Unknown),
 }) {}
 
-export class UnauthorizedError extends Schema.TaggedError<UnauthorizedError>()("UnauthorizedError", { message: Schema.String }) {}
+export class UnauthorizedError extends Schema.TaggedError<UnauthorizedError>()("UnauthorizedError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
+}) {}
 
 export class ForbiddenError extends Schema.TaggedError<ForbiddenError>()("ForbiddenError", { message: Schema.String }) {}
 

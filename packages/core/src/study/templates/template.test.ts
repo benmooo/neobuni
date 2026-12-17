@@ -2,7 +2,7 @@ import { describe, expect, test } from "@effect/vitest";
 
 import { getStudyTemplate, studyTemplateSyllabusRefs, studyTemplateTotalMinutes, systemArchitect2026Template } from "./index";
 
-const sumBy = <T>(items: T[], valueFor: (item: T) => number): number => items.reduce((sum, item) => sum + valueFor(item), 0);
+const sumBy = <T>(items: readonly T[], valueFor: (item: T) => number): number => items.reduce((sum, item) => sum + valueFor(item), 0);
 
 describe("system-architect-2026 template", () => {
   test("covers all three papers with at least one module each", () => {

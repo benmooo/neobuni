@@ -74,7 +74,16 @@ const retrieveTextbookExcerpts = Effect.fn("study.retrieveTextbookExcerpts")(fun
       }
       const hits = yield* searchSimilarKnowledgeChunks(Float32Array.from(values), VECTOR_CANDIDATES);
       return hits.map((hit) => hit.chunkId);
-    }).pipe(Effect.catch(() => Effect.succeed([] as string[])));
+    }).pipe(
+      Effect.catchTags({
+        ConflictError: (error) => Effect.logWarning("Vector textbook retrieval failed; using keyword fallback", error).pipe(Effect.as([] as string[])),
+        DbError: (error) => Effect.logWarning("Vector textbook retrieval failed; using keyword fallback", error).pipe(Effect.as([] as string[])),
+        ProviderError: (error) => Effect.logWarning("Vector textbook retrieval failed; using keyword fallback", error).pipe(Effect.as([] as string[])),
+        ProviderRateLimitError: (error) => Effect.logWarning("Vector textbook retrieval failed; using keyword fallback", error).pipe(Effect.as([] as string[])),
+        ProviderTimeoutError: (error) => Effect.logWarning("Vector textbook retrieval failed; using keyword fallback", error).pipe(Effect.as([] as string[])),
+        ValidationError: (error) => Effect.logWarning("Vector textbook retrieval failed; using keyword fallback", error).pipe(Effect.as([] as string[])),
+      })
+    );
   }
   if (chunkIds.length === 0) {
     const hits = yield* searchKnowledgeChunkTextFallback({

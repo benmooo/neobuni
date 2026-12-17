@@ -42,7 +42,7 @@ export class InitiativeWorker extends Context.Service<InitiativeWorker, Initiati
               const withLatest = yield* Effect.forEach(
                 goals,
                 (goal) => listDecisionTracesByGoal(profile.id, goal.id).pipe(Effect.map((traces) => ({ goal, latest: traces[0] ?? null }))),
-                { concurrency: "unbounded" }
+                { concurrency: 4 }
               );
               const dueGoals = withLatest
                 .filter(({ goal, latest }) =>
@@ -72,11 +72,11 @@ export class InitiativeWorker extends Context.Service<InitiativeWorker, Initiati
                     });
                     return data.decision.id;
                   }),
-                { concurrency: "unbounded" }
+                { concurrency: 4 }
               );
               return { profileId: profile.id, evaluatedDecisionIds };
             }),
-          { concurrency: "unbounded" }
+          { concurrency: 4 }
         );
         return { startedAt: nowIso, profileResults };
       });

@@ -1,4 +1,4 @@
-import type { TurnContext } from "@neobuni/contracts";
+import type { ConflictError, DbError, ProviderError, ProviderRateLimitError, ProviderTimeoutError, TurnContext, ValidationError } from "@neobuni/contracts";
 import { planTurnRetrieval, type RetrievedEvidence } from "@neobuni/core";
 import type { Database } from "@neobuni/db";
 import { Effect } from "effect";
@@ -50,18 +50,28 @@ const runRetrieval = Effect.fn("runRetrieval")(function* (input: {
     : "skip";
   observer.recordPreRecall(temporalStrategy);
 
-  const traced = <A, E, R, B>(
+  type RetrievalError = ConflictError | DbError | ProviderError | ProviderRateLimitError | ProviderTimeoutError | ValidationError;
+
+  const traced = <A, R, B>(
     stage: "temporal_recall" | "graph_recall" | "knowledge_recall",
     payload: Record<string, unknown>,
     query: unknown,
-    effect: Effect.Effect<A, E, R>,
+    effect: Effect.Effect<A, RetrievalError, R>,
     options: { complete: (value: A) => Record<string, unknown>; fallback: B }
-  ): Effect.Effect<A | B, unknown, R | Database> =>
+  ): Effect.Effect<A | B, DbError | ConflictError, R | Database> =>
     Effect.gen(function* () {
       const span = yield* observer.startSpan(stage, payload);
+      const onError = (error: RetrievalError) => observer.failSpan(span.id, { query, error: serializeError(error) }).pipe(Effect.as(options.fallback));
       return yield* effect.pipe(
         Effect.tap((value) => observer.completeSpan(span.id, options.complete(value))),
-        Effect.catch((error) => observer.failSpan(span.id, { query, error: serializeError(error) }).pipe(Effect.as(options.fallback)))
+        Effect.catchTags({
+          ConflictError: onError,
+          DbError: onError,
+          ProviderError: onError,
+          ProviderRateLimitError: onError,
+          ProviderTimeoutError: onError,
+          ValidationError: onError,
+        })
       );
     });
 
@@ -198,7 +208,7 @@ const runRetrieval = Effect.fn("runRetrieval")(function* (input: {
   });
 
   const [temporalMemories, graphEvidence, knowledgeEvidence] = yield* Effect.all([temporal, graph, knowledge], {
-    concurrency: "unbounded",
+    concurrency: 3,
   });
   return {
     retrievalSignals,

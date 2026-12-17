@@ -1,18 +1,6 @@
-import {
-  AdapterError,
-  array,
-  boundedString,
-  defaulted,
-  literals,
-  nullable,
-  Schema,
-  type StudyCheckSpec,
-  type StudyLessonEnrichment,
-  type StudyPlanNode,
-  trimmedString,
-} from "@neobuni/contracts";
+import type { AdapterError, StudyCheckSpec, StudyLessonEnrichment, StudyPlanNode } from "@neobuni/contracts";
 import { appendEvent, type Database, getLatestStudyPlan, listEvents, updateStudyNodeEnrichment } from "@neobuni/db";
-import { Context, Effect, Option } from "effect";
+import { Context, Effect, Option, Schema } from "effect";
 
 import { decodeModelJson } from "../digest/llm-json";
 import { WebSearchService } from "../integrations/web/provider";
@@ -109,15 +97,14 @@ const lessonOf = (goalId: string, item: ScoutDigestItem) =>
   });
 
 const quizResponseSchema = Schema.Struct({
-  checks: array(
+  checks: Schema.Array(
     Schema.Struct({
-      answerKey: defaulted(nullable(boundedString({ max: 4000 })), null),
-      kind: defaulted(literals(["recall", "case", "essay"]), "case"),
-      prompt: trimmedString({ min: 1, max: 4000 }),
-      rubric: defaulted(nullable(boundedString({ max: 8000 })), null),
-    }),
-    { min: 1 }
-  ),
+      answerKey: Schema.NullOr(Schema.String.check(Schema.isMaxLength(4000))).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+      kind: Schema.Literals(["recall", "case", "essay"]).pipe(Schema.withDecodingDefault(Effect.succeed("case"))),
+      prompt: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(4000)),
+      rubric: Schema.NullOr(Schema.String.check(Schema.isMaxLength(8000))).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+    })
+  ).check(Schema.isMinLength(1)),
 });
 const buildQuizMessages = (input: { content: string; topicLabel: string }): Array<{ role: "system" | "user"; content: string }> => [
   {
@@ -184,14 +171,7 @@ const savePage = (input: SavePageInput) =>
     if (Option.isSome(saver)) {
       return yield* saver.value.save(input);
     }
-    const result = saveWebPageToKnowledge(input) as unknown;
-    if (Effect.isEffect(result)) {
-      return yield* result as Effect.Effect<{ documentId?: string }>;
-    }
-    return yield* Effect.tryPromise({
-      try: () => result as Promise<{ documentId?: string }>,
-      catch: (cause) => new AdapterError({ operation: "saveWebPageToKnowledge", cause }),
-    });
+    return yield* saveWebPageToKnowledge(input);
   });
 
 const applySave = Effect.fnUntraced(function* (input: {

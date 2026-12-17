@@ -12,7 +12,7 @@ const unique = <T>(values: T[]) => Array.from(new Set(values));
 
 const toScheduleIds = (schedules: Array<{ id: string }>) => unique(schedules.map((schedule) => schedule.id)).slice(0, 4);
 
-const withTimedSchedules = (schedules: ScheduleSignalInput[]) =>
+const withTimedSchedules = (schedules: readonly ScheduleSignalInput[]) =>
   schedules
     .filter((schedule) => schedule.status === "active" && schedule.triggerAt !== null)
     .map((schedule) => ({
@@ -54,7 +54,7 @@ const computeScheduleDisruptionScore = (input: {
   return clamp(0.34 + overdueFactor + imminentFactor + pressureFactor + overdueTardinessFactor);
 };
 
-const adaptScheduleSignals = (input: { schedules: ScheduleSignalInput[]; now: string }): SignalSet["scheduleSignals"] => {
+const adaptScheduleSignals = (input: { schedules: readonly ScheduleSignalInput[]; now: string }): SignalSet["scheduleSignals"] => {
   const nowMs = Date.parse(input.now);
 
   if (!Number.isFinite(nowMs)) {

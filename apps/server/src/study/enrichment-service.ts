@@ -1,7 +1,7 @@
 import type { StudyLessonEnrichment, StudyLessonMaterial, StudyPlanNode } from "@neobuni/contracts";
-import { array, boundedString, defaulted, literals, nullable, Schema, trimmedString } from "@neobuni/contracts";
+
 import { textbookSourceTitle } from "@neobuni/core";
-import { Effect, Option } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { decodeModelJson } from "../digest/llm-json";
 import { type OpenAICompatibleConfig, ProviderService } from "../providers/ProviderService";
@@ -16,28 +16,28 @@ interface EnrichStudyLessonInput {
 }
 
 const enrichmentResponseSchema = Schema.Struct({
-  checkSpecs: array(
+  checkSpecs: Schema.Array(
     Schema.Struct({
-      answerKey: defaulted(nullable(boundedString({ max: 4000 })), null),
-      kind: literals(["recall", "case"]),
-      prompt: trimmedString({ min: 1, max: 4000 }),
-      rubric: defaulted(nullable(boundedString({ max: 8000 })), null),
-    }),
-    { min: 3, max: 3 }
-  ),
-  howText: trimmedString({ min: 1, max: 4000 }),
-  objective: trimmedString({ min: 1, max: 2000 }),
-  resources: defaulted(array(trimmedString({ min: 1, max: 500 }), { max: 8 }), []),
-  whatText: trimmedString({ min: 1, max: 8000 }),
+      answerKey: Schema.NullOr(Schema.String.check(Schema.isMaxLength(4000))).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+      kind: Schema.Literals(["recall", "case"]),
+      prompt: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(4000)),
+      rubric: Schema.NullOr(Schema.String.check(Schema.isMaxLength(8000))).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+    })
+  ).check(Schema.isMinLength(3), Schema.isMaxLength(3)),
+  howText: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(4000)),
+  objective: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2000)),
+  resources: Schema.Array(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(500)))
+    .check(Schema.isMaxLength(8))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  whatText: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(8000)),
 });
 const materialResponseSchema = Schema.Struct({
-  sections: array(
+  sections: Schema.Array(
     Schema.Struct({
-      body: trimmedString({ min: 1, max: 6000 }),
-      heading: trimmedString({ min: 1, max: 120 }),
-    }),
-    { min: 1, max: 6 }
-  ),
+      body: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(6000)),
+      heading: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+    })
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(6)),
 });
 const ENRICHMENT_SYSTEM_PROMPT = `You are an expert coach for the Chinese 系统架构设计师 exam.
 
@@ -100,9 +100,15 @@ const generateMaterial = Effect.fnUntraced(function* (input: {
     { role: "user" as const, content: JSON.stringify({ lesson: { title: input.lessonTitle, objective: input.objective } }) },
   ];
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const text = yield* provider
-      .createChatCompletion(input.config, messages, { maxTokens: 4000, temperature: attempt === 0 ? 0.2 : 0 })
-      .pipe(Effect.catch(() => Effect.succeed(null)));
+    const onAttemptError = (error: unknown) => Effect.logWarning(`Study material generation attempt ${attempt + 1} failed`, error).pipe(Effect.as(null));
+    const text = yield* provider.createChatCompletion(input.config, messages, { maxTokens: 4000, temperature: attempt === 0 ? 0.2 : 0 }).pipe(
+      Effect.catchTags({
+        ProviderError: onAttemptError,
+        ProviderRateLimitError: onAttemptError,
+        ProviderTimeoutError: onAttemptError,
+        ValidationError: onAttemptError,
+      })
+    );
     const parsed = text === null ? Option.none() : decodeModelJson(materialResponseSchema, text);
     if (Option.isSome(parsed)) {
       const material: StudyLessonMaterial = {
@@ -155,15 +161,25 @@ const enrichStudyLesson = Effect.fn("study.enrichment")(function* (input: Enrich
         )
         .pipe(
           Effect.map((text) => ({ ok: true as const, text })),
-          Effect.catch((error) => Effect.succeed({ ok: false as const, message: errorMessage(error) }))
+          Effect.catchTags({
+            ProviderError: (error) => Effect.succeed({ ok: false as const, message: errorMessage(error) }),
+            ProviderRateLimitError: (error) => Effect.succeed({ ok: false as const, message: errorMessage(error) }),
+            ProviderTimeoutError: (error) => Effect.succeed({ ok: false as const, message: errorMessage(error) }),
+            ValidationError: (error) => Effect.succeed({ ok: false as const, message: errorMessage(error) }),
+          })
         ),
       retrieveTextbookExcerpts({
         profileId: input.profileId,
         query: textbookQuery,
         topicIds: input.node.syllabusRefs,
-      }).pipe(Effect.catch(() => Effect.succeed([] as RetrievedExcerpt[]))),
+      }).pipe(
+        Effect.catchTags({
+          ConflictError: (error) => Effect.logWarning("Failed to retrieve textbook excerpts", error).pipe(Effect.as([] as RetrievedExcerpt[])),
+          DbError: (error) => Effect.logWarning("Failed to retrieve textbook excerpts", error).pipe(Effect.as([] as RetrievedExcerpt[])),
+        })
+      ),
     ],
-    { concurrency: "unbounded" }
+    { concurrency: 2 }
   );
   if (!completion.ok) {
     return { status: "provider_error" as const, message: completion.message };

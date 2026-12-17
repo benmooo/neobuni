@@ -1,31 +1,31 @@
 import { type AutonomyMode, actionRunSchema, goalSchema, type NowOverview, nowOverviewSchema, telegramChannelTargetSchema } from "@neobuni/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Schema } from "effect";
 import { api } from "../lib/api";
-import { parse, parseArray } from "../lib/schema";
 
 const GOALS_QUERY_KEY = ["goals"] as const;
 const useNowOverview = () =>
   useQuery({
     queryKey: [...GOALS_QUERY_KEY, "now"],
-    queryFn: async () => parse(nowOverviewSchema, await api.goals.now()),
+    queryFn: async () => Schema.decodeUnknownSync(nowOverviewSchema)(await api.goals.now()),
     staleTime: 15_000,
   });
 const useGoals = () =>
   useQuery({
     queryKey: GOALS_QUERY_KEY,
-    queryFn: async () => parseArray(goalSchema, await api.goals.list()),
+    queryFn: async () => Schema.decodeUnknownSync(Schema.Array(goalSchema))(await api.goals.list()),
     staleTime: 15_000,
   });
 const useTelegramChannelTargets = () =>
   useQuery({
     queryKey: [...GOALS_QUERY_KEY, "telegram-channel-targets"],
-    queryFn: async () => parseArray(telegramChannelTargetSchema, await api.goals.telegramTargets()),
+    queryFn: async () => Schema.decodeUnknownSync(Schema.Array(telegramChannelTargetSchema))(await api.goals.telegramTargets()),
     staleTime: 15_000,
   });
 const useActionRun = (actionRunId: string | null) =>
   useQuery({
     queryKey: [...GOALS_QUERY_KEY, "action-runs", actionRunId],
-    queryFn: async () => parse(actionRunSchema, await api.goals.actionRuns.get({ actionRunId: actionRunId ?? "" })),
+    queryFn: async () => Schema.decodeUnknownSync(actionRunSchema)(await api.goals.actionRuns.get({ actionRunId: actionRunId ?? "" })),
     enabled: actionRunId !== null,
     refetchInterval: (query) =>
       query.state.data?.status === "succeeded" || query.state.data?.status === "failed" || query.state.data?.status === "cancelled" ? false : 2000,

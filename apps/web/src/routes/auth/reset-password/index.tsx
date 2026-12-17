@@ -3,33 +3,35 @@ import { Input } from "@neobuni/ui/components/input";
 import { Spinner } from "@neobuni/ui/components/spinner";
 import { useForm } from "@tanstack/react-form";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { Schema } from "effect";
 import { useState } from "react";
-
 import { AuthField } from "@/components/auth/AuthField";
 import { AuthFooter, AuthNotice, authInlineLinkClassName, authPrimaryActionClassName } from "@/components/auth/auth-ui";
 import { authClient } from "@/lib/auth-client";
 import { getAuthErrorMessage } from "@/lib/auth-flow";
-import { readValidationMessage, schemaValidation } from "@/lib/form-errors";
-import { boundedString, checkIssues, optional, Schema, toFormSchema } from "@/lib/schema";
+import { fieldError, schemaValidation } from "@/lib/form";
 
 const resetPasswordSearchSchema = Schema.Struct({
-  token: optional(Schema.String),
-  error: optional(Schema.String),
+  token: Schema.optional(Schema.String),
+  error: Schema.optional(Schema.String),
 });
 
-const resetPasswordSchema = checkIssues(
-  Schema.Struct({
-    password: boundedString({ min: 8, message: "密码至少需要 8 位。" }),
-    confirmPassword: boundedString({
-      min: 1,
-      message: "请再次输入密码。",
-    }),
-  }),
-  (value) => (value.password === value.confirmPassword ? [] : [{ path: ["confirmPassword"], issue: "两次输入的密码不一致。" }])
+const resetPasswordSchema = Schema.Struct({
+  password: Schema.String.check(Schema.isMinLength(8, { message: "密码至少需要 8 位。" })),
+  confirmPassword: Schema.String.check(Schema.isMinLength(1, { message: "请再次输入密码。" })),
+}).check(
+  Schema.makeFilter((value) =>
+    value.password === value.confirmPassword
+      ? undefined
+      : {
+          path: ["confirmPassword"],
+          issue: "两次输入的密码不一致。",
+        }
+  )
 );
 
 export const Route = createFileRoute("/auth/reset-password/")({
-  validateSearch: toFormSchema(resetPasswordSearchSchema),
+  validateSearch: Schema.toStandardSchemaV1(resetPasswordSearchSchema),
   component: ResetPasswordPage,
 });
 
@@ -149,12 +151,7 @@ function ResetPasswordPage() {
       >
         <form.Field name="password">
           {(field) => (
-            <AuthField
-              error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null}
-              hint="8+ chars"
-              htmlFor={field.name}
-              label="新密码"
-            >
+            <AuthField error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} hint="8+ chars" htmlFor={field.name} label="新密码">
               <Input
                 autoComplete="new-password"
                 className="h-12"
@@ -171,7 +168,7 @@ function ResetPasswordPage() {
 
         <form.Field name="confirmPassword">
           {(field) => (
-            <AuthField error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} htmlFor={field.name} label="确认密码">
+            <AuthField error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} htmlFor={field.name} label="确认密码">
               <Input
                 autoComplete="new-password"
                 className="h-12"

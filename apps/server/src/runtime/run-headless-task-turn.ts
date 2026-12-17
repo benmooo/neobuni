@@ -1,4 +1,4 @@
-import { type PersistedMessage, ProviderError, type ProviderPromptPacket, type SurfacePolicy, TaskRunTimeoutError } from "@neobuni/contracts";
+import { AdapterError, type PersistedMessage, ProviderError, type ProviderPromptPacket, type SurfacePolicy, TaskRunTimeoutError } from "@neobuni/contracts";
 import { compilePromptPacket } from "@neobuni/core";
 import { getAgentConfig, getProfile, getProviderConfig } from "@neobuni/db";
 import { Cause, Duration, Effect } from "effect";
@@ -80,7 +80,10 @@ const runHeadlessTaskTurn = Effect.fn("runHeadlessTaskTurn")(
       if (Effect.isEffect(created)) {
         yield* created;
       } else if (created) {
-        yield* Effect.promise(() => created);
+        yield* Effect.tryPromise({
+          try: () => created,
+          catch: (cause) => new AdapterError({ operation: "runHeadlessTaskTurn.onTurnCreated", message: "Failed to attach task run runtime turn", cause }),
+        });
       }
       const promptPacket = buildHeadlessPromptPacket({
         aiName: agentConfig.aiName,

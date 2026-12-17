@@ -18,6 +18,8 @@ interface TargetBase {
   label: string;
 }
 
+type StringKeys<T> = Extract<{ [K in keyof T]-?: T[K] extends string ? K : never }[keyof T], string>;
+
 interface SelectOption {
   hint?: string;
   label: string;
@@ -25,14 +27,14 @@ interface SelectOption {
 }
 
 interface TargetSelect<T extends TargetBase> {
-  key: keyof T & string;
+  key: StringKeys<T>;
   label: string;
   options: readonly SelectOption[];
 }
 
 interface TargetInput<T extends TargetBase> {
   hint?: string;
-  key: keyof T & string;
+  key: StringKeys<T>;
   label: string;
   placeholder: string;
 }
@@ -51,7 +53,10 @@ interface TargetsFieldProps<T extends TargetBase> {
   values: readonly T[];
 }
 
-const fieldValue = (target: object, key: string) => (target as Record<string, unknown>)[key] as string;
+const getStringField = <T extends TargetBase, K extends StringKeys<T>>(target: T, key: K): string => {
+  const value = target[key];
+  return typeof value === "string" ? value : "";
+};
 
 function TargetsField<T extends TargetBase>({
   values,
@@ -66,7 +71,8 @@ function TargetsField<T extends TargetBase>({
   inputs,
   error,
 }: TargetsFieldProps<T>) {
-  const update = (index: number, patch: Partial<T>) => onChange(updateItemAtIndex(values, index, (item) => ({ ...item, ...patch })));
+  const updateStringField = (index: number, key: string, value: string) => onChange(updateItemAtIndex(values, index, (item) => ({ ...item, [key]: value })));
+  const updateEnabled = (index: number, enabled: boolean) => onChange(updateItemAtIndex(values, index, (item) => ({ ...item, enabled })));
 
   return (
     <div className="flex flex-col gap-3">
@@ -87,27 +93,25 @@ function TargetsField<T extends TargetBase>({
       ) : null}
 
       {values.map((target, index) => {
-        const selected = fieldValue(target, select.key);
+        const selected = getStringField(target, select.key);
 
         return (
           <Card key={target.clientId} size="sm">
             <CardContent className="space-y-3">
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <FormFieldBlock hint={aliasHint} label={messagingSettingsCopy.targetAliasLabel}>
-                  <Input onChange={(event) => update(index, { alias: event.target.value } as Partial<T>)} placeholder={aliasPlaceholder} value={target.alias} />
+                  <Input onChange={(event) => updateStringField(index, "alias", event.target.value)} placeholder={aliasPlaceholder} value={target.alias} />
                 </FormFieldBlock>
 
                 <FormFieldBlock label="Label">
-                  <Input onChange={(event) => update(index, { label: event.target.value } as Partial<T>)} placeholder={labelPlaceholder} value={target.label} />
+                  <Input onChange={(event) => updateStringField(index, "label", event.target.value)} placeholder={labelPlaceholder} value={target.label} />
                 </FormFieldBlock>
 
                 <FormFieldBlock hint={select.options.find((option) => option.value === selected)?.hint} label={select.label}>
                   <Select
                     onValueChange={(value) => {
                       if (value) {
-                        update(index, {
-                          [select.key]: value,
-                        } as unknown as Partial<T>);
+                        updateStringField(index, select.key, value);
                       }
                     }}
                     value={selected}
@@ -128,13 +132,9 @@ function TargetsField<T extends TargetBase>({
                 {inputs.map((input) => (
                   <FormFieldBlock hint={input.hint} key={input.key} label={input.label}>
                     <Input
-                      onChange={(event) =>
-                        update(index, {
-                          [input.key]: event.target.value,
-                        } as unknown as Partial<T>)
-                      }
+                      onChange={(event) => updateStringField(index, input.key, event.target.value)}
                       placeholder={input.placeholder}
-                      value={fieldValue(target, input.key)}
+                      value={getStringField(target, input.key)}
                     />
                   </FormFieldBlock>
                 ))}
@@ -142,7 +142,7 @@ function TargetsField<T extends TargetBase>({
 
               <div className="flex items-center justify-between">
                 <FormToggleField label="启用此 Target">
-                  <Switch checked={target.enabled} onCheckedChange={(checked) => update(index, { enabled: checked } as Partial<T>)} />
+                  <Switch checked={target.enabled} onCheckedChange={(checked) => updateEnabled(index, checked)} />
                 </FormToggleField>
 
                 <Button onClick={() => onChange(removeItemAtIndex(values, index))} type="button" variant="outline">

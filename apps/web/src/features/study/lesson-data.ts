@@ -66,10 +66,10 @@ const splitConcepts = (node: StudyPlanNode): string[] => {
     .map((concept) => clamp(concept, MAX_CONCEPT_LENGTH));
 };
 
-const findLessonNode = (nodes: StudyPlanNode[], planNodeId: string): StudyPlanNode | null =>
+const findLessonNode = (nodes: readonly StudyPlanNode[], planNodeId: string): StudyPlanNode | null =>
   nodes.find((node) => node.id === planNodeId && node.kind === "lesson") ?? null;
 
-const findLessonSession = (sessions: StudySession[], planNodeId: string): StudySession | null => {
+const findLessonSession = (sessions: readonly StudySession[], planNodeId: string): StudySession | null => {
   const forNode = sessions.filter((session) => session.planNodeId === planNodeId).sort((left, right) => left.scheduledFor.localeCompare(right.scheduledFor));
   return forNode.find((session) => session.status === "in_progress") ?? forNode.find((session) => session.status === "planned") ?? forNode.at(-1) ?? null;
 };

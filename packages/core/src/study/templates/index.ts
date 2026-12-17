@@ -1,8 +1,9 @@
-import { parseSchema, type StudySyllabusTemplate, studySyllabusTemplateSchema } from "@neobuni/contracts";
+import { type StudySyllabusTemplate, studySyllabusTemplateSchema } from "@neobuni/contracts";
+import { Schema } from "effect";
 
 import systemArchitect2026Json from "./system-architect-2026.json";
 
-const systemArchitect2026Template = parseSchema(studySyllabusTemplateSchema, systemArchitect2026Json);
+const systemArchitect2026Template = Schema.decodeUnknownSync(studySyllabusTemplateSchema)(systemArchitect2026Json);
 
 const studyTemplates: Record<string, StudySyllabusTemplate> = {
   "system-architect-2026": systemArchitect2026Template,

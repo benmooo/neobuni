@@ -1,14 +1,14 @@
-import { boundedString, type ScheduleListItem, Schema, scheduleTaskRunListQuerySchema, standardSchema } from "@neobuni/contracts";
+import { type ScheduleListItem, scheduleTaskRunListQuerySchema } from "@neobuni/contracts";
 import { appendEvent, deleteSchedule, getSchedule, listSchedules, listTaskRunsBySchedule } from "@neobuni/db";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { procedure, procedureWithInput, requireOwned, routesFor } from "./shared";
 
 type TaskRunSummary = NonNullable<ScheduleListItem["latestTaskRun"]>;
 
 const schedulesRoute = routesFor(["Schedules"]);
-const scheduleIdInput = standardSchema(Schema.Struct({ scheduleId: boundedString({ min: 1 }) }));
-const scheduleTaskRunListInput = standardSchema(Schema.Struct({ ...scheduleIdInput.fields, ...scheduleTaskRunListQuerySchema.fields }));
+const scheduleIdInput = Schema.Struct({ scheduleId: Schema.NonEmptyString });
+const scheduleTaskRunListInput = Schema.Struct({ ...scheduleIdInput.fields, ...scheduleTaskRunListQuerySchema.fields });
 const toTaskRunSummary = (taskRun: TaskRunSummary): TaskRunSummary => ({
   id: taskRun.id,
   scheduleId: taskRun.scheduleId,

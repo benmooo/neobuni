@@ -1,7 +1,6 @@
 import { ConflictError, ForbiddenError, NotFoundError } from "@neobuni/contracts";
 import { type HTTPMethod, type HTTPPath, ORPCError, type Route } from "@orpc/server";
-import type { StandardSchema } from "effect";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import type { Context } from "../context";
 import { protectedProcedure } from "../index";
@@ -57,13 +56,13 @@ const handleEffect = <A, E, R>(name: string, context: Context, effect: Effect.Ef
 export const procedure = <A, E, R>(name: string, meta: Route, handle: (context: ProtectedContext) => Effect.Effect<A, E, R>) =>
   protectedProcedure.route(meta).handler(({ context }) => handleEffect(name, context, handle(context as ProtectedContext)));
 
-export const procedureWithInput = <S extends StandardSchema.StandardSchemaV1, A, E, R>(
+export const procedureWithInput = <S extends Schema.Top, A, E, R>(
   name: string,
   meta: Route,
   schema: S,
-  handle: (input: StandardSchema.StandardSchemaV1.InferOutput<S>, context: ProtectedContext) => Effect.Effect<A, E, R>
+  handle: (input: S["Type"], context: ProtectedContext) => Effect.Effect<A, E, R>
 ) =>
   protectedProcedure
     .route(meta)
-    .input(schema)
-    .handler(({ context, input }) => handleEffect(name, context, handle(input, context as ProtectedContext)));
+    .input(Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(schema as unknown as Schema.ConstraintDecoder<unknown>)))
+    .handler(({ context, input }) => handleEffect(name, context, handle(input as S["Type"], context as ProtectedContext)));

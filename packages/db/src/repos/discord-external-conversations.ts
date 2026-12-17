@@ -1,8 +1,9 @@
 import type { Client } from "@libsql/client";
 import { messageKindSchema, messageRoleSchema } from "@neobuni/contracts";
 import { makeConversation, makeMessage } from "@neobuni/core";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
+import { DbError } from "../client";
 import { clientQuery as cq } from "../repo-helpers";
 import { decodeValue, idSchema, isoDateTimeSchema, jsonRecordSchema, parseJson } from "../schema-codec";
 import {
@@ -17,8 +18,7 @@ import {
 
 type QueryExecutor = Pick<Client, "execute">;
 const positiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
-const lifecycleSchema = Schema.Literals(["created", "reused", "rolled_over", "repaired"]);
-const resolveDiscordExternalConversationWindowLifecycleSchema = lifecycleSchema;
+const resolveDiscordExternalConversationWindowLifecycleSchema = Schema.Literals(["created", "reused", "rolled_over", "repaired"]);
 const resolveDiscordExternalConversationWindowInputSchema = Schema.Struct({
   profileId: idSchema,
   scopeKey: Schema.Trim.check(Schema.isMinLength(1)),
@@ -34,12 +34,12 @@ const resolveDiscordExternalConversationWindowInputSchema = Schema.Struct({
 });
 const resolveDiscordExternalConversationWindowResultSchema = Schema.Struct({
   conversationId: idSchema,
-  lifecycle: lifecycleSchema,
+  lifecycle: resolveDiscordExternalConversationWindowLifecycleSchema,
   rolloverReason: Schema.NullOr(discordExternalConversationRolloverReasonSchema),
   previousConversationId: Schema.NullOr(idSchema),
 });
 type ResolveDiscordExternalConversationWindowInput = typeof resolveDiscordExternalConversationWindowInputSchema.Type;
-type ResolveDiscordExternalConversationWindowLifecycle = typeof lifecycleSchema.Type;
+type ResolveDiscordExternalConversationWindowLifecycle = typeof resolveDiscordExternalConversationWindowLifecycleSchema.Type;
 type ResolveDiscordExternalConversationWindowResult = typeof resolveDiscordExternalConversationWindowResultSchema.Type;
 
 interface DiscordExternalConversationBindingRow {
@@ -241,6 +241,11 @@ const withWriteTransaction = async <A>(client: Client, run: (executor: QueryExec
     const result = await run(transaction);
     await transaction.commit();
     return result;
+  } catch (cause) {
+    if (!transaction.closed) {
+      await transaction.rollback().catch(() => undefined);
+    }
+    throw cause;
   } finally {
     transaction.close();
   }
@@ -253,60 +258,63 @@ const buildResult = (input: {
   previousConversationId: string | null;
 }): ResolveDiscordExternalConversationWindowResult => decodeValue(resolveDiscordExternalConversationWindowResultSchema, input);
 
-export const resolveDiscordExternalConversationWindow = (rawInput: ResolveDiscordExternalConversationWindowInput) => {
-  const input = decodeValue(resolveDiscordExternalConversationWindowInputSchema, rawInput);
-  const now = input.now ?? new Date().toISOString();
-  const limits = { ...DISCORD_EXTERNAL_CONVERSATION_ROLLOVER_LIMITS, ...input.limits };
-  return cq("resolveDiscordExternalConversationWindow", (client) =>
-    withWriteTransaction(client, async (executor) => {
-      const binding = await readDiscordBinding(executor, { profileId: input.profileId, scopeKey: input.scopeKey });
-      if (!binding) {
-        const conversation = await insertConversation(executor, { profileId: input.profileId, scopeKey: input.scopeKey, now });
-        await insertBinding(executor, { profileId: input.profileId, scopeKey: input.scopeKey, conversationId: conversation.id, now });
-        return buildResult({ conversationId: conversation.id, lifecycle: "created", rolloverReason: null, previousConversationId: null });
-      }
-      const existingConversation = await readConversation(executor, binding.conversation_id);
-      if (existingConversation?.status !== "active") {
-        const conversation = await insertConversation(executor, { profileId: input.profileId, scopeKey: input.scopeKey, now });
-        await updateBindingConversation(executor, { bindingId: binding.id, conversationId: conversation.id, lastInboundAt: now, now });
-        return buildResult({ conversationId: conversation.id, lifecycle: "repaired", rolloverReason: null, previousConversationId: binding.conversation_id });
-      }
-      const existingMessages = await readConversationMessages(executor, existingConversation.id);
-      const nonSystem = existingMessages.filter((message) => message.role !== "system");
-      const totalContentChars = nonSystem.reduce((total, message) => total + message.content.length, 0);
-      const rollover = decideDiscordExternalConversationRollover({
-        stats: {
-          messageCount: nonSystem.length,
-          totalContentChars,
-          estimatedTokens: estimateDiscordExternalConversationTokens(totalContentChars),
-          lastMessageAt: existingMessages.at(-1)?.created_at ?? null,
-        },
-        now,
-        limits,
-      });
-      if (!rollover.shouldRollover) {
-        await touchBinding(executor, { bindingId: binding.id, lastInboundAt: now, now });
-        return buildResult({ conversationId: existingConversation.id, lifecycle: "reused", rolloverReason: null, previousConversationId: null });
-      }
-      const nextConversation = await insertConversation(executor, { profileId: input.profileId, scopeKey: input.scopeKey, now });
-      await copySeedMessages(executor, {
-        sourceConversationId: existingConversation.id,
-        targetConversationId: nextConversation.id,
-        messages: existingMessages,
-        limits,
-        now,
-      });
-      await updateConversationStatus(executor, { conversationId: existingConversation.id, status: "archived", now });
-      await updateBindingConversation(executor, { bindingId: binding.id, conversationId: nextConversation.id, lastInboundAt: now, now });
-      return buildResult({
-        conversationId: nextConversation.id,
-        lifecycle: "rolled_over",
-        rolloverReason: rollover.reason,
-        previousConversationId: existingConversation.id,
-      });
-    })
-  );
-};
+export const resolveDiscordExternalConversationWindow = (rawInput: ResolveDiscordExternalConversationWindowInput) =>
+  Effect.gen(function* () {
+    const input = yield* Schema.decodeUnknownEffect(resolveDiscordExternalConversationWindowInputSchema)(rawInput).pipe(
+      Effect.mapError((cause) => new DbError({ operation: "resolveDiscordExternalConversationWindow", cause }))
+    );
+    const now = input.now ?? new Date().toISOString();
+    const limits = { ...DISCORD_EXTERNAL_CONVERSATION_ROLLOVER_LIMITS, ...input.limits };
+    return yield* cq("resolveDiscordExternalConversationWindow", (client) =>
+      withWriteTransaction(client, async (executor) => {
+        const binding = await readDiscordBinding(executor, { profileId: input.profileId, scopeKey: input.scopeKey });
+        if (!binding) {
+          const conversation = await insertConversation(executor, { profileId: input.profileId, scopeKey: input.scopeKey, now });
+          await insertBinding(executor, { profileId: input.profileId, scopeKey: input.scopeKey, conversationId: conversation.id, now });
+          return buildResult({ conversationId: conversation.id, lifecycle: "created", rolloverReason: null, previousConversationId: null });
+        }
+        const existingConversation = await readConversation(executor, binding.conversation_id);
+        if (existingConversation?.status !== "active") {
+          const conversation = await insertConversation(executor, { profileId: input.profileId, scopeKey: input.scopeKey, now });
+          await updateBindingConversation(executor, { bindingId: binding.id, conversationId: conversation.id, lastInboundAt: now, now });
+          return buildResult({ conversationId: conversation.id, lifecycle: "repaired", rolloverReason: null, previousConversationId: binding.conversation_id });
+        }
+        const existingMessages = await readConversationMessages(executor, existingConversation.id);
+        const nonSystem = existingMessages.filter((message) => message.role !== "system");
+        const totalContentChars = nonSystem.reduce((total, message) => total + message.content.length, 0);
+        const rollover = decideDiscordExternalConversationRollover({
+          stats: {
+            messageCount: nonSystem.length,
+            totalContentChars,
+            estimatedTokens: estimateDiscordExternalConversationTokens(totalContentChars),
+            lastMessageAt: existingMessages.at(-1)?.created_at ?? null,
+          },
+          now,
+          limits,
+        });
+        if (!rollover.shouldRollover) {
+          await touchBinding(executor, { bindingId: binding.id, lastInboundAt: now, now });
+          return buildResult({ conversationId: existingConversation.id, lifecycle: "reused", rolloverReason: null, previousConversationId: null });
+        }
+        const nextConversation = await insertConversation(executor, { profileId: input.profileId, scopeKey: input.scopeKey, now });
+        await copySeedMessages(executor, {
+          sourceConversationId: existingConversation.id,
+          targetConversationId: nextConversation.id,
+          messages: existingMessages,
+          limits,
+          now,
+        });
+        await updateConversationStatus(executor, { conversationId: existingConversation.id, status: "archived", now });
+        await updateBindingConversation(executor, { bindingId: binding.id, conversationId: nextConversation.id, lastInboundAt: now, now });
+        return buildResult({
+          conversationId: nextConversation.id,
+          lifecycle: "rolled_over",
+          rolloverReason: rollover.reason,
+          previousConversationId: existingConversation.id,
+        });
+      })
+    );
+  });
 
 export type {
   ResolveDiscordExternalConversationWindowInput,

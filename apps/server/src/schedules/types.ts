@@ -1,22 +1,21 @@
-import type { FeishuReceiveIdType } from "@neobuni/contracts";
-import { feishuReceiveIdTypeSchema, isoDateTimeString, optional, Schema, trimmedString } from "@neobuni/contracts";
-import { Option } from "effect";
+import { type FeishuReceiveIdType, feishuReceiveIdTypeSchema, isoDateTimeSchema } from "@neobuni/contracts";
+import { Option, Schema } from "effect";
 
-const nonEmptyStringSchema = trimmedString({ min: 1 });
+const nonEmptyStringSchema = Schema.Trim.check(Schema.isMinLength(1));
 const scheduleChatDeliveryStateSchema = Schema.Struct({
-  messageId: optional(nonEmptyStringSchema),
-  deliveredAt: optional(isoDateTimeString),
+  messageId: Schema.optional(nonEmptyStringSchema),
+  deliveredAt: Schema.optional(isoDateTimeSchema),
 });
 const scheduleFeishuDeliveryStateSchema = Schema.Struct({
-  targetAlias: optional(Schema.NullOr(nonEmptyStringSchema)),
-  receiveIdType: optional(feishuReceiveIdTypeSchema),
-  receiveId: optional(nonEmptyStringSchema),
-  messageId: optional(Schema.NullOr(nonEmptyStringSchema)),
-  deliveredAt: optional(isoDateTimeString),
+  targetAlias: Schema.optional(Schema.NullOr(nonEmptyStringSchema)),
+  receiveIdType: Schema.optional(feishuReceiveIdTypeSchema),
+  receiveId: Schema.optional(nonEmptyStringSchema),
+  messageId: Schema.optional(Schema.NullOr(nonEmptyStringSchema)),
+  deliveredAt: Schema.optional(isoDateTimeSchema),
 });
 const scheduleDeliveryStateSchema = Schema.Struct({
-  chat: optional(scheduleChatDeliveryStateSchema),
-  feishu: optional(scheduleFeishuDeliveryStateSchema),
+  chat: Schema.optional(scheduleChatDeliveryStateSchema),
+  feishu: Schema.optional(scheduleFeishuDeliveryStateSchema),
 });
 type ScheduleChatDeliveryState = typeof scheduleChatDeliveryStateSchema.Type;
 type ScheduleFeishuDeliveryState = typeof scheduleFeishuDeliveryStateSchema.Type;

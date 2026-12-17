@@ -1,5 +1,7 @@
-import * as k from "./schema-kit";
-export const newsProviderSchema = k.one("newsnow");
+import { Schema } from "effect";
+import { isoDateTimeSchema } from "../platform/common/base";
+
+export const newsProviderSchema = Schema.Literal("newsnow");
 export const newsSourceIdValues = [
   "v2ex-share",
   "coolapk",
@@ -49,49 +51,49 @@ export const newsSourceIdValues = [
   "fastbull-news",
   "jin10",
 ] as const;
-export const newsSourceIdSchema = k.enums(newsSourceIdValues);
-export const newsSourceCategorySchema = k.csv("technology,domestic,international,finance");
-export const newsBriefIdSchema = k.csv("ai,tech,china");
-export const newsSourceSchema = k.struct({
+export const newsSourceIdSchema = Schema.Literals(newsSourceIdValues);
+export const newsSourceCategorySchema = Schema.Literals(["technology", "domestic", "international", "finance"]);
+export const newsBriefIdSchema = Schema.Literals(["ai", "tech", "china"]);
+export const newsSourceSchema = Schema.Struct({
   provider: newsProviderSchema,
   sourceId: newsSourceIdSchema,
-  name: k.t(120),
-  label: k.t(120),
-  subtitle: k.nul(k.t(120)),
-  description: k.nul(k.t(400)),
+  name: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+  label: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+  subtitle: Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120))),
+  description: Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(400))),
   category: newsSourceCategorySchema,
-  locale: k.t(40),
-  enabled: k.bool,
+  locale: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(40)),
+  enabled: Schema.Boolean,
 });
-export const newsHeadlineSchema = k.struct({
-  rank: k.int(1),
+export const newsHeadlineSchema = Schema.Struct({
+  rank: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   sourceId: newsSourceIdSchema,
-  sourceName: k.t(120),
-  title: k.t(500),
-  url: k.t(2000),
-  mobileUrl: k.nul(k.t(2000)),
-  publishedAt: k.nul(k.iso),
+  sourceName: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+  title: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(500)),
+  url: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2000)),
+  mobileUrl: Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2000))),
+  publishedAt: Schema.NullOr(isoDateTimeSchema),
 });
-export const newsBriefSchema = k.struct({
+export const newsBriefSchema = Schema.Struct({
   briefId: newsBriefIdSchema,
-  label: k.t(120),
-  description: k.t(400),
-  sourceIds: k.list(newsSourceIdSchema, { min: 1, max: 12 }),
+  label: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+  description: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(400)),
+  sourceIds: Schema.Array(newsSourceIdSchema).check(Schema.isMinLength(1), Schema.isMaxLength(12)),
 });
-export const newsSourceFetchStatusSchema = k.csv("ok,error");
-export const newsSourceFetchResultSchema = k.struct({
+export const newsSourceFetchStatusSchema = Schema.Literals(["ok", "error"]);
+export const newsSourceFetchResultSchema = Schema.Struct({
   sourceId: newsSourceIdSchema,
-  sourceName: k.t(120),
+  sourceName: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
   status: newsSourceFetchStatusSchema,
-  updatedTime: k.nul(k.iso),
-  itemCount: k.int(0),
-  error: k.nul(k.t(500)),
+  updatedTime: Schema.NullOr(isoDateTimeSchema),
+  itemCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  error: Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(500))),
 });
-export type NewsBrief = k.Infer<typeof newsBriefSchema>;
-export type NewsBriefId = k.Infer<typeof newsBriefIdSchema>;
-export type NewsHeadline = k.Infer<typeof newsHeadlineSchema>;
-export type NewsProvider = k.Infer<typeof newsProviderSchema>;
-export type NewsSource = k.Infer<typeof newsSourceSchema>;
-export type NewsSourceCategory = k.Infer<typeof newsSourceCategorySchema>;
-export type NewsSourceId = k.Infer<typeof newsSourceIdSchema>;
-export type NewsSourceFetchResult = k.Infer<typeof newsSourceFetchResultSchema>;
+export type NewsBrief = typeof newsBriefSchema.Type;
+export type NewsBriefId = typeof newsBriefIdSchema.Type;
+export type NewsHeadline = typeof newsHeadlineSchema.Type;
+export type NewsProvider = typeof newsProviderSchema.Type;
+export type NewsSource = typeof newsSourceSchema.Type;
+export type NewsSourceCategory = typeof newsSourceCategorySchema.Type;
+export type NewsSourceId = typeof newsSourceIdSchema.Type;
+export type NewsSourceFetchResult = typeof newsSourceFetchResultSchema.Type;

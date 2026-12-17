@@ -1,23 +1,20 @@
+import { toolDefinition } from "@tanstack/ai";
+import { Schema, SchemaGetter } from "effect";
 import * as news from "./news-shared";
-import * as k from "./schema-kit";
-export const listNewsSourcesInputSchema = k.std(
-  k.transform(
-    k.passthrough({}),
-    k.Schema.Struct({}),
-    () => ({}),
-    () => ({})
-  )
+
+export const listNewsSourcesInputSchema = Schema.StructWithRest(Schema.Struct({}), [Schema.Record(Schema.String, Schema.Unknown)]).pipe(
+  Schema.decodeTo(Schema.Struct({}), { decode: SchemaGetter.transform(() => ({})), encode: SchemaGetter.transform(() => ({})) })
 );
-export const listNewsSourcesOutputSchema = k.struct({
-  count: k.int(0),
-  items: k.list(news.newsSourceSchema),
+export const listNewsSourcesOutputSchema = Schema.Struct({
+  count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  items: Schema.Array(news.newsSourceSchema),
 });
-export const listNewsSourcesDef = k.tool({
+export const listNewsSourcesDef = toolDefinition({
   name: "list_news_sources",
   description:
     "List every curated NewsNow source that Buni can query. Use this when the user asks what news feeds are available or wants the full browse list. Do not pass filters here; use search_news_sources when the user asks for a narrowed subset, and use resolve_news_source when the user names one concrete site but not its canonical sourceId.",
-  inputSchema: listNewsSourcesInputSchema,
-  outputSchema: listNewsSourcesOutputSchema,
+  inputSchema: Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(listNewsSourcesInputSchema)),
+  outputSchema: Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(listNewsSourcesOutputSchema)),
 });
-export type ListNewsSourcesInput = k.Infer<typeof listNewsSourcesInputSchema>;
-export type ListNewsSourcesOutput = k.Infer<typeof listNewsSourcesOutputSchema>;
+export type ListNewsSourcesInput = typeof listNewsSourcesInputSchema.Type;
+export type ListNewsSourcesOutput = typeof listNewsSourcesOutputSchema.Type;

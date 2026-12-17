@@ -52,7 +52,7 @@ function DigestButton() {
 
           {digest.isSuccess && (
             <Alert>
-              <AlertDescription>生成了 {(digest.data as { memoriesCreated: number }).memoriesCreated} 条记忆</AlertDescription>
+              <AlertDescription>生成了 {digest.data.memoriesCreated} 条记忆</AlertDescription>
             </Alert>
           )}
 

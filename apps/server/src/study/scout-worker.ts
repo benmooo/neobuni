@@ -208,16 +208,22 @@ export class StudyScoutWorker extends Context.Service<StudyScoutWorker, StudySco
         const queries = buildScoutQueries({ allowlist: input.settings?.siteAllowlist, localDate: input.localDate, profile });
         const searchResults = yield* Effect.forEach(
           queries,
-          (query) =>
-            web.search({ count: 6, oriQuestion: query.topicLabel, provider, query: query.text }).pipe(
+          (query) => {
+            const onSearchError = (error: unknown) => {
+              const message = errorMessage(error);
+              return appendEvent(input.profileId, "study.scout_error", { goalId: input.goalId, message, queryId: query.id }).pipe(
+                Effect.map(() => ({ ok: false as const, message, queryId: query.id }))
+              );
+            };
+            return web.search({ count: 6, oriQuestion: query.topicLabel, provider, query: query.text }).pipe(
               Effect.map((result) => ({ ok: true as const, items: result.items as never[], queryId: query.id })),
-              Effect.catch((error) => {
-                const message = errorMessage(error);
-                return appendEvent(input.profileId, "study.scout_error", { goalId: input.goalId, message, queryId: query.id }).pipe(
-                  Effect.map(() => ({ ok: false as const, message, queryId: query.id }))
-                );
+              Effect.catchTags({
+                ProviderError: onSearchError,
+                ProviderRateLimitError: onSearchError,
+                ProviderTimeoutError: onSearchError,
               })
-            ),
+            );
+          },
           { concurrency: 3 }
         );
         const errors = searchResults.flatMap((result) => (result.ok ? [] : [`${result.queryId}: ${result.message}`]));

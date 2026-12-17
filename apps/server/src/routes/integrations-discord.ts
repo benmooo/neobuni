@@ -1,4 +1,5 @@
 import type { EffectRuntime } from "@neobuni/api/context";
+import { AdapterError } from "@neobuni/contracts";
 import { getMessagingIntegrationByPlatformAppId, recordExternalEventReceipt } from "@neobuni/db";
 import { Effect, Option, Schema } from "effect";
 import { Hono, type Context as HonoContext } from "hono";
@@ -48,7 +49,10 @@ const readDiscordSlashCommandText = (interaction: DiscordInteraction) => {
 };
 
 const handleDiscordEvent = Effect.fnUntraced(function* (c: HonoContext) {
-  const rawBody = yield* Effect.promise(() => c.req.raw.clone().text());
+  const rawBody = yield* Effect.tryPromise({
+    try: () => c.req.raw.clone().text(),
+    catch: (cause) => new AdapterError({ operation: "readDiscordWebhookBody", message: "Failed to read Discord webhook body", cause }),
+  });
   const interaction = readDiscordInteraction(rawBody);
 
   if (!interaction) {

@@ -128,7 +128,7 @@ const requestWithRetry = (
           try: () => response.text(),
           catch: (cause) => toNetworkError(options.operation, cause),
         }).pipe(
-          Effect.catch(() => Effect.succeed("")),
+          Effect.catchTag("HttpNetworkError", (error) => Effect.logDebug("Failed to read error response body", error).pipe(Effect.as(""))),
           Effect.flatMap((body) =>
             Effect.fail(
               new HttpStatusError({

@@ -1,37 +1,40 @@
+import { toolDefinition } from "@tanstack/ai";
+import { Schema } from "effect";
+import { isoDateTimeSchema } from "../platform/common/base";
 import * as schedule from "./schedule";
-import * as k from "./schema-kit";
-export const listSchedulesInputSchema = k.struct({
-  types: k.opt(k.list(schedule.scheduleTypeSchema, { min: 1, max: 3 })),
-  statuses: k.opt(k.list(schedule.scheduleStatusSchema, { min: 1, max: 4 })),
-  upcomingOnly: k.opt(k.bool),
-  limit: k.opt(k.int(1, 100)),
+
+export const listSchedulesInputSchema = Schema.Struct({
+  types: Schema.optional(Schema.Array(schedule.scheduleTypeSchema).check(Schema.isMinLength(1), Schema.isMaxLength(3))),
+  statuses: Schema.optional(Schema.Array(schedule.scheduleStatusSchema).check(Schema.isMinLength(1), Schema.isMaxLength(4))),
+  upcomingOnly: Schema.optional(Schema.Boolean),
+  limit: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(100))),
 });
-export const listSchedulesOutputSchema = k.struct({
-  referenceNow: k.iso,
-  count: k.int(0),
-  items: k.list(
-    k.struct({
-      id: k.t(),
+export const listSchedulesOutputSchema = Schema.Struct({
+  referenceNow: isoDateTimeSchema,
+  count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  items: Schema.Array(
+    Schema.Struct({
+      id: Schema.Trim.check(Schema.isMinLength(1)),
       type: schedule.scheduleTypeSchema,
       status: schedule.scheduleStatusSchema,
-      title: k.t(),
-      content: k.t(),
-      triggerAt: k.nul(k.iso),
-      cronExpr: k.nul(k.up(120)),
-      timezone: k.t(80),
-      lastTriggeredAt: k.nul(k.iso),
-      deliveredAt: k.nul(k.iso),
-      createdAt: k.iso,
-      updatedAt: k.iso,
+      title: Schema.Trim.check(Schema.isMinLength(1)),
+      content: Schema.Trim.check(Schema.isMinLength(1)),
+      triggerAt: Schema.NullOr(isoDateTimeSchema),
+      cronExpr: Schema.NullOr(Schema.Trim.check(Schema.isMaxLength(120))),
+      timezone: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
+      lastTriggeredAt: Schema.NullOr(isoDateTimeSchema),
+      deliveredAt: Schema.NullOr(isoDateTimeSchema),
+      createdAt: isoDateTimeSchema,
+      updatedAt: isoDateTimeSchema,
     })
   ),
 });
-export const listSchedulesDef = k.tool({
+export const listSchedulesDef = toolDefinition({
   name: "list_schedules",
   description:
     "List the user's current schedules, reminders, alarms, or monitors. Use this when the user asks what reminders or scheduled items currently exist.",
-  inputSchema: listSchedulesInputSchema,
-  outputSchema: listSchedulesOutputSchema,
+  inputSchema: Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(listSchedulesInputSchema)),
+  outputSchema: Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(listSchedulesOutputSchema)),
 });
-export type ListSchedulesInput = k.Infer<typeof listSchedulesInputSchema>;
-export type ListSchedulesOutput = k.Infer<typeof listSchedulesOutputSchema>;
+export type ListSchedulesInput = typeof listSchedulesInputSchema.Type;
+export type ListSchedulesOutput = typeof listSchedulesOutputSchema.Type;

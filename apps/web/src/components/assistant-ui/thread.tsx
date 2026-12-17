@@ -148,8 +148,11 @@ function ScrollToLatestMessage() {
   const viewport = useThreadViewport((state) => state.element.viewport);
   const footerHeight = useThreadViewport((state) => state.height.inset);
   const threadViewportStore = useThreadViewportStore();
-  const [latestMessageVisibility, setLatestMessageVisibility] = useState({
-    messageId: null as string | null,
+  const [latestMessageVisibility, setLatestMessageVisibility] = useState<{
+    messageId: string | null;
+    isFullyVisible: boolean;
+  }>({
+    messageId: null,
     isFullyVisible: true,
   });
 

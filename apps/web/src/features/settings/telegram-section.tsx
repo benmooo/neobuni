@@ -10,13 +10,12 @@ import { Card, CardContent } from "@neobuni/ui/components/card";
 import { Input } from "@neobuni/ui/components/input";
 import { Switch } from "@neobuni/ui/components/switch";
 import { useForm } from "@tanstack/react-form";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Schema } from "effect";
 
 import { FormFieldBlock, FormToggleField } from "@/components/form/FormFieldBlock";
 import { api } from "@/lib/api";
-import { blurThenChangeValidation, readValidationMessage, validateCompositeForm } from "@/lib/form-errors";
-import { checkAgainst, checkIssues, mutableArray, parse, Schema, trimmedString } from "@/lib/schema";
+import { fieldError, schemaValidation, validateInput } from "@/lib/form";
 import { getMessagingPlatformDescription, messagingSettingsCopy } from "./messaging-settings-copy";
 import {
   clientIdSchema,
@@ -25,27 +24,10 @@ import {
   type MessagingTargetFormValue,
   messagingTargetFormSchema,
   readMessageThreadIdInput,
-  stripMessagingTargetClientId,
   writeMessageThreadIdMetadata,
 } from "./messaging-settings-model";
 import { TargetsField } from "./messaging-targets-field";
-import { FieldHint, getMutationErrorMessage, Section, SummaryChip } from "./shared";
-
-type TelegramTargetDraft = MessagingTargetFormValue & {
-  clientId: string;
-  messageThreadIdInput: string;
-};
-
-interface TelegramFormValue {
-  appId: string;
-  botToken: string;
-  botUsername: string;
-  enabled: boolean;
-  metadata: Record<string, unknown>;
-  publicKey: string;
-  targets: TelegramTargetDraft[];
-  webhookSecret: string;
-}
+import { FieldHint, Section, SummaryChip, useFormMutation } from "./shared";
 
 interface MessagingTargetTypeOption {
   hint: string;
@@ -72,8 +54,10 @@ const TELEGRAM_SECTION_DESCRIPTION = getMessagingPlatformDescription("telegram")
 const telegramTargetDraftSchema = Schema.Struct({
   ...messagingTargetFormSchema.fields,
   clientId: clientIdSchema,
-  messageThreadIdInput: trimmedString({ max: 30 }),
+  messageThreadIdInput: Schema.Trim.check(Schema.isMaxLength(30)),
 });
+
+type TelegramTargetDraft = typeof telegramTargetDraftSchema.Type;
 
 const readBotUsernameInput = (metadata: Record<string, unknown>) => (typeof metadata.botUsername === "string" ? metadata.botUsername : "");
 
@@ -97,69 +81,66 @@ const createTelegramTargetDraft = (input?: Partial<MessagingTargetFormValue>): T
 
 const toTelegramTargetDrafts = (targets: TelegramMessagingConfig["targets"]) => targets.map((target) => createTelegramTargetDraft(target));
 
-const stripTelegramTargetDraft = ({ messageThreadIdInput, ...target }: TelegramTargetDraft) => {
-  const { clientId, ...targetWithoutClientId } = target;
-  void clientId;
-  return {
-    ...stripMessagingTargetClientId({
-      ...targetWithoutClientId,
-      clientId: "ignored",
-    }),
-    metadata: writeMessageThreadIdMetadata(target.metadata, messageThreadIdInput),
-  };
-};
+const stripTelegramTargetDraft = ({ clientId: _clientId, messageThreadIdInput, ...target }: TelegramTargetDraft): MessagingTargetFormValue => ({
+  ...target,
+  metadata: writeMessageThreadIdMetadata(target.metadata, messageThreadIdInput),
+});
 
-const telegramFormSchema = checkIssues(
-  checkAgainst(
-    Schema.Struct({
-      enabled: Schema.Boolean,
-      botToken: trimmedString({ max: 400 }),
-      appId: trimmedString({ max: 200 }),
-      publicKey: trimmedString({ max: 300 }),
-      webhookSecret: trimmedString({ max: 300 }),
-      metadata: Schema.Record(Schema.String, Schema.Unknown),
-      botUsername: trimmedString({ max: 200 }),
-      targets: mutableArray(telegramTargetDraftSchema).check(Schema.isMaxLength(100)),
-    }),
-    telegramMessagingConfigInputSchema,
-    (value) => ({
-      enabled: value.enabled,
-      botToken: value.botToken,
-      appId: value.appId,
-      publicKey: value.publicKey,
-      webhookSecret: value.webhookSecret,
-      metadata: writeBotUsernameMetadata(value.metadata, value.botUsername),
-      targets: value.targets.map(stripTelegramTargetDraft),
-    })
-  ),
-  (value): Schema.FilterIssue[] =>
-    value.targets.flatMap((target, index) => {
-      if (target.targetType !== "topic") {
-        return [];
-      }
+const telegramFormSchema = Schema.Struct({
+  enabled: Schema.Boolean,
+  botToken: Schema.Trim.check(Schema.isMaxLength(400)),
+  appId: Schema.Trim.check(Schema.isMaxLength(200)),
+  publicKey: Schema.Trim.check(Schema.isMaxLength(300)),
+  webhookSecret: Schema.Trim.check(Schema.isMaxLength(300)),
+  metadata: Schema.Record(Schema.String, Schema.Unknown),
+  botUsername: Schema.Trim.check(Schema.isMaxLength(200)),
+  targets: Schema.mutable(Schema.Array(telegramTargetDraftSchema)).check(Schema.isMaxLength(100)),
+})
+  .check(
+    Schema.makeFilter((value) =>
+      validateInput(telegramMessagingConfigInputSchema, {
+        enabled: value.enabled,
+        botToken: value.botToken,
+        appId: value.appId,
+        publicKey: value.publicKey,
+        webhookSecret: value.webhookSecret,
+        metadata: writeBotUsernameMetadata(value.metadata, value.botUsername),
+        targets: value.targets.map(stripTelegramTargetDraft),
+      })
+    )
+  )
+  .check(
+    Schema.makeFilter((value) =>
+      value.targets.flatMap((target, index) => {
+        if (target.targetType !== "topic") {
+          return [];
+        }
 
-      const threadId = target.messageThreadIdInput.trim();
-      if (threadId.length === 0) {
-        return [
-          {
-            path: ["targets", index, "messageThreadIdInput"],
-            issue: "Telegram topic target 需要填写 topic thread id。",
-          },
-        ];
-      }
-
-      return /^\d+$/.test(threadId)
-        ? []
-        : [
+        const threadId = target.messageThreadIdInput.trim();
+        if (threadId.length === 0) {
+          return [
             {
               path: ["targets", index, "messageThreadIdInput"],
-              issue: "Topic thread id 必须是整数。",
+              issue: "Telegram topic target 需要填写 topic thread id。",
             },
           ];
-    })
-);
+        }
 
-const fetchTelegramConfig = async () => parse(telegramMessagingConfigSchema, await api.config.messaging.telegram.get());
+        return /^\d+$/.test(threadId)
+          ? []
+          : [
+              {
+                path: ["targets", index, "messageThreadIdInput"],
+                issue: "Topic thread id 必须是整数。",
+              },
+            ];
+      })
+    )
+  );
+
+type TelegramFormValue = typeof telegramFormSchema.Type;
+
+const fetchTelegramConfig = async () => Schema.decodeUnknownSync(telegramMessagingConfigSchema)(await api.config.messaging.telegram.get());
 
 const toTelegramFormValue = (config: TelegramMessagingConfig): TelegramFormValue => ({
   enabled: config.enabled,
@@ -206,8 +187,7 @@ function TelegramSection() {
 }
 
 function TelegramConfigForm({ source, initialValue, onSaved }: { source: MessagingConfigSource; initialValue: TelegramFormValue; onSaved: () => void }) {
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const save = useMutation({
+  const { onSubmit, submitError } = useFormMutation({
     mutationFn: async (value: TelegramFormValue) => {
       await api.config.messaging.telegram.put({
         enabled: value.enabled,
@@ -224,16 +204,8 @@ function TelegramConfigForm({ source, initialValue, onSaved }: { source: Messagi
 
   const form = useForm({
     defaultValues: initialValue,
-    ...blurThenChangeValidation(({ value }: { value: TelegramFormValue }) => validateCompositeForm(telegramFormSchema, value)),
-    onSubmit: async ({ value }) => {
-      setSubmitError(null);
-
-      try {
-        await save.mutateAsync(value);
-      } catch (error) {
-        setSubmitError(getMutationErrorMessage(error));
-      }
-    },
+    ...schemaValidation(telegramFormSchema),
+    onSubmit,
   });
 
   return (
@@ -258,7 +230,7 @@ function TelegramConfigForm({ source, initialValue, onSaved }: { source: Messagi
       >
         <form.Field name="botToken">
           {(field) => (
-            <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="Bot Token">
+            <FormFieldBlock error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} label="Bot Token">
               <Input
                 onBlur={field.handleBlur}
                 onChange={(event) => field.handleChange(event.target.value)}
@@ -274,7 +246,7 @@ function TelegramConfigForm({ source, initialValue, onSaved }: { source: Messagi
           <form.Field name="webhookSecret">
             {(field) => (
               <FormFieldBlock
-                error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null}
+                error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null}
                 hint="写到 Telegram webhook header 校验上，用来保护入站事件。"
                 label="Webhook Secret（可选）"
               >
@@ -292,7 +264,7 @@ function TelegramConfigForm({ source, initialValue, onSaved }: { source: Messagi
           <form.Field name="botUsername">
             {(field) => (
               <FormFieldBlock
-                error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null}
+                error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null}
                 hint="仅用于配置说明和后续引导，不影响发送。"
                 label="Bot Username（可选）"
               >
@@ -322,7 +294,7 @@ function TelegramConfigForm({ source, initialValue, onSaved }: { source: Messagi
               aliasPlaceholder="family_group"
               createTarget={createTelegramTargetDraft}
               emptyFollowUp="群聊或话题别名"
-              error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null}
+              error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null}
               inputs={[
                 {
                   key: "targetId",
@@ -351,7 +323,7 @@ function TelegramConfigForm({ source, initialValue, onSaved }: { source: Messagi
 
         <form.Subscribe selector={(state) => state.errors}>
           {(errors) => {
-            const message = readValidationMessage(errors);
+            const message = fieldError(errors);
             return message ? <FieldHint tone="destructive">{message}</FieldHint> : null;
           }}
         </form.Subscribe>

@@ -10,9 +10,9 @@ interface MemoryFusionResult {
 }
 
 const buildMemoryFusionResult = (input: {
-  temporalMemories: TemporalRecalledMemory[];
-  graphEvidence?: EvidenceItem[];
-  knowledgeEvidence?: EvidenceItem[];
+  temporalMemories: readonly TemporalRecalledMemory[];
+  graphEvidence?: readonly EvidenceItem[];
+  knowledgeEvidence?: readonly EvidenceItem[];
   retrievalReason: RetrievalReason;
   signals: SignalSet;
 }): MemoryFusionResult => {

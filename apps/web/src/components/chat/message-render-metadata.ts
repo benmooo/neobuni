@@ -1,31 +1,16 @@
-import type { RendererState, UiRenderSpec } from "@neobuni/contracts";
+import { type RendererState, rendererStateSchema, type UiRenderSpec } from "@neobuni/contracts";
 import type { UIMessage } from "@tanstack/ai-react";
+import { Result, Schema } from "effect";
 
-interface MetadataCarrier {
-  metadata?: Record<string, unknown>;
-}
-
-const asRecord = (value: unknown): Record<string, unknown> | null =>
-  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
-
-const getMessageMetadata = (message: UIMessage) => (message as UIMessage & MetadataCarrier).metadata ?? {};
+const getMessageMetadata = (message: UIMessage): Record<string, unknown> => {
+  const metadata = message.metadata;
+  return typeof metadata === "object" && metadata !== null && !Array.isArray(metadata) ? metadata : {};
+};
 
 const getMessageRendererState = (message: UIMessage): RendererState | null => {
   const metadata = getMessageMetadata(message);
-  const render = asRecord(metadata.render);
-
-  if (!render) {
-    return null;
-  }
-
-  const voice = asRecord(render.voice);
-  const ui = asRecord(render.ui);
-
-  if (!(voice && ui)) {
-    return null;
-  }
-
-  return render as RendererState;
+  const result = Schema.decodeUnknownResult(rendererStateSchema)(metadata.render);
+  return Result.isSuccess(result) ? result.success : null;
 };
 
 const getMessageUiRenderSpec = (message: UIMessage): UiRenderSpec | null => getMessageRendererState(message)?.ui ?? null;

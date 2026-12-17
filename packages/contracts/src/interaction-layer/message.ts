@@ -1,32 +1,29 @@
-import { defaulted, isoDateTimeString, literals, nullableOptional, record, Schema, standardSchema, trimmedString } from "../schema";
+import { Effect, Schema } from "effect";
+import { isoDateTimeSchema } from "../platform/common/base";
 
-const messageRoleSchema = standardSchema(literals(["system", "user", "assistant", "tool"]));
-const messageKindSchema = standardSchema(literals(["text", "generated", "event", "tool_result"]));
+const messageRoleSchema = Schema.Literals(["system", "user", "assistant", "tool"]);
+const messageKindSchema = Schema.Literals(["text", "generated", "event", "tool_result"]);
 
 const messageCreateFields = {
   role: messageRoleSchema,
-  kind: defaulted(messageKindSchema, "text"),
-  content: trimmedString({ min: 1, max: 20_000 }),
-  metadata: defaulted(record(Schema.Unknown), {}),
+  kind: messageKindSchema.pipe(Schema.withDecodingDefault(Effect.succeed("text"))),
+  content: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(20_000)),
+  metadata: Schema.Record(Schema.String, Schema.Unknown).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 } satisfies Schema.Struct.Fields;
 
-const messageCreateSchema = standardSchema(Schema.Struct(messageCreateFields));
+const messageCreateSchema = Schema.Struct(messageCreateFields);
 
-const messageUpdateSchema = standardSchema(
-  Schema.Struct({
-    content: trimmedString({ min: 1, max: 20_000 }),
-    metadata: defaulted(record(Schema.Unknown), {}),
-  })
-);
+const messageUpdateSchema = Schema.Struct({
+  content: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(20_000)),
+  metadata: Schema.Record(Schema.String, Schema.Unknown).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+});
 
-const messageSchema = standardSchema(
-  Schema.Struct({
-    ...messageCreateFields,
-    id: Schema.String,
-    conversationId: Schema.String,
-    turnId: nullableOptional(Schema.String),
-    createdAt: isoDateTimeString,
-  })
-);
+const messageSchema = Schema.Struct({
+  ...messageCreateFields,
+  id: Schema.String,
+  conversationId: Schema.String,
+  turnId: Schema.optional(Schema.NullOr(Schema.String)),
+  createdAt: isoDateTimeSchema,
+});
 
 export { messageCreateSchema, messageKindSchema, messageRoleSchema, messageSchema, messageUpdateSchema };

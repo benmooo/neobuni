@@ -81,7 +81,13 @@ const makeWebSearchService = (database: Database["Service"], http: HttpClientSha
     const runDb = provideDatabase(database);
 
     const resolveProvider = Effect.fnUntraced(function* (profileId: string) {
-      const webSearch = yield* runDb(getWebSearchProviderConfig(profileId)).pipe(Effect.catch(() => Effect.succeed(null)));
+      const onLookupError = (label: string) => (error: unknown) => Effect.logWarning(`Failed to load ${label}`, error).pipe(Effect.as(null));
+      const webSearch = yield* runDb(getWebSearchProviderConfig(profileId)).pipe(
+        Effect.catchTags({
+          ConflictError: onLookupError("web search provider config"),
+          DbError: onLookupError("web search provider config"),
+        })
+      );
       if (webSearch) {
         return resolveFromConfigs(
           {
@@ -93,7 +99,12 @@ const makeWebSearchService = (database: Database["Service"], http: HttpClientSha
           null
         );
       }
-      const reasoning = yield* runDb(getMemoryReasoningProviderConfig(profileId)).pipe(Effect.catch(() => Effect.succeed(null)));
+      const reasoning = yield* runDb(getMemoryReasoningProviderConfig(profileId)).pipe(
+        Effect.catchTags({
+          ConflictError: onLookupError("memory reasoning provider config"),
+          DbError: onLookupError("memory reasoning provider config"),
+        })
+      );
       return resolveFromConfigs(null, reasoning);
     });
 

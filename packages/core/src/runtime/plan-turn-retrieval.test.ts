@@ -6,7 +6,7 @@ import { planTurnRetrieval } from "./plan-turn-retrieval";
 
 const buildBaseTurnContext = (input: {
   latestUserText: string;
-  recentUserTexts: string[];
+  recentUserTexts: readonly string[];
   unresolvedSlices?: TurnContext["unresolvedSlices"];
   recentSlices?: TurnContext["recentSlices"];
 }): TurnContext =>

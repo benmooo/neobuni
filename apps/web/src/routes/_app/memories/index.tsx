@@ -15,7 +15,7 @@ import { ArrowsClockwise, Brain, Plus } from "@phosphor-icons/react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { DigestButton } from "@/components/memories/DigestButton";
-import { type Memory, MemoryCard } from "@/components/memories/MemoryCard";
+import { MemoryCard } from "@/components/memories/MemoryCard";
 import { type MemoryData, MemoryEditDialog } from "@/components/memories/MemoryEditDialog";
 import { type Filters, MemoryFilters } from "@/components/memories/MemoryFilters";
 import { PageHeader } from "@/components/PageHeader";
@@ -117,13 +117,13 @@ function MemoriesPage() {
             {filtered.map((memory) => (
               <MemoryCard
                 key={memory.id}
-                memory={memory as Memory}
+                memory={memory}
                 onDelete={setDeleteTarget}
                 onEdit={(m) =>
                   setEditTarget({
                     id: m.id,
                     content: m.content,
-                    type: m.type as MemoryData["type"],
+                    type: m.type,
                     keywords: m.keywords,
                     importance: m.importance,
                     unresolved: m.unresolved,

@@ -3,19 +3,18 @@ import { Input } from "@neobuni/ui/components/input";
 import { Spinner } from "@neobuni/ui/components/spinner";
 import { useForm } from "@tanstack/react-form";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
+import { Schema } from "effect";
 import { useState } from "react";
-
 import { AuthField } from "@/components/auth/AuthField";
 import { AuthFooter, AuthNotice, authInlineLinkClassName, authPrimaryActionClassName } from "@/components/auth/auth-ui";
 import { authClient } from "@/lib/auth-client";
 import { getAuthErrorMessage, resolvePostSignUpRedirect } from "@/lib/auth-flow";
-import { readValidationMessage, schemaValidation } from "@/lib/form-errors";
-import { boundedString, emailSchema, Schema, trimmedString } from "@/lib/schema";
+import { emailSchema, fieldError, schemaValidation } from "@/lib/form";
 
 const signUpSchema = Schema.Struct({
-  name: trimmedString({ min: 1, message: "请输入昵称。" }),
+  name: Schema.Trim.check(Schema.isMinLength(1, { message: "请输入昵称。" })),
   email: emailSchema(),
-  password: boundedString({ min: 8, message: "密码至少需要 8 位。" }),
+  password: Schema.String.check(Schema.isMinLength(8, { message: "密码至少需要 8 位。" })),
 });
 
 export const Route = createFileRoute("/auth/sign-up")({
@@ -76,7 +75,7 @@ function SignUpPage() {
       >
         <form.Field name="name">
           {(field) => (
-            <AuthField error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} htmlFor={field.name} label="昵称">
+            <AuthField error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} htmlFor={field.name} label="昵称">
               <Input
                 autoComplete="name"
                 className="h-12"
@@ -92,7 +91,7 @@ function SignUpPage() {
 
         <form.Field name="email">
           {(field) => (
-            <AuthField error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} htmlFor={field.name} label="邮箱">
+            <AuthField error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} htmlFor={field.name} label="邮箱">
               <Input
                 autoComplete="email"
                 className="h-12"
@@ -109,12 +108,7 @@ function SignUpPage() {
 
         <form.Field name="password">
           {(field) => (
-            <AuthField
-              error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null}
-              hint="8+ chars"
-              htmlFor={field.name}
-              label="密码"
-            >
+            <AuthField error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} hint="8+ chars" htmlFor={field.name} label="密码">
               <Input
                 autoComplete="new-password"
                 className="h-12"

@@ -1,4 +1,4 @@
-import { array, defaulted, type Infer, literal, literals, optional, record, Schema, standardSchema, trimmedString } from "../../schema";
+import { Effect, Schema } from "effect";
 
 import { isoDateTimeSchema } from "../common/base";
 
@@ -11,21 +11,21 @@ const isValidUrl = (value: string) => {
   }
 };
 
-const providerVendorSchema = standardSchema(literals(["mock", "openai", "openrouter", "anthropic", "deepseek", "qwen", "opencode"]));
+const providerVendorSchema = Schema.Literals(["mock", "openai", "openrouter", "anthropic", "deepseek", "qwen", "opencode"]);
 
-const providerProtocolSchema = standardSchema(literals(["mock", "openai", "anthropic"]));
+const providerProtocolSchema = Schema.Literals(["mock", "openai", "anthropic"]);
 
 const OPENCODE_DEFAULT_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
 const OPENCODE_CONSOLE_BASE_URL = "https://opencode.ai/inference/openai/v1";
 
 const providerConfigInputFields = {
   provider: providerVendorSchema,
-  protocol: optional(providerProtocolSchema),
-  model: trimmedString({ min: 1, max: 120 }),
-  apiKey: defaulted(trimmedString({ max: 400 }), ""),
-  baseUrl: defaulted(trimmedString({ max: 500 }), ""),
-  enabled: defaulted(Schema.Boolean, true),
-  metadata: defaulted(record(Schema.Unknown), {}),
+  protocol: Schema.optional(providerProtocolSchema),
+  model: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+  apiKey: Schema.Trim.check(Schema.isMaxLength(400)).pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  baseUrl: Schema.Trim.check(Schema.isMaxLength(500)).pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  metadata: Schema.Record(Schema.String, Schema.Unknown).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 } satisfies Schema.Struct.Fields;
 
 const checkProviderConfig = (value: Schema.Struct.Type<typeof providerConfigInputFields>): Schema.FilterOutput => {
@@ -108,49 +108,41 @@ const checkProviderConfig = (value: Schema.Struct.Type<typeof providerConfigInpu
   return issues.length > 0 ? issues : undefined;
 };
 
-const providerConfigInputSchema = standardSchema(Schema.Struct(providerConfigInputFields).check(Schema.makeFilter(checkProviderConfig)));
+const providerConfigInputSchema = Schema.Struct(providerConfigInputFields).check(Schema.makeFilter(checkProviderConfig));
 
-const webSearchProviderConfigInputSchema = standardSchema(
-  Schema.Struct({
-    provider: defaulted(literal("deepseek"), "deepseek"),
-    apiKey: trimmedString({ min: 1, max: 400 }),
-    baseUrl: defaulted(trimmedString({ max: 500 }), ""),
-    enabled: defaulted(Schema.Boolean, true),
-  }).check(
-    Schema.makeFilter((value: { readonly baseUrl: string }) =>
-      value.baseUrl.length === 0 || isValidUrl(value.baseUrl)
-        ? undefined
-        : {
-            path: ["baseUrl"],
-            issue: "Base URL must be a valid URL.",
-          }
-    )
+const webSearchProviderConfigInputSchema = Schema.Struct({
+  provider: Schema.Literal("deepseek").pipe(Schema.withDecodingDefault(Effect.succeed("deepseek"))),
+  apiKey: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(400)),
+  baseUrl: Schema.Trim.check(Schema.isMaxLength(500)).pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+}).check(
+  Schema.makeFilter((value: { readonly baseUrl: string }) =>
+    value.baseUrl.length === 0 || isValidUrl(value.baseUrl)
+      ? undefined
+      : {
+          path: ["baseUrl"],
+          issue: "Base URL must be a valid URL.",
+        }
   )
 );
 
-const providerModelListInputSchema = standardSchema(
-  Schema.Struct({
-    provider: providerVendorSchema,
-    baseUrl: defaulted(trimmedString({ max: 500 }), ""),
-  })
-);
+const providerModelListInputSchema = Schema.Struct({
+  provider: providerVendorSchema,
+  baseUrl: Schema.Trim.check(Schema.isMaxLength(500)).pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
 
-const providerModelListSchema = standardSchema(
-  Schema.Struct({
-    models: array(trimmedString({ min: 1 })),
-  })
-);
+const providerModelListSchema = Schema.Struct({
+  models: Schema.Array(Schema.Trim.check(Schema.isMinLength(1))),
+});
 
-const providerConfigSchema = standardSchema(
-  Schema.Struct({
-    ...providerConfigInputFields,
-    id: Schema.String,
-    profileId: Schema.String,
-    protocol: providerProtocolSchema,
-    createdAt: isoDateTimeSchema,
-    updatedAt: isoDateTimeSchema,
-  }).check(Schema.makeFilter(checkProviderConfig))
-);
+const providerConfigSchema = Schema.Struct({
+  ...providerConfigInputFields,
+  id: Schema.String,
+  profileId: Schema.String,
+  protocol: providerProtocolSchema,
+  createdAt: isoDateTimeSchema,
+  updatedAt: isoDateTimeSchema,
+}).check(Schema.makeFilter(checkProviderConfig));
 
 export {
   OPENCODE_CONSOLE_BASE_URL,
@@ -164,10 +156,10 @@ export {
   webSearchProviderConfigInputSchema,
 };
 
-export type ProviderConfig = Infer<typeof providerConfigSchema>;
-export type ProviderModelList = Infer<typeof providerModelListSchema>;
-export type ProviderModelListInput = Infer<typeof providerModelListInputSchema>;
-export type ProviderConfigInput = Infer<typeof providerConfigInputSchema>;
-export type ProviderProtocol = Infer<typeof providerProtocolSchema>;
-export type ProviderVendor = Infer<typeof providerVendorSchema>;
-export type WebSearchProviderConfigInput = Infer<typeof webSearchProviderConfigInputSchema>;
+export type ProviderConfig = typeof providerConfigSchema.Type;
+export type ProviderModelList = typeof providerModelListSchema.Type;
+export type ProviderModelListInput = typeof providerModelListInputSchema.Type;
+export type ProviderConfigInput = typeof providerConfigInputSchema.Type;
+export type ProviderProtocol = typeof providerProtocolSchema.Type;
+export type ProviderVendor = typeof providerVendorSchema.Type;
+export type WebSearchProviderConfigInput = typeof webSearchProviderConfigInputSchema.Type;

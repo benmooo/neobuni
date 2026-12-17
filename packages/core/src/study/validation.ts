@@ -5,7 +5,7 @@ import { hasPrerequisiteCycle, listStudyLessons, totalStudyMinutes } from "./pla
 interface ValidateStudyPlanInput {
   availableMinutes?: number;
   maxLessonMinutes?: number;
-  nodes: StudyPlanNode[];
+  nodes: readonly StudyPlanNode[];
   requiredSyllabusRefs?: readonly string[];
 }
 

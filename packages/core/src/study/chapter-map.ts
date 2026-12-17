@@ -11,6 +11,6 @@ const textbookChaptersForTopic = (topicId: string): number[] => chapterMap.topic
 
 const textbookSourceTitle = (): string => chapterMap.source;
 
-const textbookChaptersForTopics = (topicIds: string[]): number[] => [...new Set(topicIds.flatMap((topicId) => textbookChaptersForTopic(topicId)))];
+const textbookChaptersForTopics = (topicIds: readonly string[]): number[] => [...new Set(topicIds.flatMap((topicId) => textbookChaptersForTopic(topicId)))];
 
 export { textbookChaptersForTopic, textbookChaptersForTopics, textbookSourceTitle };

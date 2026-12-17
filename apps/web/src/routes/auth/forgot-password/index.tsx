@@ -3,14 +3,13 @@ import { Input } from "@neobuni/ui/components/input";
 import { Spinner } from "@neobuni/ui/components/spinner";
 import { useForm } from "@tanstack/react-form";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { Schema } from "effect";
 import { useState } from "react";
-
 import { AuthField } from "@/components/auth/AuthField";
 import { AuthFooter, AuthNotice, authInlineLinkClassName, authPrimaryActionClassName } from "@/components/auth/auth-ui";
 import { authClient } from "@/lib/auth-client";
 import { buildAuthCallbackUrl, getAuthErrorMessage } from "@/lib/auth-flow";
-import { readValidationMessage, schemaValidation } from "@/lib/form-errors";
-import { emailSchema, Schema } from "@/lib/schema";
+import { emailSchema, fieldError, schemaValidation } from "@/lib/form";
 
 const forgotPasswordSchema = Schema.Struct({
   email: emailSchema(),
@@ -99,7 +98,7 @@ function ForgotPasswordPage() {
       >
         <form.Field name="email">
           {(field) => (
-            <AuthField error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} htmlFor={field.name} label="邮箱">
+            <AuthField error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} htmlFor={field.name} label="邮箱">
               <Input
                 autoComplete="email"
                 className="h-12"

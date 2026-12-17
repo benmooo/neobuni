@@ -6,6 +6,7 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 import { ActionRunWorker } from "../action-runs/worker";
 import { AppConfig, type AppConfigShape, buildAppConfig } from "../config";
 import { InitiativeWorker } from "../decision/initiative-worker";
+import { BackgroundTasks } from "../effect/background-tasks";
 import { HttpClient } from "../effect/http";
 import { EffectRunner } from "../effect/runner";
 import { DiscordService } from "../integrations/discord";
@@ -36,6 +37,7 @@ const createBaseLayer = (config: AppConfigShape, runtimeBox: { current: EffectRu
   return Layer.mergeAll(
     infra,
     effectRunnerLayer,
+    BackgroundTasks.layer,
     Auth.layer(config.auth).pipe(Layer.provide(infra)),
     providerLayer,
     WebSearchService.layer.pipe(Layer.provide(infra)),

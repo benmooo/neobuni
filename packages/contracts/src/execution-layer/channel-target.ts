@@ -1,18 +1,19 @@
-import * as k from "./schema-kit";
-export const channelPlatformSchema = k.csv("discord,telegram,feishu,qq");
-export const channelTargetSchema = k.issues(
-  {
-    platform: channelPlatformSchema,
-    targetAlias: k.dflt(k.nul(k.t()), null),
-    targetId: k.dflt(k.nul(k.t()), null),
-  },
-  (value) =>
+import { Effect, Schema } from "effect";
+
+export const channelPlatformSchema = Schema.Literals(["discord", "telegram", "feishu", "qq"]);
+export const channelTargetSchema = Schema.Struct({
+  platform: channelPlatformSchema,
+  targetAlias: Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1))).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  targetId: Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1))).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+}).check(
+  Schema.makeFilter((value) =>
     value.targetAlias !== null || value.targetId !== null
       ? undefined
       : {
           path: ["targetAlias"],
           issue: "Either targetAlias or targetId is required.",
         }
+  )
 );
-export type ChannelPlatform = k.Infer<typeof channelPlatformSchema>;
-export type ChannelTarget = k.Infer<typeof channelTargetSchema>;
+export type ChannelPlatform = typeof channelPlatformSchema.Type;
+export type ChannelTarget = typeof channelTargetSchema.Type;

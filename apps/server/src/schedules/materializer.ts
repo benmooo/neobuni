@@ -59,16 +59,20 @@ export class ScheduleMaterializer extends Context.Service<ScheduleMaterializer, 
               });
               const results = yield* Effect.forEach(
                 dueSchedules,
-                (schedule) =>
-                  materializeDueSchedule({ nowIso: startedAt, schedule }).pipe(
-                    Effect.catch((error) =>
-                      Effect.logWarning(`[buni/schedule-materializer] schedule=${schedule.id} materialization failed`, error).pipe(Effect.as(null))
-                    ),
+                (schedule) => {
+                  const onFailure = (error: unknown) =>
+                    Effect.logWarning(`[buni/schedule-materializer] schedule=${schedule.id} materialization failed`, error).pipe(Effect.as(null));
+                  return materializeDueSchedule({ nowIso: startedAt, schedule }).pipe(
+                    Effect.catchTags({
+                      ConflictError: onFailure,
+                      DbError: onFailure,
+                    }),
                     Effect.catchDefect((defect) =>
                       Effect.logWarning(`[buni/schedule-materializer] schedule=${schedule.id} materialization crashed`, defect).pipe(Effect.as(null))
                     )
-                  ),
-                { concurrency: "unbounded" }
+                  );
+                },
+                { concurrency: 8 }
               );
               return {
                 profileId: profile.id,
@@ -78,7 +82,7 @@ export class ScheduleMaterializer extends Context.Service<ScheduleMaterializer, 
                 failureCount: results.filter((result) => result === null).length,
               };
             }),
-          { concurrency: "unbounded" }
+          { concurrency: 4 }
         );
         return { startedAt, profileResults };
       });

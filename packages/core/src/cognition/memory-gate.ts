@@ -2,16 +2,16 @@ interface MemorySlice {
   content: string;
   createdAt: string;
   id: string;
-  keywords: string[];
+  keywords: readonly string[];
   type: "event" | "thought" | "preference" | "fact" | "task";
   unresolved: boolean;
 }
 
 interface MemoryGateInput {
   latestUserText: string;
-  recentMemories: MemorySlice[];
-  recentUserTexts: string[];
-  unresolvedMemories: MemorySlice[];
+  recentMemories: readonly MemorySlice[];
+  recentUserTexts: readonly string[];
+  unresolvedMemories: readonly MemorySlice[];
 }
 
 interface MemoryGateDecision {
@@ -99,7 +99,7 @@ const extractMemoryKeywords = (text: string) => Array.from(new Set([...extractLa
 
 const toMemoryTokenSet = (memory: MemorySlice) => new Set([...memory.keywords.map(normalizeText), ...extractMemoryKeywords(memory.content)]);
 
-const computeOverlap = (queryTokens: string[], memories: MemorySlice[]) => {
+const computeOverlap = (queryTokens: readonly string[], memories: readonly MemorySlice[]) => {
   if (queryTokens.length === 0 || memories.length === 0) {
     return 0;
   }
@@ -179,8 +179,8 @@ const inferExpectedTypes = (text: string): MemoryRecallQuery["expectedTypes"] =>
 const buildMemoryRecallQuery = (input: {
   latestUserText: string;
   recentUserTexts: string[];
-  unresolvedMemories: MemorySlice[];
-  recentMemories: MemorySlice[];
+  unresolvedMemories: readonly MemorySlice[];
+  recentMemories: readonly MemorySlice[];
   decision: MemoryGateDecision;
 }): MemoryRecallQuery => {
   const rawQuery = input.latestUserText.trim();

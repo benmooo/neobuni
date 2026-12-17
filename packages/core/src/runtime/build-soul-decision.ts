@@ -4,17 +4,17 @@ import { buildSoulRuntimeState, type SoulRuntimeState } from "../soul/soul-runti
 
 interface RuntimeMemory {
   content: string;
-  keywords: string[];
+  keywords: readonly string[];
   type: string;
 }
 
 const buildSoulDecision = (input: {
   soulConfig: SoulConfig;
   latestUserText: string;
-  recentUserTexts: string[];
-  recentAssistantTexts?: string[];
+  recentUserTexts: readonly string[];
+  recentAssistantTexts?: readonly string[];
   signals: SignalSet;
-  memories?: RuntimeMemory[];
+  memories?: readonly RuntimeMemory[];
   previousRuntimeState?: PreviousRuntimeState | null;
 }): {
   soulRuntime: SoulRuntimeState;

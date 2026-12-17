@@ -15,7 +15,12 @@ const syncMemoryEmbedding = Effect.fn("memory.syncMemoryEmbedding")(function* (i
     return;
   }
   if (input.status !== "active") {
-    yield* deleteMemoryEmbedding(input.memoryId).pipe(Effect.catch((error) => Effect.logWarning(`Failed to delete memory embedding ${input.memoryId}`, error)));
+    yield* deleteMemoryEmbedding(input.memoryId).pipe(
+      Effect.catchTags({
+        ConflictError: (error) => Effect.logWarning(`Failed to delete memory embedding ${input.memoryId}`, error),
+        DbError: (error) => Effect.logWarning(`Failed to delete memory embedding ${input.memoryId}`, error),
+      })
+    );
     return;
   }
   yield* embedAndStoreMemory(input.embeddingConfig, input.memoryId, input.content);

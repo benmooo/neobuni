@@ -157,7 +157,15 @@ const deliverStudyNudge = Effect.fn("study.deliverNudge")(function* (input: { ch
             targetAlias: channel.targetAlias ?? undefined,
             targetId: channel.targetId ?? undefined,
           })
-          .pipe(Effect.as({ ok: true as const }), Effect.catch(onError("telegram")));
+          .pipe(
+            Effect.as({ ok: true as const }),
+            Effect.catchTags({
+              ConflictError: onError("telegram"),
+              DbError: onError("telegram"),
+              IntegrationError: onError("telegram"),
+              IntegrationTimeoutError: onError("telegram"),
+            })
+          );
       }
       if (channel.platform === "discord") {
         return discord
@@ -166,7 +174,15 @@ const deliverStudyNudge = Effect.fn("study.deliverNudge")(function* (input: { ch
             targetAlias: channel.targetAlias ?? undefined,
             targetId: channel.targetId ?? undefined,
           })
-          .pipe(Effect.as({ ok: true as const }), Effect.catch(onError("discord")));
+          .pipe(
+            Effect.as({ ok: true as const }),
+            Effect.catchTags({
+              ConflictError: onError("discord"),
+              DbError: onError("discord"),
+              IntegrationError: onError("discord"),
+              IntegrationTimeoutError: onError("discord"),
+            })
+          );
       }
       if (!channel.targetAlias) {
         return Effect.succeed({
@@ -175,11 +191,25 @@ const deliverStudyNudge = Effect.fn("study.deliverNudge")(function* (input: { ch
         });
       }
       if (channel.platform === "feishu") {
-        return feishu
-          .sendMessage(profileId, { message, targetAlias: channel.targetAlias })
-          .pipe(Effect.as({ ok: true as const }), Effect.catch(onError("feishu")));
+        return feishu.sendMessage(profileId, { message, targetAlias: channel.targetAlias }).pipe(
+          Effect.as({ ok: true as const }),
+          Effect.catchTags({
+            ConflictError: onError("feishu"),
+            DbError: onError("feishu"),
+            IntegrationError: onError("feishu"),
+            IntegrationTimeoutError: onError("feishu"),
+          })
+        );
       }
-      return qq.sendMessage(profileId, { message, targetAlias: channel.targetAlias }).pipe(Effect.as({ ok: true as const }), Effect.catch(onError("qq")));
+      return qq.sendMessage(profileId, { message, targetAlias: channel.targetAlias }).pipe(
+        Effect.as({ ok: true as const }),
+        Effect.catchTags({
+          ConflictError: onError("qq"),
+          DbError: onError("qq"),
+          IntegrationError: onError("qq"),
+          IntegrationTimeoutError: onError("qq"),
+        })
+      );
     },
     { concurrency: 1 }
   );

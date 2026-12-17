@@ -213,7 +213,7 @@ export class ActionRunWorker extends Context.Service<ActionRunWorker, ActionRunW
                 failedCount: results.filter((result) => result.failed).length,
               };
             }),
-          { concurrency: "unbounded" }
+          { concurrency: 4 }
         );
         return { startedAt, profileResults };
       });

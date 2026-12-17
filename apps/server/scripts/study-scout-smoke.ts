@@ -1,6 +1,6 @@
 import { localDateInTimeZone } from "@neobuni/core";
 import { Database, fromPromise, getGoal, getStudyGoalConfig } from "@neobuni/db";
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 
 import { HttpClient } from "../src/effect/http";
 import { WebSearchService } from "../src/integrations/web/provider";
@@ -12,6 +12,11 @@ const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
 if (databaseUrl.length === 0) {
   throw new Error("DATABASE_URL is required (e.g. file:../../.data/local.db).");
 }
+
+class StudyScoutSmokeError extends Schema.TaggedError<StudyScoutSmokeError>()("StudyScoutSmokeError", {
+  operation: Schema.String,
+  message: Schema.String,
+}) {}
 
 const main = Effect.gen(function* () {
   const database = yield* Database;
@@ -27,12 +32,12 @@ const main = Effect.gen(function* () {
   });
   const goalId = process.env.GOAL_ID?.trim() || newestStudyGoalId;
   if (!goalId) {
-    return yield* Effect.fail(new Error("No goal with a study configuration was found."));
+    return yield* Effect.fail(new StudyScoutSmokeError({ operation: "resolveGoal", message: "No goal with a study configuration was found." }));
   }
 
   const [goal, config] = yield* Effect.all([getGoal(goalId), getStudyGoalConfig(goalId)], { concurrency: "unbounded" });
   if (!(goal && config)) {
-    return yield* Effect.fail(new Error(`Goal ${goalId} has no study configuration.`));
+    return yield* Effect.fail(new StudyScoutSmokeError({ operation: "resolveGoal", message: `Goal ${goalId} has no study configuration.` }));
   }
 
   const startedAt = Date.now();

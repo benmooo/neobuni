@@ -155,7 +155,7 @@ const createToolCallContentPart = (
   args: normalizeToolArgs(part.input, part.arguments),
   argsText: part.arguments,
   artifact: {
-    approval: part.approval as BuniApproval | undefined,
+    approval: part.approval,
     buniState: part.state,
     ...(result
       ? {

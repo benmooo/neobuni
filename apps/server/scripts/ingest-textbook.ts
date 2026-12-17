@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 
 import { extractMemoryKeywords } from "@neobuni/core";
 import { createKnowledgeChunk, createKnowledgeDocument, Database, findKnowledgeDocumentByChecksum, fromPromise, upsertKnowledgeChunkFts } from "@neobuni/db";
-import { Effect, ManagedRuntime } from "effect";
+import { Effect, ManagedRuntime, Schema } from "effect";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 
 const MAX_CHARS = 1200;
@@ -188,11 +188,25 @@ if (!(inputPath && profileId)) {
 
 const filePath = resolve(inputPath);
 
+class TextbookIngestError extends Schema.TaggedError<TextbookIngestError>()("TextbookIngestError", {
+  operation: Schema.String,
+  message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
+}) {}
+
 const main = Effect.gen(function* () {
   const database = yield* Database;
   yield* fromPromise("ingestTextbookBusyTimeout", () => database.client.execute("PRAGMA busy_timeout = 15000"));
 
-  const { chapters, pages } = yield* Effect.promise(() => readPdf(filePath));
+  const { chapters, pages } = yield* Effect.tryPromise({
+    try: () => readPdf(filePath),
+    catch: (cause) =>
+      new TextbookIngestError({
+        operation: "readPdf",
+        message: `Failed to read PDF: ${filePath}`,
+        cause,
+      }),
+  });
   const chunks = buildChunks(pages, chapters);
   const totalChars = pages.reduce((sum, page) => sum + page.text.length, 0);
   console.log(`text: ${totalChars} chars, chunks: ${chunks.length}`);

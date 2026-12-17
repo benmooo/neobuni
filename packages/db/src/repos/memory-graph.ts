@@ -233,7 +233,7 @@ const scoreNodeMatch = (node: ReturnType<typeof toNode>, terms: string[]) => {
   }, 0);
 };
 
-const searchMemoryGraphNodes = (profileId: string, input: { terms: string[]; limit: number }) =>
+const searchMemoryGraphNodes = (profileId: string, input: { terms: readonly string[]; limit: number }) =>
   Effect.gen(function* () {
     const terms = Array.from(new Set(input.terms.map(normalizeCanonicalName).filter((term) => term.length > 0)));
     if (terms.length === 0) {
@@ -262,7 +262,7 @@ const getMemoryGraphNodesByIds = (ids: string[]) =>
     ? Effect.succeed([])
     : runQueryMap("getMemoryGraphNodesByIds", (db) => db.select().from(memoryGraphNodesTable).where(inArray(memoryGraphNodesTable.id, ids)), toNode);
 
-const listMemoryGraphEdgesForNodeIds = (profileId: string, input: { nodeIds: string[]; relationTypes?: string[]; limit: number }) =>
+const listMemoryGraphEdgesForNodeIds = (profileId: string, input: { nodeIds: readonly string[]; relationTypes?: readonly string[]; limit: number }) =>
   input.nodeIds.length === 0
     ? Effect.succeed([])
     : runQueryMap(
@@ -274,8 +274,8 @@ const listMemoryGraphEdgesForNodeIds = (profileId: string, input: { nodeIds: str
             .where(
               and(
                 eq(memoryGraphEdgesTable.profileId, profileId),
-                or(inArray(memoryGraphEdgesTable.fromNodeId, input.nodeIds), inArray(memoryGraphEdgesTable.toNodeId, input.nodeIds)),
-                ...(input.relationTypes && input.relationTypes.length > 0 ? [inArray(memoryGraphEdgesTable.relationType, input.relationTypes)] : [])
+                or(inArray(memoryGraphEdgesTable.fromNodeId, [...input.nodeIds]), inArray(memoryGraphEdgesTable.toNodeId, [...input.nodeIds])),
+                ...(input.relationTypes && input.relationTypes.length > 0 ? [inArray(memoryGraphEdgesTable.relationType, [...input.relationTypes])] : [])
               )
             )
             .orderBy(desc(memoryGraphEdgesTable.weight))

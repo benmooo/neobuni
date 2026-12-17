@@ -4,7 +4,7 @@ interface TemporalRecalledMemory {
   content: string;
   id?: string;
   importance?: number;
-  keywords: string[];
+  keywords: readonly string[];
   similarity?: number;
   sourceTier?: TemporalMemorySourceTier;
   type: string;
@@ -43,7 +43,7 @@ const toTemporalEvidenceScore = (memory: TemporalRecalledMemory, fallbackSourceT
   return 0.3;
 };
 
-const buildEvidenceItemsFromTemporalMemories = (input: { memories: TemporalRecalledMemory[]; retrievalReason: RetrievalReason }): EvidenceItem[] =>
+const buildEvidenceItemsFromTemporalMemories = (input: { memories: readonly TemporalRecalledMemory[]; retrievalReason: RetrievalReason }): EvidenceItem[] =>
   input.memories.map((memory, index) => {
     const sourceTier = memory.sourceTier ?? "vector_hit";
 
@@ -73,7 +73,11 @@ const buildEvidenceItemsFromTemporalMemories = (input: { memories: TemporalRecal
     };
   });
 
-const fuseEvidenceItems = (input: { temporal?: EvidenceItem[]; graph?: EvidenceItem[]; knowledge?: EvidenceItem[] }): EvidenceItem[] => {
+const fuseEvidenceItems = (input: {
+  temporal?: readonly EvidenceItem[];
+  graph?: readonly EvidenceItem[];
+  knowledge?: readonly EvidenceItem[];
+}): EvidenceItem[] => {
   const ranked = [...(input.temporal ?? []), ...(input.graph ?? []), ...(input.knowledge ?? [])].sort((left, right) => right.score - left.score);
 
   const selected = new Set<string>();

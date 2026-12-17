@@ -1,44 +1,52 @@
-import * as k from "./schema-kit";
-export const taskRunStatusSchema = k.csv("queued,claimed,running,succeeded,failed,retry_scheduled,cancelled");
-export const taskRunToolPolicySchema = k.struct({
-  toolAllowlist: k.dflt(k.nul(k.list(k.t(), { max: 128 })), null),
-  timeoutMs: k.dflt(k.nul(k.int(1, 3_600_000)), null),
-  maxSteps: k.dflt(k.nul(k.int(1, 128)), null),
+import { Effect, Schema } from "effect";
+import { isoDateTimeSchema } from "../platform/common/base";
+
+export const taskRunStatusSchema = Schema.Literals(["queued", "claimed", "running", "succeeded", "failed", "retry_scheduled", "cancelled"]);
+export const taskRunToolPolicySchema = Schema.Struct({
+  toolAllowlist: Schema.NullOr(Schema.Array(Schema.Trim.check(Schema.isMinLength(1))).check(Schema.isMaxLength(128))).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null))
+  ),
+  timeoutMs: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(3_600_000))).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null))
+  ),
+  maxSteps: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(128))).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null))
+  ),
 });
-export const scheduledTaskActionProjectionSchema = k.struct({
-  operation: k.literal("scheduled_task_execution"),
-  idempotencyKey: k.t(256),
-  scheduleId: k.t(),
-  scheduledFor: k.iso,
-  promptSnapshot: k.t(),
-  toolPolicySnapshot: k.nul(taskRunToolPolicySchema),
-  inputSnapshot: k.nul(k.dict),
-  requiresExternalReconciliation: k.bool,
+export const scheduledTaskActionProjectionSchema = Schema.Struct({
+  operation: Schema.Literal("scheduled_task_execution"),
+  idempotencyKey: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+  scheduleId: Schema.Trim.check(Schema.isMinLength(1)),
+  scheduledFor: isoDateTimeSchema,
+  promptSnapshot: Schema.Trim.check(Schema.isMinLength(1)),
+  toolPolicySnapshot: Schema.NullOr(taskRunToolPolicySchema),
+  inputSnapshot: Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown)),
+  requiresExternalReconciliation: Schema.Boolean,
 });
-export const taskRunSchema = k.struct({
-  id: k.t(),
-  profileId: k.t(),
-  scheduleId: k.t(),
+export const taskRunSchema = Schema.Struct({
+  id: Schema.Trim.check(Schema.isMinLength(1)),
+  profileId: Schema.Trim.check(Schema.isMinLength(1)),
+  scheduleId: Schema.Trim.check(Schema.isMinLength(1)),
   status: taskRunStatusSchema,
-  scheduledFor: k.iso,
-  promptSnapshot: k.t(),
-  toolPolicySnapshot: k.nul(taskRunToolPolicySchema),
-  inputSnapshot: k.nul(k.dict),
-  attempt: k.int(0),
-  maxAttempts: k.posInt,
-  leaseOwner: k.nul(k.t()),
-  leaseExpiresAt: k.nul(k.iso),
-  heartbeatAt: k.nul(k.iso),
-  nextRetryAt: k.nul(k.iso),
-  runtimeTurnId: k.nul(k.t()),
-  result: k.nul(k.dict),
-  error: k.nul(k.dict),
-  createdAt: k.iso,
-  startedAt: k.nul(k.iso),
-  finishedAt: k.nul(k.iso),
-  updatedAt: k.iso,
+  scheduledFor: isoDateTimeSchema,
+  promptSnapshot: Schema.Trim.check(Schema.isMinLength(1)),
+  toolPolicySnapshot: Schema.NullOr(taskRunToolPolicySchema),
+  inputSnapshot: Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown)),
+  attempt: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  maxAttempts: Schema.Int.check(Schema.isGreaterThan(0)),
+  leaseOwner: Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1))),
+  leaseExpiresAt: Schema.NullOr(isoDateTimeSchema),
+  heartbeatAt: Schema.NullOr(isoDateTimeSchema),
+  nextRetryAt: Schema.NullOr(isoDateTimeSchema),
+  runtimeTurnId: Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1))),
+  result: Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown)),
+  error: Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown)),
+  createdAt: isoDateTimeSchema,
+  startedAt: Schema.NullOr(isoDateTimeSchema),
+  finishedAt: Schema.NullOr(isoDateTimeSchema),
+  updatedAt: isoDateTimeSchema,
 });
-export type TaskRun = k.Infer<typeof taskRunSchema>;
-export type TaskRunStatus = k.Infer<typeof taskRunStatusSchema>;
-export type TaskRunToolPolicy = k.Infer<typeof taskRunToolPolicySchema>;
-export type ScheduledTaskActionProjection = k.Infer<typeof scheduledTaskActionProjectionSchema>;
+export type TaskRun = typeof taskRunSchema.Type;
+export type TaskRunStatus = typeof taskRunStatusSchema.Type;
+export type TaskRunToolPolicy = typeof taskRunToolPolicySchema.Type;
+export type ScheduledTaskActionProjection = typeof scheduledTaskActionProjectionSchema.Type;

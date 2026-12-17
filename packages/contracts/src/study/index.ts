@@ -1,412 +1,440 @@
+import { Effect, Schema } from "effect";
 import * as m from "../decision";
 import * as channel from "../execution-layer/channel-target";
-import * as k from "../execution-layer/schema-kit";
-export const localDateSchema = k.rx(/^\d{4}-\d{2}-\d{2}$/, "Expected a local date (YYYY-MM-DD)");
-export const localDateTimeSchema = k.rx(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/, "Expected a local date-time (YYYY-MM-DDTHH:mm)");
-const clockTimeSchema = k.rx(/^\d{2}:\d{2}$/, "Expected a clock time (HH:mm)");
-export const studyPaperSchema = k.csv("comprehensive,case,essay,shared");
-export const studyNodeKindSchema = k.csv("phase,module,topic,lesson");
-export const studyPlanStatusSchema = k.csv("draft,active,superseded");
-export const studySessionStatusSchema = k.csv("planned,in_progress,completed,skipped,missed");
-export const studyCheckKindSchema = k.csv("recall,mcq,case,essay,mock");
-export const studyGradedBySchema = k.csv("deterministic,llm");
-export const studyDiagnosticSeveritySchema = k.csv("error,warning");
-export const studyPlanStyleSchema = k.struct({
-  maxLessonMinutes: k.dflt(k.int(10, 60), 45),
-  minLessonMinutes: k.dflt(k.int(5, 45), 20),
-  reviewRatio: k.dflt(k.num(0, 0.6), 0.35),
-});
-export const studyStudyWindowSchema = k.refined(
-  { start: clockTimeSchema, end: clockTimeSchema },
-  (value) => value.start < value.end,
-  "Study window start must be before end"
+import { idSchema, isoDateTimeSchema } from "../platform/common/base";
+
+export const localDateSchema = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/, { message: "Expected a local date (YYYY-MM-DD)" }));
+export const localDateTimeSchema = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/, { message: "Expected a local date-time (YYYY-MM-DDTHH:mm)" })
 );
-export const studyNudgeKindSchema = k.csv("daily_plan,review_due,session_due,streak_recovery,wrap_up");
-export const studyNudgeSettingsSchema = k.struct({
-  dailyPlan: k.dflt(k.bool, true),
-  reviewDue: k.dflt(k.bool, true),
-  sessionDue: k.dflt(k.bool, true),
-  streakRecovery: k.dflt(k.bool, true),
-  wrapUp: k.dflt(k.bool, true),
+const clockTimeSchema = Schema.String.check(Schema.isPattern(/^\d{2}:\d{2}$/, { message: "Expected a clock time (HH:mm)" }));
+export const studyPaperSchema = Schema.Literals(["comprehensive", "case", "essay", "shared"]);
+export const studyNodeKindSchema = Schema.Literals(["phase", "module", "topic", "lesson"]);
+export const studyPlanStatusSchema = Schema.Literals(["draft", "active", "superseded"]);
+export const studySessionStatusSchema = Schema.Literals(["planned", "in_progress", "completed", "skipped", "missed"]);
+export const studyCheckKindSchema = Schema.Literals(["recall", "mcq", "case", "essay", "mock"]);
+export const studyGradedBySchema = Schema.Literals(["deterministic", "llm"]);
+export const studyDiagnosticSeveritySchema = Schema.Literals(["error", "warning"]);
+export const studyPlanStyleSchema = Schema.Struct({
+  maxLessonMinutes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(10), Schema.isLessThanOrEqualTo(60)).pipe(Schema.withDecodingDefault(Effect.succeed(45))),
+  minLessonMinutes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(5), Schema.isLessThanOrEqualTo(45)).pipe(Schema.withDecodingDefault(Effect.succeed(20))),
+  reviewRatio: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(0.6)).pipe(Schema.withDecodingDefault(Effect.succeed(0.35))),
 });
-export const studyScoutSettingsSchema = k.struct({
-  enabled: k.dflt(k.bool, true),
-  perDay: k.dflt(k.int(1, 3), 2),
-  siteAllowlist: k.dflt(k.list(k.t(120), { max: 8 }), []),
-  minRerankScore: k.dflt(k.num(0, 3), 1.5),
+export const studyStudyWindowSchema = Schema.Struct({ start: clockTimeSchema, end: clockTimeSchema }).check(
+  Schema.makeFilter((value) => (value.start < value.end ? undefined : "Study window start must be before end"))
+);
+export const studyNudgeKindSchema = Schema.Literals(["daily_plan", "review_due", "session_due", "streak_recovery", "wrap_up"]);
+export const studyNudgeSettingsSchema = Schema.Struct({
+  dailyPlan: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  reviewDue: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  sessionDue: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  streakRecovery: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  wrapUp: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
-export const studyGoalConfigSchema = k.struct({
-  targetAt: k.iso,
-  dailyMinutes: k.int(15, 480),
+export const studyScoutSettingsSchema = Schema.Struct({
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  perDay: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(3)).pipe(Schema.withDecodingDefault(Effect.succeed(2))),
+  siteAllowlist: Schema.mutable(Schema.Array(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120))))
+    .check(Schema.isMaxLength(8))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  minRerankScore: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(3)).pipe(Schema.withDecodingDefault(Effect.succeed(1.5))),
+});
+export const studyGoalConfigSchema = Schema.Struct({
+  targetAt: isoDateTimeSchema,
+  dailyMinutes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(15), Schema.isLessThanOrEqualTo(480)),
   studyWindow: studyStudyWindowSchema,
-  restDays: k.dflt(k.list(k.int(0, 6), { max: 7 }), [0]),
-  timezone: k.dflt(k.t(80), "Asia/Shanghai"),
-  quietHours: k.dflt(k.nul(studyStudyWindowSchema), null),
-  nudges: k.opt(studyNudgeSettingsSchema),
-  scout: k.opt(studyScoutSettingsSchema),
-  channels: k.dflt(k.list(channel.channelTargetSchema, { max: 4 }), []),
-  syllabusTemplateId: k.t(120),
-  planStyle: k.dflt(studyPlanStyleSchema, {
-    maxLessonMinutes: 45,
-    minLessonMinutes: 20,
-    reviewRatio: 0.35,
-  }),
+  restDays: Schema.mutable(Schema.Array(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(6))))
+    .check(Schema.isMaxLength(7))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([0]))),
+  timezone: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(80)).pipe(Schema.withDecodingDefault(Effect.succeed("Asia/Shanghai"))),
+  quietHours: Schema.NullOr(studyStudyWindowSchema).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  nudges: Schema.optional(studyNudgeSettingsSchema),
+  scout: Schema.optional(studyScoutSettingsSchema),
+  channels: Schema.Array(channel.channelTargetSchema)
+    .check(Schema.isMaxLength(4))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  syllabusTemplateId: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+  planStyle: studyPlanStyleSchema.pipe(
+    Schema.withDecodingDefault(
+      Effect.succeed({
+        maxLessonMinutes: 45,
+        minLessonMinutes: 20,
+        reviewRatio: 0.35,
+      })
+    )
+  ),
 });
-export const studyCheckSpecSchema = k.struct({
-  id: k.id,
-  kind: k.csv("recall,mcq,case,essay"),
-  prompt: k.t(4000),
-  rubric: k.dflt(k.nul(k.pu(8000)), null),
-  answerKey: k.dflt(k.nul(k.pu(4000)), null),
+export const studyCheckSpecSchema = Schema.Struct({
+  id: idSchema,
+  kind: Schema.Literals(["recall", "mcq", "case", "essay"]),
+  prompt: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(4000)),
+  rubric: Schema.NullOr(Schema.String.check(Schema.isMaxLength(8000))).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  answerKey: Schema.NullOr(Schema.String.check(Schema.isMaxLength(4000))).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
 });
-export const studyPlanDiagnosticSchema = k.struct({
-  code: k.t(80),
+export const studyPlanDiagnosticSchema = Schema.Struct({
+  code: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
   severity: studyDiagnosticSeveritySchema,
-  nodeId: k.dflt(k.nul(k.id), null),
-  message: k.t(500),
+  nodeId: Schema.NullOr(idSchema).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  message: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(500)),
 });
-export const studyTemplateTopicSchema = k.struct({
-  id: k.id,
-  title: k.t(200),
-  weight: k.unit,
-  minutes: k.int(15, 600),
-  learningGoal: k.t(500),
-  how: k.list(k.t(300), { min: 1, max: 6 }),
-  checkIdeas: k.list(k.t(300), { min: 1, max: 6 }),
-  keywords: k.dflt(k.list(k.t(60), { max: 12 }), []),
+export const studyTemplateTopicSchema = Schema.Struct({
+  id: idSchema,
+  title: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  weight: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  minutes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(15), Schema.isLessThanOrEqualTo(600)),
+  learningGoal: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(500)),
+  how: Schema.Array(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(300))).check(Schema.isMinLength(1), Schema.isMaxLength(6)),
+  checkIdeas: Schema.Array(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(300))).check(Schema.isMinLength(1), Schema.isMaxLength(6)),
+  keywords: Schema.Array(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(60)))
+    .check(Schema.isMaxLength(12))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
-export const studyTemplateModuleSchema = k.struct({
-  id: k.id,
-  title: k.t(200),
+export const studyTemplateModuleSchema = Schema.Struct({
+  id: idSchema,
+  title: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
   paper: studyPaperSchema,
-  weight: k.unit,
-  topics: k.list(studyTemplateTopicSchema, { min: 1, max: 24 }),
+  weight: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  topics: Schema.Array(studyTemplateTopicSchema).check(Schema.isMinLength(1), Schema.isMaxLength(24)),
 });
-export const studySyllabusTemplateSchema = k.struct({
-  id: k.t(120),
-  exam: k.t(200),
-  level: k.csv("junior,intermediate,senior"),
-  version: k.t(40),
-  source: k.t(500),
-  modules: k.list(studyTemplateModuleSchema, { min: 1, max: 32 }),
+export const studySyllabusTemplateSchema = Schema.Struct({
+  id: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+  exam: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  level: Schema.Literals(["junior", "intermediate", "senior"]),
+  version: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(40)),
+  source: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(500)),
+  modules: Schema.Array(studyTemplateModuleSchema).check(Schema.isMinLength(1), Schema.isMaxLength(32)),
 });
-export const studyMaterialSectionSchema = k.struct({
-  heading: k.t(120),
-  body: k.t(6000),
+export const studyMaterialSectionSchema = Schema.Struct({
+  heading: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+  body: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(6000)),
 });
-export const studyMaterialExcerptSchema = k.struct({
-  chapter: k.t(200),
-  locator: k.t(300),
-  page: k.posInt,
-  pageEnd: k.dflt(k.nul(k.posInt), null),
-  text: k.t(2000),
+export const studyMaterialExcerptSchema = Schema.Struct({
+  chapter: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  locator: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(300)),
+  page: Schema.Int.check(Schema.isGreaterThan(0)),
+  pageEnd: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  text: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2000)),
 });
-export const studyLessonMaterialSchema = k.struct({
-  source: k.t(200),
-  sections: k.list(studyMaterialSectionSchema, { min: 1, max: 6 }),
-  excerpts: k.dflt(k.list(studyMaterialExcerptSchema, { max: 8 }), []),
-  generatedAt: k.iso,
+export const studyLessonMaterialSchema = Schema.Struct({
+  source: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  sections: Schema.Array(studyMaterialSectionSchema).check(Schema.isMinLength(1), Schema.isMaxLength(6)),
+  excerpts: Schema.Array(studyMaterialExcerptSchema)
+    .check(Schema.isMaxLength(8))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  generatedAt: isoDateTimeSchema,
 });
-export const studyLessonEnrichmentSchema = k.struct({
-  objective: k.t(2000),
-  whatText: k.t(8000),
-  howText: k.t(4000),
-  checkSpecs: k.list(studyCheckSpecSchema, { min: 3, max: 6 }),
-  resources: k.dflt(k.list(k.t(500), { max: 8 }), []),
-  material: k.optNul(studyLessonMaterialSchema),
-  enrichedAt: k.iso,
-  source: k.literal("llm"),
+export const studyLessonEnrichmentSchema = Schema.Struct({
+  objective: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2000)),
+  whatText: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(8000)),
+  howText: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(4000)),
+  checkSpecs: Schema.Array(studyCheckSpecSchema).check(Schema.isMinLength(3), Schema.isMaxLength(6)),
+  resources: Schema.Array(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(500)))
+    .check(Schema.isMaxLength(8))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  material: Schema.optional(Schema.NullOr(studyLessonMaterialSchema)),
+  enrichedAt: isoDateTimeSchema,
+  source: Schema.Literal("llm"),
 });
-export const studyPlanNodeSchema = k.struct({
-  enrichment: k.optNul(studyLessonEnrichmentSchema),
-  id: k.id,
-  planId: k.id,
-  parentId: k.nul(k.id),
+export const studyPlanNodeSchema = Schema.Struct({
+  enrichment: Schema.optional(Schema.NullOr(studyLessonEnrichmentSchema)),
+  id: idSchema,
+  planId: idSchema,
+  parentId: Schema.NullOr(idSchema),
   kind: studyNodeKindSchema,
-  order: k.int(0),
-  title: k.t(500),
-  objective: k.nul(k.t(2000)),
-  whatText: k.nul(k.t(8000)),
-  howText: k.nul(k.t(4000)),
-  resources: k.dflt(k.list(k.t(500), { max: 16 }), []),
-  estimatedMinutes: k.int(0, 120),
-  weight: k.unit,
+  order: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  title: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(500)),
+  objective: Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2000))),
+  whatText: Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(8000))),
+  howText: Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(4000))),
+  resources: Schema.Array(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(500)))
+    .check(Schema.isMaxLength(16))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  estimatedMinutes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(120)),
+  weight: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
   paper: studyPaperSchema,
-  syllabusRefs: k.dflt(k.list(k.t(200), { max: 32 }), []),
-  prerequisites: k.dflt(k.list(k.id, { max: 16 }), []),
-  checkSpecs: k.dflt(k.list(studyCheckSpecSchema, { max: 5 }), []),
+  syllabusRefs: Schema.mutable(Schema.Array(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200))))
+    .check(Schema.isMaxLength(32))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  prerequisites: Schema.Array(idSchema)
+    .check(Schema.isMaxLength(16))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  checkSpecs: Schema.mutable(Schema.Array(studyCheckSpecSchema))
+    .check(Schema.isMaxLength(5))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
-export const studyPlanSchema = k.struct({
-  id: k.id,
-  profileId: k.id,
-  goalId: k.id,
-  version: k.posInt,
+export const studyPlanSchema = Schema.Struct({
+  id: idSchema,
+  profileId: idSchema,
+  goalId: idSchema,
+  version: Schema.Int.check(Schema.isGreaterThan(0)),
   status: studyPlanStatusSchema,
-  templateId: k.t(120),
-  diagnostics: k.dflt(k.list(studyPlanDiagnosticSchema), []),
-  createdAt: k.iso,
-  activatedAt: k.nul(k.iso),
+  templateId: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+  diagnostics: Schema.Array(studyPlanDiagnosticSchema).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  createdAt: isoDateTimeSchema,
+  activatedAt: Schema.NullOr(isoDateTimeSchema),
 });
-export const studyPlanViewSchema = k.struct({
+export const studyPlanViewSchema = Schema.Struct({
   plan: studyPlanSchema,
-  nodes: k.list(studyPlanNodeSchema),
+  nodes: Schema.mutable(Schema.Array(studyPlanNodeSchema)),
 });
-export const studySessionSchema = k.struct({
-  id: k.id,
-  profileId: k.id,
-  goalId: k.id,
-  planNodeId: k.id,
+export const studySessionSchema = Schema.Struct({
+  id: idSchema,
+  profileId: idSchema,
+  goalId: idSchema,
+  planNodeId: idSchema,
   scheduledFor: localDateTimeSchema,
-  timezone: k.t(80),
-  durationMinutes: k.int(5, 480),
+  timezone: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
+  durationMinutes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(5), Schema.isLessThanOrEqualTo(480)),
   status: studySessionStatusSchema,
-  startedAt: k.nul(k.iso),
-  completedAt: k.nul(k.iso),
-  actualMinutes: k.nul(k.int(0, 480)),
-  rescheduledFrom: k.nul(localDateTimeSchema),
-  notes: k.nul(k.pu(4000)),
-  createdAt: k.iso,
-  updatedAt: k.iso,
+  startedAt: Schema.NullOr(isoDateTimeSchema),
+  completedAt: Schema.NullOr(isoDateTimeSchema),
+  actualMinutes: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(480))),
+  rescheduledFrom: Schema.NullOr(localDateTimeSchema),
+  notes: Schema.NullOr(Schema.String.check(Schema.isMaxLength(4000))),
+  createdAt: isoDateTimeSchema,
+  updatedAt: isoDateTimeSchema,
 });
-export const studySessionWithNodeSchema = k.struct({
+export const studySessionWithNodeSchema = Schema.Struct({
   session: studySessionSchema,
   node: studyPlanNodeSchema,
 });
-export const studyMasterySchema = k.struct({
-  goalId: k.id,
-  planNodeId: k.id,
-  score: k.unit,
-  confidence: k.unit,
-  attempts: k.int(0),
-  lastScore: k.nul(k.unit),
-  lastAssessedAt: k.nul(k.iso),
-  nextReviewAt: k.nul(localDateSchema),
-  updatedAt: k.iso,
+export const studyMasterySchema = Schema.Struct({
+  goalId: idSchema,
+  planNodeId: idSchema,
+  score: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  confidence: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  attempts: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  lastScore: Schema.NullOr(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1))),
+  lastAssessedAt: Schema.NullOr(isoDateTimeSchema),
+  nextReviewAt: Schema.NullOr(localDateSchema),
+  updatedAt: isoDateTimeSchema,
 });
-export const studyCheckSchema = k.struct({
-  id: k.id,
-  profileId: k.id,
-  goalId: k.id,
-  sessionId: k.nul(k.id),
-  planNodeId: k.id,
+export const studyCheckSchema = Schema.Struct({
+  id: idSchema,
+  profileId: idSchema,
+  goalId: idSchema,
+  sessionId: Schema.NullOr(idSchema),
+  planNodeId: idSchema,
   kind: studyCheckKindSchema,
-  prompt: k.t(8000),
-  answer: k.nul(k.pu(40_000)),
-  rubric: k.nul(k.pu(8000)),
-  score: k.nul(k.num(0)),
-  maxScore: k.posNum,
-  passed: k.nul(k.bool),
-  gradedBy: k.nul(studyGradedBySchema),
-  feedback: k.nul(k.pu(8000)),
-  createdAt: k.iso,
+  prompt: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(8000)),
+  answer: Schema.NullOr(Schema.String.check(Schema.isMaxLength(40_000))),
+  rubric: Schema.NullOr(Schema.String.check(Schema.isMaxLength(8000))),
+  score: Schema.NullOr(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
+  maxScore: Schema.Finite.check(Schema.isGreaterThan(0)),
+  passed: Schema.NullOr(Schema.Boolean),
+  gradedBy: Schema.NullOr(studyGradedBySchema),
+  feedback: Schema.NullOr(Schema.String.check(Schema.isMaxLength(8000))),
+  createdAt: isoDateTimeSchema,
 });
-export const studyPaperReadinessSchema = k.struct({
+export const studyPaperReadinessSchema = Schema.Struct({
   paper: studyPaperSchema,
-  coverage: k.unit,
-  mastery: k.unit,
-  mockScore: k.nul(k.num(0, 75)),
-  readiness: k.unit,
+  coverage: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  mastery: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  mockScore: Schema.NullOr(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(75))),
+  readiness: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
 });
-export const studyProgressSchema = k.struct({
-  goalId: k.id,
-  generatedAt: k.iso,
-  targetAt: k.iso,
-  daysRemaining: k.int(0),
-  coverage: k.unit,
-  mastery: k.unit,
-  overallReadiness: k.unit,
-  sessionsCompleted: k.int(0),
-  sessionsPlanned: k.int(0),
-  dueSessions: k.int(0),
-  adherenceRate: k.nul(k.unit),
-  streakDays: k.int(0),
-  totalMinutes: k.int(0),
-  projectedCoverage: k.unit,
-  minutesPerDayNeeded: k.num(0),
-  perPaper: k.list(studyPaperReadinessSchema, { min: 1 }),
+export const studyProgressSchema = Schema.Struct({
+  goalId: idSchema,
+  generatedAt: isoDateTimeSchema,
+  targetAt: isoDateTimeSchema,
+  daysRemaining: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  coverage: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  mastery: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  overallReadiness: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  sessionsCompleted: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  sessionsPlanned: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  dueSessions: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  adherenceRate: Schema.NullOr(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1))),
+  streakDays: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  totalMinutes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  projectedCoverage: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  minutesPerDayNeeded: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+  perPaper: Schema.Array(studyPaperReadinessSchema).check(Schema.isMinLength(1)),
 });
-export const studyTodaySchema = k.struct({
-  goalId: k.id,
+export const studyTodaySchema = Schema.Struct({
+  goalId: idSchema,
   localDate: localDateSchema,
-  primary: k.nul(studySessionWithNodeSchema),
-  upcoming: k.list(studySessionWithNodeSchema, { max: 14 }),
+  primary: Schema.NullOr(studySessionWithNodeSchema),
+  upcoming: Schema.Array(studySessionWithNodeSchema).check(Schema.isMaxLength(14)),
   progress: studyProgressSchema,
 });
-export const studyActivityInputSchema = k.struct({
-  goalId: k.id,
-  days: k.dflt(k.int(7, 120), 28),
+export const studyActivityInputSchema = Schema.Struct({
+  goalId: idSchema,
+  days: Schema.Int.check(Schema.isGreaterThanOrEqualTo(7), Schema.isLessThanOrEqualTo(120)).pipe(Schema.withDecodingDefault(Effect.succeed(28))),
 });
-export const studyActivityDaySchema = k.struct({
+export const studyActivityDaySchema = Schema.Struct({
   date: localDateSchema,
-  plannedSessions: k.int(0),
-  plannedMinutes: k.int(0),
-  completedSessions: k.int(0),
-  completedMinutes: k.int(0),
+  plannedSessions: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  plannedMinutes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  completedSessions: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  completedMinutes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 });
-export const studyActivitySchema = k.struct({
-  goalId: k.id,
+export const studyActivitySchema = Schema.Struct({
+  goalId: idSchema,
   startDate: localDateSchema,
   localDate: localDateSchema,
   endDate: localDateSchema,
-  days: k.list(studyActivityDaySchema),
+  days: Schema.Array(studyActivityDaySchema),
 });
-export const studyGoalCreateSchema = k.struct({
-  title: k.t(500),
-  desiredOutcome: k.t(4000),
-  autonomyMode: k.dflt(m.autonomyModeSchema, "collaborate"),
+export const studyGoalCreateSchema = Schema.Struct({
+  title: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(500)),
+  desiredOutcome: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(4000)),
+  autonomyMode: m.autonomyModeSchema.pipe(Schema.withDecodingDefault(Effect.succeed("collaborate"))),
   config: studyGoalConfigSchema,
 });
-export const studyPlanGenerateSchema = k.struct({
-  goalId: k.id,
-  templateId: k.opt(k.t(120)),
-  notes: k.opt(k.up(4000)),
+export const studyPlanGenerateSchema = Schema.Struct({
+  goalId: idSchema,
+  templateId: Schema.optional(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120))),
+  notes: Schema.optional(Schema.Trim.check(Schema.isMaxLength(4000))),
 });
-export const studyReminderTestResultSchema = k.struct({
-  channels: k.int(0),
-  delivered: k.int(0),
-  errors: k.list(k.str),
-  preview: k.str,
+export const studyReminderTestResultSchema = Schema.Struct({
+  channels: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  delivered: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  errors: Schema.Array(Schema.String),
+  preview: Schema.String,
 });
-export const studyScoutCandidateKindSchema = k.csv("article,news,outline,past-exam");
-export const studyScoutCandidateSchema = k.struct({
-  confidence: k.unit,
-  host: k.t(120),
+export const studyScoutCandidateKindSchema = Schema.Literals(["article", "news", "outline", "past-exam"]);
+export const studyScoutCandidateSchema = Schema.Struct({
+  confidence: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  host: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
   kind: studyScoutCandidateKindSchema,
-  publishedAt: k.nul(k.t()),
-  summary: k.nul(k.str),
-  title: k.t(300),
-  topicKey: k.t(120),
-  topicLabel: k.t(200),
-  url: k.t(2000),
-  why: k.up(200),
+  publishedAt: Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1))),
+  summary: Schema.NullOr(Schema.String),
+  title: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(300)),
+  topicKey: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+  topicLabel: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  url: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2000)),
+  why: Schema.Trim.check(Schema.isMaxLength(200)),
 });
-export const studyScoutRunResultSchema = k.struct({
-  available: k.bool,
-  candidateCount: k.int(0),
-  errors: k.list(k.str),
+export const studyScoutRunResultSchema = Schema.Struct({
+  available: Schema.Boolean,
+  candidateCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  errors: Schema.Array(Schema.String),
   localDate: localDateSchema,
-  picks: k.list(studyScoutCandidateSchema),
-  queryCount: k.int(0),
-  reason: k.nul(k.str),
+  picks: Schema.Array(studyScoutCandidateSchema),
+  queryCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  reason: Schema.NullOr(Schema.String),
 });
-export const studyScoutDigestItemSchema = k.struct({
-  host: k.t(120),
+export const studyScoutDigestItemSchema = Schema.Struct({
+  host: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
   kind: studyScoutCandidateKindSchema,
-  title: k.nul(k.up(300)),
-  topicKey: k.t(120),
-  url: k.t(2000),
+  title: Schema.NullOr(Schema.Trim.check(Schema.isMaxLength(300))),
+  topicKey: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+  url: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2000)),
 });
-export const studyScoutLatestSchema = k.struct({
-  digest: k.nul(
-    k.struct({
-      digestId: k.t(64),
-      items: k.list(studyScoutDigestItemSchema),
+export const studyScoutLatestSchema = Schema.Struct({
+  digest: Schema.NullOr(
+    Schema.Struct({
+      digestId: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+      items: Schema.Array(studyScoutDigestItemSchema),
       localDate: localDateSchema,
-      sentAt: k.iso,
+      sentAt: isoDateTimeSchema,
     })
   ),
 });
-export const studySessionIdSchema = k.struct({ sessionId: k.id });
-export const studySessionCompleteSchema = k.struct({
-  sessionId: k.id,
-  actualMinutes: k.int(0, 480),
-  notes: k.opt(k.up(4000)),
+export const studySessionIdSchema = Schema.Struct({ sessionId: idSchema });
+export const studySessionCompleteSchema = Schema.Struct({
+  sessionId: idSchema,
+  actualMinutes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(480)),
+  notes: Schema.optional(Schema.Trim.check(Schema.isMaxLength(4000))),
 });
-export const studySessionRescheduleSchema = k.struct({
-  sessionId: k.id,
+export const studySessionRescheduleSchema = Schema.Struct({
+  sessionId: idSchema,
   scheduledFor: localDateTimeSchema,
 });
-export const studySessionStartSchema = k.struct({
-  goalId: k.id,
-  planNodeId: k.id,
+export const studySessionStartSchema = Schema.Struct({
+  goalId: idSchema,
+  planNodeId: idSchema,
 });
-export const studyCheckAnswerSchema = k.struct({
-  promptId: k.id,
-  answer: k.t(40_000),
+export const studyCheckAnswerSchema = Schema.Struct({
+  promptId: idSchema,
+  answer: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(40_000)),
 });
-export const studyCheckSubmitSchema = k.struct({
-  sessionId: k.id,
-  answers: k.list(studyCheckAnswerSchema, { min: 1, max: 10 }),
+export const studyCheckSubmitSchema = Schema.Struct({
+  sessionId: idSchema,
+  answers: Schema.Array(studyCheckAnswerSchema).check(Schema.isMinLength(1), Schema.isMaxLength(10)),
 });
-export const studyCheckGradeItemSchema = k.struct({
-  promptId: k.id,
-  score: k.unit,
-  passed: k.bool,
-  feedback: k.pu(8000),
-  missingPoints: k.dflt(k.list(k.pu(500), { max: 16 }), []),
+export const studyCheckGradeItemSchema = Schema.Struct({
+  promptId: idSchema,
+  score: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  passed: Schema.Boolean,
+  feedback: Schema.String.check(Schema.isMaxLength(8000)),
+  missingPoints: Schema.Array(Schema.String.check(Schema.isMaxLength(500)))
+    .check(Schema.isMaxLength(16))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
-export const studyCheckResultSchema = k.struct({
-  checkIds: k.list(k.id, { min: 1 }),
-  score: k.unit,
-  maxScore: k.posNum,
-  passed: k.bool,
-  feedback: k.nul(k.pu(8000)),
-  items: k.list(studyCheckGradeItemSchema, { min: 1 }),
-  mastery: k.unit,
-  nextReviewAt: k.nul(localDateSchema),
-  needsReteach: k.bool,
+export const studyCheckResultSchema = Schema.Struct({
+  checkIds: Schema.Array(idSchema).check(Schema.isMinLength(1)),
+  score: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  maxScore: Schema.Finite.check(Schema.isGreaterThan(0)),
+  passed: Schema.Boolean,
+  feedback: Schema.NullOr(Schema.String.check(Schema.isMaxLength(8000))),
+  items: Schema.Array(studyCheckGradeItemSchema).check(Schema.isMinLength(1)),
+  mastery: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  nextReviewAt: Schema.NullOr(localDateSchema),
+  needsReteach: Schema.Boolean,
 });
-export const studyProgressInputSchema = k.struct({ goalId: k.id });
-export const studyGoalParamSchema = k.struct({ goalId: k.id });
-export const studyLessonEnrichSchema = k.struct({
-  force: k.dflt(k.bool, false),
-  goalId: k.id,
-  planNodeId: k.id,
+export const studyProgressInputSchema = Schema.Struct({ goalId: idSchema });
+export const studyGoalParamSchema = Schema.Struct({ goalId: idSchema });
+export const studyLessonEnrichSchema = Schema.Struct({
+  force: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  goalId: idSchema,
+  planNodeId: idSchema,
 });
-export const studyGoalConfigUpdateSchema = k.struct({
-  goalId: k.id,
+export const studyGoalConfigUpdateSchema = Schema.Struct({
+  goalId: idSchema,
   config: studyGoalConfigSchema,
 });
-export const studyPlanActivateSchema = k.struct({
-  goalId: k.id,
-  planId: k.id,
+export const studyPlanActivateSchema = Schema.Struct({
+  goalId: idSchema,
+  planId: idSchema,
 });
-export type StudyActivity = k.Infer<typeof studyActivitySchema>;
-export type StudyActivityDay = k.Infer<typeof studyActivityDaySchema>;
-export type StudyActivityInput = k.Infer<typeof studyActivityInputSchema>;
-export type StudyCheck = k.Infer<typeof studyCheckSchema>;
-export type StudyCheckAnswer = k.Infer<typeof studyCheckAnswerSchema>;
-export type StudyCheckGradeItem = k.Infer<typeof studyCheckGradeItemSchema>;
-export type StudyCheckKind = k.Infer<typeof studyCheckKindSchema>;
-export type StudyCheckResult = k.Infer<typeof studyCheckResultSchema>;
-export type StudyCheckSpec = k.Infer<typeof studyCheckSpecSchema>;
-export type StudyGoalConfig = k.Infer<typeof studyGoalConfigSchema>;
-export type StudyGoalConfigUpdate = k.Infer<typeof studyGoalConfigUpdateSchema>;
-export type StudyGoalCreate = k.Infer<typeof studyGoalCreateSchema>;
-export type StudyGoalParam = k.Infer<typeof studyGoalParamSchema>;
-export type StudyPlanActivate = k.Infer<typeof studyPlanActivateSchema>;
-export type StudyLessonEnrich = k.Infer<typeof studyLessonEnrichSchema>;
-export type StudyLessonEnrichment = k.Infer<typeof studyLessonEnrichmentSchema>;
-export type StudyLessonMaterial = k.Infer<typeof studyLessonMaterialSchema>;
-export type StudyMaterialExcerpt = k.Infer<typeof studyMaterialExcerptSchema>;
-export type StudyMaterialSection = k.Infer<typeof studyMaterialSectionSchema>;
-export type StudyMastery = k.Infer<typeof studyMasterySchema>;
-export type StudyNodeKind = k.Infer<typeof studyNodeKindSchema>;
-export type StudyNudgeKind = k.Infer<typeof studyNudgeKindSchema>;
-export type StudyNudgeSettings = k.Infer<typeof studyNudgeSettingsSchema>;
-export type StudyPaper = k.Infer<typeof studyPaperSchema>;
-export type StudyPaperReadiness = k.Infer<typeof studyPaperReadinessSchema>;
-export type StudyPlan = k.Infer<typeof studyPlanSchema>;
-export type StudyPlanDiagnostic = k.Infer<typeof studyPlanDiagnosticSchema>;
-export type StudyPlanGenerate = k.Infer<typeof studyPlanGenerateSchema>;
-export type StudyPlanNode = k.Infer<typeof studyPlanNodeSchema>;
-export type StudyPlanStyle = k.Infer<typeof studyPlanStyleSchema>;
-export type StudyPlanView = k.Infer<typeof studyPlanViewSchema>;
-export type StudyProgress = k.Infer<typeof studyProgressSchema>;
-export type StudyReminderTestResult = k.Infer<typeof studyReminderTestResultSchema>;
-export type StudyScoutCandidate = k.Infer<typeof studyScoutCandidateSchema>;
-export type StudyScoutCandidateKind = k.Infer<typeof studyScoutCandidateKindSchema>;
-export type StudyScoutDigestItem = k.Infer<typeof studyScoutDigestItemSchema>;
-export type StudyScoutLatest = k.Infer<typeof studyScoutLatestSchema>;
-export type StudyScoutRunResult = k.Infer<typeof studyScoutRunResultSchema>;
-export type StudyScoutSettings = k.Infer<typeof studyScoutSettingsSchema>;
-export type StudySession = k.Infer<typeof studySessionSchema>;
-export type StudySessionStatus = k.Infer<typeof studySessionStatusSchema>;
-export type StudySessionComplete = k.Infer<typeof studySessionCompleteSchema>;
-export type StudySessionReschedule = k.Infer<typeof studySessionRescheduleSchema>;
-export type StudySessionStart = k.Infer<typeof studySessionStartSchema>;
-export type StudySessionWithNode = k.Infer<typeof studySessionWithNodeSchema>;
-export type StudyToday = k.Infer<typeof studyTodaySchema>;
-export type StudySyllabusTemplate = k.Infer<typeof studySyllabusTemplateSchema>;
-export type StudyTemplateModule = k.Infer<typeof studyTemplateModuleSchema>;
-export type StudyTemplateTopic = k.Infer<typeof studyTemplateTopicSchema>;
+export type StudyActivity = typeof studyActivitySchema.Type;
+export type StudyActivityDay = typeof studyActivityDaySchema.Type;
+export type StudyActivityInput = typeof studyActivityInputSchema.Type;
+export type StudyCheck = typeof studyCheckSchema.Type;
+export type StudyCheckAnswer = typeof studyCheckAnswerSchema.Type;
+export type StudyCheckGradeItem = typeof studyCheckGradeItemSchema.Type;
+export type StudyCheckKind = typeof studyCheckKindSchema.Type;
+export type StudyCheckResult = typeof studyCheckResultSchema.Type;
+export type StudyCheckSpec = typeof studyCheckSpecSchema.Type;
+export type StudyGoalConfig = typeof studyGoalConfigSchema.Type;
+export type StudyGoalConfigUpdate = typeof studyGoalConfigUpdateSchema.Type;
+export type StudyGoalCreate = typeof studyGoalCreateSchema.Type;
+export type StudyGoalParam = typeof studyGoalParamSchema.Type;
+export type StudyPlanActivate = typeof studyPlanActivateSchema.Type;
+export type StudyLessonEnrich = typeof studyLessonEnrichSchema.Type;
+export type StudyLessonEnrichment = typeof studyLessonEnrichmentSchema.Type;
+export type StudyLessonMaterial = typeof studyLessonMaterialSchema.Type;
+export type StudyMaterialExcerpt = typeof studyMaterialExcerptSchema.Type;
+export type StudyMaterialSection = typeof studyMaterialSectionSchema.Type;
+export type StudyMastery = typeof studyMasterySchema.Type;
+export type StudyNodeKind = typeof studyNodeKindSchema.Type;
+export type StudyNudgeKind = typeof studyNudgeKindSchema.Type;
+export type StudyNudgeSettings = typeof studyNudgeSettingsSchema.Type;
+export type StudyPaper = typeof studyPaperSchema.Type;
+export type StudyPaperReadiness = typeof studyPaperReadinessSchema.Type;
+export type StudyPlan = typeof studyPlanSchema.Type;
+export type StudyPlanDiagnostic = typeof studyPlanDiagnosticSchema.Type;
+export type StudyPlanGenerate = typeof studyPlanGenerateSchema.Type;
+export type StudyPlanNode = typeof studyPlanNodeSchema.Type;
+export type StudyPlanStyle = typeof studyPlanStyleSchema.Type;
+export type StudyPlanView = typeof studyPlanViewSchema.Type;
+export type StudyProgress = typeof studyProgressSchema.Type;
+export type StudyReminderTestResult = typeof studyReminderTestResultSchema.Type;
+export type StudyScoutCandidate = typeof studyScoutCandidateSchema.Type;
+export type StudyScoutCandidateKind = typeof studyScoutCandidateKindSchema.Type;
+export type StudyScoutDigestItem = typeof studyScoutDigestItemSchema.Type;
+export type StudyScoutLatest = typeof studyScoutLatestSchema.Type;
+export type StudyScoutRunResult = typeof studyScoutRunResultSchema.Type;
+export type StudyScoutSettings = typeof studyScoutSettingsSchema.Type;
+export type StudySession = typeof studySessionSchema.Type;
+export type StudySessionStatus = typeof studySessionStatusSchema.Type;
+export type StudySessionComplete = typeof studySessionCompleteSchema.Type;
+export type StudySessionReschedule = typeof studySessionRescheduleSchema.Type;
+export type StudySessionStart = typeof studySessionStartSchema.Type;
+export type StudySessionWithNode = typeof studySessionWithNodeSchema.Type;
+export type StudyToday = typeof studyTodaySchema.Type;
+export type StudySyllabusTemplate = typeof studySyllabusTemplateSchema.Type;
+export type StudyTemplateModule = typeof studyTemplateModuleSchema.Type;
+export type StudyTemplateTopic = typeof studyTemplateTopicSchema.Type;

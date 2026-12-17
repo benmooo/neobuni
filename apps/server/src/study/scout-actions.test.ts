@@ -1,8 +1,8 @@
 import { describe, expect, layer, test } from "@effect/vitest";
-import { type StudyCheckSpec, type StudyLessonEnrichment, type StudyPlanNode, safeParseSchema, studyLessonEnrichmentSchema } from "@neobuni/contracts";
+import { type StudyCheckSpec, type StudyLessonEnrichment, type StudyPlanNode, studyLessonEnrichmentSchema } from "@neobuni/contracts";
 import { appendEvent, createGoal, createStudyPlan, getLatestStudyPlan, listEvents, upsertProviderConfig } from "@neobuni/db";
 import { resetTables, seedTestProfile, testDatabaseLayer } from "@neobuni/db/testing/test-database";
-import { Effect, Result as EffectResult, Layer } from "effect";
+import { Effect, Result as EffectResult, Layer, Schema } from "effect";
 
 import { HttpClient, type HttpClientShape } from "../effect/http";
 import { WebSearchService } from "../integrations/web/provider";
@@ -308,7 +308,7 @@ describe("applyStudyScoutAction", () => {
           source: "llm",
         });
         expect(updated?.enrichment?.checkSpecs).toHaveLength(3);
-        expect(EffectResult.isSuccess(safeParseSchema(studyLessonEnrichmentSchema, updated?.enrichment))).toBe(true);
+        expect(EffectResult.isSuccess(Schema.decodeUnknownResult(studyLessonEnrichmentSchema)(updated?.enrichment))).toBe(true);
         expect(result?.ack).toBe("已收藏到「质量属性场景」的资料里。");
       })
     );

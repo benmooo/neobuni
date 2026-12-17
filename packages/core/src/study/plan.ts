@@ -1,12 +1,12 @@
 import type { StudyPaper, StudyPlanNode } from "@neobuni/contracts";
 
-const listStudyLessons = (nodes: StudyPlanNode[]): StudyPlanNode[] =>
+const listStudyLessons = (nodes: readonly StudyPlanNode[]): StudyPlanNode[] =>
   nodes.filter((node) => node.kind === "lesson").sort((left, right) => left.order - right.order);
 
-const listStudyLessonsForPaper = (nodes: StudyPlanNode[], paper: StudyPaper): StudyPlanNode[] =>
+const listStudyLessonsForPaper = (nodes: readonly StudyPlanNode[], paper: StudyPaper): StudyPlanNode[] =>
   listStudyLessons(nodes).filter((node) => node.paper === paper || node.paper === "shared");
 
-const hasPrerequisiteCycle = (nodes: StudyPlanNode[]): boolean => {
+const hasPrerequisiteCycle = (nodes: readonly StudyPlanNode[]): boolean => {
   const lessons = listStudyLessons(nodes);
   const byId = new Map(lessons.map((lesson) => [lesson.id, lesson]));
   const visiting = new Set<string>();
@@ -34,7 +34,7 @@ const hasPrerequisiteCycle = (nodes: StudyPlanNode[]): boolean => {
   return lessons.some((lesson) => visit(lesson.id));
 };
 
-const orderStudyLessons = (nodes: StudyPlanNode[]): StudyPlanNode[] => {
+const orderStudyLessons = (nodes: readonly StudyPlanNode[]): StudyPlanNode[] => {
   const lessons = listStudyLessons(nodes);
   const byId = new Map(lessons.map((lesson) => [lesson.id, lesson]));
   const ordered: StudyPlanNode[] = [];
@@ -59,8 +59,8 @@ const orderStudyLessons = (nodes: StudyPlanNode[]): StudyPlanNode[] => {
   return ordered;
 };
 
-const totalStudyMinutes = (nodes: StudyPlanNode[]): number => listStudyLessons(nodes).reduce((sum, lesson) => sum + lesson.estimatedMinutes, 0);
+const totalStudyMinutes = (nodes: readonly StudyPlanNode[]): number => listStudyLessons(nodes).reduce((sum, lesson) => sum + lesson.estimatedMinutes, 0);
 
-const studyWeightTotal = (nodes: StudyPlanNode[]): number => listStudyLessons(nodes).reduce((sum, lesson) => sum + lesson.weight, 0);
+const studyWeightTotal = (nodes: readonly StudyPlanNode[]): number => listStudyLessons(nodes).reduce((sum, lesson) => sum + lesson.weight, 0);
 
 export { hasPrerequisiteCycle, listStudyLessons, listStudyLessonsForPaper, orderStudyLessons, studyWeightTotal, totalStudyMinutes };

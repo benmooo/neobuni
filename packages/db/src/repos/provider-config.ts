@@ -1,10 +1,10 @@
 import { OPENCODE_DEFAULT_BASE_URL, type ProviderProtocol, type ProviderVendor, providerProtocolSchema, providerVendorSchema } from "@neobuni/contracts";
 import { and, eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { runQuery, runQueryFirstMap, runWrite } from "../repo-helpers";
 import { providerConfigsTable } from "../schema";
-import { decodeValue, decodeWithFallback, encodeJson, jsonRecordSchema, parseJson, providerSlotSchema } from "../schema-codec";
+import { decodeValue, encodeJson, jsonRecordSchema, parseJson, providerSlotSchema } from "../schema-codec";
 
 type Slot = "chat" | "memory_embedding" | "memory_reasoning" | "web_search";
 
@@ -49,9 +49,9 @@ const deriveBaseUrl = (input: { provider: ProviderVendor; slot: Slot; protocol: 
 
 const normalize = (row: typeof providerConfigsTable.$inferSelect) => {
   const { provider: rawProvider, slot: rawSlot, protocol: rawProtocol, baseUrl: rawBaseUrl, metadataJson, ...rest } = row;
-  const provider = decodeWithFallback(providerVendorSchema, rawProvider, "mock");
+  const provider = Option.getOrElse(Schema.decodeUnknownOption(providerVendorSchema)(rawProvider), () => "mock" as const);
   const slot = decodeValue(providerSlotSchema, rawSlot);
-  const protocol = decodeWithFallback(providerProtocolSchema, rawProtocol, deriveProtocol(provider, slot));
+  const protocol = Option.getOrElse(Schema.decodeUnknownOption(providerProtocolSchema)(rawProtocol), () => deriveProtocol(provider, slot));
   return {
     ...rest,
     slot,

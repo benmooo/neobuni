@@ -115,7 +115,7 @@ const inferExpectedTypes = (text: string): MemorySlice["type"][] => {
 
 const toMemoryTokenSet = (memory: MemorySlice) => new Set([...memory.keywords.map(normalizeText), ...extractMemoryKeywords(memory.content)]);
 
-const computeOverlap = (queryTokens: string[], memories: MemorySlice[]) => {
+const computeOverlap = (queryTokens: readonly string[], memories: readonly MemorySlice[]) => {
   if (queryTokens.length === 0 || memories.length === 0) {
     return 0;
   }

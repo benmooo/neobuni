@@ -7,8 +7,6 @@ import { schedulesRouter } from "@neobuni/api/routers/schedules";
 import { forbidden, notFound, procedure, procedureWithInput, requireOwned, routesFor, unprocessable } from "@neobuni/api/routers/shared";
 import {
   actionRunCreateSchema,
-  boundedString,
-  type DeepMutable,
   discordMessagingConfigInputSchema,
   feishuConfigInputSchema,
   knowledgeDocumentCreateSchema,
@@ -17,10 +15,8 @@ import {
   nextActionEvaluationCreateSchema,
   providerModelListInputSchema,
   qqConfigInputSchema,
-  Schema,
   scheduleCreateSchema,
   scheduleUpdateSchema,
-  standardSchema,
   telegramChannelTargetSchema,
   telegramDraftCreateSchema,
   telegramMessagingConfigInputSchema,
@@ -51,7 +47,7 @@ import {
   updateSchedule,
 } from "@neobuni/db";
 import { type HTTPMethod, type HTTPPath, ORPCError, type Route } from "@orpc/server";
-import { Effect, type StandardSchema } from "effect";
+import { Effect, Schema } from "effect";
 
 import { recordNextActionEvaluation } from "../decision/next-action-evaluation-service";
 import { runManualDigest } from "../digest/digest-pipeline";
@@ -84,22 +80,18 @@ const tg = route("Telegram");
 const runs = route("Action Runs");
 const meta = (parts: TemplateStringsArray) => parts[0]!.split("|") as [string, string, string];
 
-const mutableInput = <T>(value: T): DeepMutable<T> => structuredClone(value) as DeepMutable<T>;
+const cloneInput = <T>(value: T): T => structuredClone(value);
 const badRequest = (message: string) => Effect.fail(new ORPCError("BAD_REQUEST", { message }));
 const failNotFound = (resource: string, identifier: string, message: string) => Effect.fail(notFound(resource, identifier, message));
 
-const scheduleUpdateInput = standardSchema(
-  Schema.Struct({
-    ...scheduleUpdateSchema.fields,
-    scheduleId: boundedString({ min: 1 }),
-  })
-);
-const actionRunCreateInput = standardSchema(
-  Schema.Struct({
-    ...actionRunCreateSchema.fields,
-    proposalId: boundedString({ min: 1 }),
-  })
-);
+const scheduleUpdateInput = Schema.Struct({
+  ...scheduleUpdateSchema.fields,
+  scheduleId: Schema.NonEmptyString,
+});
+const actionRunCreateInput = Schema.Struct({
+  ...actionRunCreateSchema.fields,
+  proposalId: Schema.NonEmptyString,
+});
 
 const planOrFail = <A>(plan: () => A) =>
   Effect.try({
@@ -171,7 +163,14 @@ const reindexMemories = (profileId: string) =>
           status: memory.status,
         }).pipe(
           Effect.as(memory.status === "active" ? "reindexed" : "skipped"),
-          Effect.catch((error) => Effect.logWarning(`Failed to reindex memory ${memory.id}:`, error).pipe(Effect.as("failed")))
+          Effect.catchTags({
+            ConflictError: (error) => Effect.logWarning(`Failed to reindex memory ${memory.id}:`, error).pipe(Effect.as("failed")),
+            DbError: (error) => Effect.logWarning(`Failed to reindex memory ${memory.id}:`, error).pipe(Effect.as("failed")),
+            ProviderError: (error) => Effect.logWarning(`Failed to reindex memory ${memory.id}:`, error).pipe(Effect.as("failed")),
+            ProviderRateLimitError: (error) => Effect.logWarning(`Failed to reindex memory ${memory.id}:`, error).pipe(Effect.as("failed")),
+            ProviderTimeoutError: (error) => Effect.logWarning(`Failed to reindex memory ${memory.id}:`, error).pipe(Effect.as("failed")),
+            ValidationError: (error) => Effect.logWarning(`Failed to reindex memory ${memory.id}:`, error).pipe(Effect.as("failed")),
+          })
         ),
       { concurrency: 1 }
     );
@@ -395,14 +394,14 @@ const queueActionRun = (proposalId: string, payload: InputOf<typeof actionRunCre
     return actionRun;
   });
 
-type InputOf<S extends StandardSchema.StandardSchemaV1> = StandardSchema.StandardSchemaV1.InferOutput<S>;
+type InputOf<S extends Schema.Top> = S["Type"];
 
-const messagingConfig = <S extends StandardSchema.StandardSchemaV1, A, E, R, B, E2, R2>(
+const messagingConfig = <S extends Schema.Top, A, E, R, B, E2, R2>(
   schema: S,
   metadata: [label: string, getDescription: string, putDescription: string],
   handlers: {
     readonly get: (profileId: string) => Effect.Effect<A, E, R>;
-    readonly put: (profileId: string, input: DeepMutable<InputOf<S>>) => Effect.Effect<B, E2, R2>;
+    readonly put: (profileId: string, input: InputOf<S>) => Effect.Effect<B, E2, R2>;
   }
 ) => {
   const [label, getDescription, putDescription] = metadata;
@@ -415,7 +414,7 @@ const messagingConfig = <S extends StandardSchema.StandardSchemaV1, A, E, R, B, 
       `config.messaging.${platform}.put`,
       cfg`PUT|/config/messaging/${platform}|Replace the ${label} messaging config|${putDescription}`,
       schema,
-      (input, context) => handlers.put(context.profileId, mutableInput(input))
+      (input, context) => handlers.put(context.profileId, cloneInput(input))
     ),
   };
 };
@@ -432,7 +431,7 @@ export const extrasRouter = {
         Effect.gen(function* () {
           const planned = yield* planOrFail(() =>
             planScheduleCreateInput({
-              schedule: mutableInput(input),
+              schedule: cloneInput(input),
               referenceNow: new Date().toISOString(),
             })
           );
@@ -455,7 +454,7 @@ export const extrasRouter = {
           const planned = yield* planOrFail(() =>
             planScheduleUpdateInput({
               current: existing,
-              update: mutableInput(update),
+              update: cloneInput(update),
               referenceNow: new Date().toISOString(),
             })
           );

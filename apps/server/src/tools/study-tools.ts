@@ -143,7 +143,7 @@ const createStudyQuizSubmitTool = (context: ServerToolContext, deps?: Partial<St
         });
         return { reason: "unknown_prompt" as const, result: null, submitted: false };
       }
-      const result = yield* submit({ answers: input.answers, profileId: context.profileId, sessionId: session.id });
+      const result = yield* submit({ answers: [...input.answers], profileId: context.profileId, sessionId: session.id });
       yield* appendToolEvent(context, "tool.study_quiz_submit", {
         goalId: snapshot?.goal.id ?? null,
         needsReteach: result.needsReteach,

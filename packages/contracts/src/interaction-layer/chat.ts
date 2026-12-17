@@ -1,13 +1,14 @@
-import { type Infer, optional, passthrough, standardSchema, trimmedString } from "../schema";
+import { Schema } from "effect";
 
-const chatForwardedPropsSchema = standardSchema(
-  passthrough({
-    conversationId: optional(trimmedString({ min: 1 })),
-    timezone: optional(trimmedString({ min: 1 })),
-  })
+const chatForwardedPropsSchema = Schema.StructWithRest(
+  Schema.Struct({
+    conversationId: Schema.optional(Schema.Trim.check(Schema.isMinLength(1))),
+    timezone: Schema.optional(Schema.Trim.check(Schema.isMinLength(1))),
+  }),
+  [Schema.Record(Schema.String, Schema.Unknown)]
 );
 
-type ChatForwardedProps = Infer<typeof chatForwardedPropsSchema>;
+type ChatForwardedProps = typeof chatForwardedPropsSchema.Type;
 
 export type { ChatForwardedProps };
 export { chatForwardedPropsSchema };

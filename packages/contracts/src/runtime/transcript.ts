@@ -1,70 +1,65 @@
 import { type ModelMessage, modelMessagesToUIMessages } from "@tanstack/ai";
+import { Schema } from "effect";
 
-import { array, type Infer, literal, literals, optional, passthrough, record, Schema, standardSchema, trimmedString, union } from "../schema";
+const transcriptVersionSchema = Schema.Literal(1);
 
-const transcriptVersionSchema = literal(1);
+const persistedMessageRoleSchema = Schema.Literals(["system", "user", "assistant", "tool"]);
 
-const persistedMessageRoleSchema = literals(["system", "user", "assistant", "tool"]);
+const uiTranscriptRoleSchema = Schema.Literals(["system", "user", "assistant", "tool", "reasoning"]);
 
-const uiTranscriptRoleSchema = literals(["system", "user", "assistant", "tool", "reasoning"]);
+const uiTranscriptPartSchema = Schema.StructWithRest(
+  Schema.Struct({
+    type: Schema.Trim.check(Schema.isMinLength(1)),
+  }),
+  [Schema.Record(Schema.String, Schema.Unknown)]
+);
 
-const uiTranscriptPartSchema = passthrough({
-  type: trimmedString({ min: 1 }),
+const uiTranscriptMessageSchema = Schema.Struct({
+  role: uiTranscriptRoleSchema,
+  parts: Schema.Array(uiTranscriptPartSchema).check(Schema.isMinLength(1)),
 });
 
-const uiTranscriptMessageSchema = standardSchema(
+const uiTranscriptSchema = Schema.Struct({
+  version: transcriptVersionSchema,
+  messages: Schema.Array(uiTranscriptMessageSchema).check(Schema.isMinLength(1)),
+});
+
+const transcriptEnvelopeSchema = Schema.Struct({
+  ui: uiTranscriptSchema,
+});
+
+const hydratedUiMessageSchema = Schema.StructWithRest(
   Schema.Struct({
+    id: Schema.Trim.check(Schema.isMinLength(1)),
     role: uiTranscriptRoleSchema,
-    parts: array(uiTranscriptPartSchema, { min: 1 }),
-  })
+    parts: Schema.Array(uiTranscriptPartSchema),
+    metadata: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+    createdAt: Schema.optional(Schema.Date),
+  }),
+  [Schema.Record(Schema.String, Schema.Unknown)]
 );
 
-const uiTranscriptSchema = standardSchema(
-  Schema.Struct({
-    version: transcriptVersionSchema,
-    messages: array(uiTranscriptMessageSchema, { min: 1 }),
-  })
-);
+const persistedMessageSchema = Schema.Struct({
+  id: Schema.Trim.check(Schema.isMinLength(1)),
+  role: persistedMessageRoleSchema,
+  content: Schema.String,
+  metadata: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  createdAt: Schema.optional(Schema.Union([Schema.String, Schema.Date])),
+});
 
-const transcriptEnvelopeSchema = standardSchema(
-  Schema.Struct({
-    ui: uiTranscriptSchema,
-  })
-);
-
-const hydratedUiMessageSchema = standardSchema(
-  passthrough({
-    id: trimmedString({ min: 1 }),
-    role: uiTranscriptRoleSchema,
-    parts: array(uiTranscriptPartSchema),
-    metadata: optional(record(Schema.Unknown)),
-    createdAt: optional(Schema.Date),
-  })
-);
-
-const persistedMessageSchema = standardSchema(
-  Schema.Struct({
-    id: trimmedString({ min: 1 }),
-    role: persistedMessageRoleSchema,
-    content: Schema.String,
-    metadata: optional(record(Schema.Unknown)),
-    createdAt: optional(union([Schema.String, Schema.Date])),
-  })
-);
-
-type TranscriptEnvelope = Infer<typeof transcriptEnvelopeSchema>;
-type UiTranscript = Infer<typeof uiTranscriptSchema>;
-type UiTranscriptMessage = Infer<typeof uiTranscriptMessageSchema>;
-type HydratedUiMessage = Infer<typeof hydratedUiMessageSchema>;
-type PersistedMessage = Infer<typeof persistedMessageSchema>;
+type TranscriptEnvelope = typeof transcriptEnvelopeSchema.Type;
+type UiTranscript = typeof uiTranscriptSchema.Type;
+type UiTranscriptMessage = typeof uiTranscriptMessageSchema.Type;
+type HydratedUiMessage = typeof hydratedUiMessageSchema.Type;
+type PersistedMessage = typeof persistedMessageSchema.Type;
 
 const TRANSCRIPT_VERSION = 1 as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
-const parseWithSchema = <S extends Schema.Top>(schema: S, value: unknown): Infer<S> | null => {
+const parseWithSchema = <S extends Schema.Top>(schema: S, value: unknown): S["Type"] | null => {
   const result = Schema.decodeUnknownResult(schema as unknown as Schema.ConstraintDecoder<unknown>)(value);
-  return result._tag === "Success" ? (result.success as Infer<S>) : null;
+  return result._tag === "Success" ? (result.success as S["Type"]) : null;
 };
 
 const serializeUiTranscript = (messages: readonly ModelMessage[]): UiTranscript | null => {

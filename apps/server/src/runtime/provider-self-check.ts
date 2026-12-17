@@ -2,7 +2,7 @@ import { ProviderError, type RuntimeProviderCheck, type RuntimeProviderCheckSlot
 import { chat } from "@tanstack/ai";
 import { Effect, Schema, Stream } from "effect";
 
-import { type ProviderConfig as ProviderConfigRecord, ProviderService } from "../providers/ProviderService";
+import { type ProviderConfig as ProviderConfigRecord, ProviderService, type ProviderServiceError } from "../providers/ProviderService";
 
 type ProviderConfig = ProviderConfigRecord | null;
 type ConfiguredProvider = ProviderConfigRecord;
@@ -32,15 +32,20 @@ const skipped = (slot: RuntimeProviderCheckSlot, config: ProviderConfig, message
 const probe = (
   slot: RuntimeProviderCheckSlot,
   config: ConfiguredProvider,
-  run: Effect.Effect<{ message: string; detail: Record<string, unknown> }, unknown, ProviderService>
+  run: Effect.Effect<{ message: string; detail: Record<string, unknown> }, ProviderServiceError, ProviderService>
 ) =>
   Effect.gen(function* () {
     const startedAt = Date.now();
+    const onError = (error: { readonly message: string }) =>
+      Effect.succeed(checkResult(slot, config, startedAt, "fail", error.message || "Provider probe failed", null));
     return yield* run.pipe(
       Effect.map((result) => checkResult(slot, config, startedAt, "pass", result.message, result.detail)),
-      Effect.catch((error) =>
-        Effect.succeed(checkResult(slot, config, startedAt, "fail", error instanceof Error ? error.message : "Provider probe failed", null))
-      )
+      Effect.catchTags({
+        ProviderError: onError,
+        ProviderRateLimitError: onError,
+        ProviderTimeoutError: onError,
+        ValidationError: onError,
+      })
     );
   });
 
@@ -56,7 +61,14 @@ const collectChatText = Effect.fnUntraced(function* (config: ConfiguredProvider)
       threadId: `provider-self-check:${crypto.randomUUID()}`,
       messages: [{ role: "user", content: "Reply with ok." }],
     }),
-    (cause) => cause
+    (cause) =>
+      new ProviderError({
+        provider: config.provider,
+        operation: "providerSelfCheck",
+        message: cause instanceof Error ? cause.message : "Provider probe failed",
+        retryable: false,
+        cause,
+      })
   ).pipe(
     Stream.runForEach((chunk) => {
       if (chunk.type === "TEXT_MESSAGE_CONTENT" && chunk.delta) {
@@ -144,7 +156,7 @@ const runRuntimeProviderSelfChecks = Effect.fn("runRuntimeProviderSelfChecks")(f
       runProviderCheck("memory_embedding", input.memoryEmbeddingConfig),
       runProviderCheck("memory_reasoning", input.memoryReasoningConfig),
     ],
-    { concurrency: "unbounded" }
+    { concurrency: 3 }
   );
   return yield* Schema.decodeUnknownEffect(runtimeProviderChecksSchema)({
     checks,

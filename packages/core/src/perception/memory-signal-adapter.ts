@@ -4,11 +4,11 @@ import { extractMemoryKeywords } from "../cognition/memory-gate";
 import { annotateSignalQuality } from "./signal-policy";
 
 const normalizeText = (text: string) => text.trim().toLowerCase();
-const unique = <T>(values: T[]) => Array.from(new Set(values));
+const unique = <T>(values: readonly T[]) => Array.from(new Set(values));
 
 const toTokenSet = (memory: MemorySlice) => new Set([...memory.keywords.map(normalizeText), ...extractMemoryKeywords(memory.content)]);
 
-const computeOverlap = (queryTokens: string[], memories: MemorySlice[]) => {
+const computeOverlap = (queryTokens: readonly string[], memories: readonly MemorySlice[]) => {
   if (queryTokens.length === 0 || memories.length === 0) {
     return { score: 0, memoryIds: [] as string[] };
   }
@@ -46,7 +46,11 @@ const maybeMemorySignal = (score: number, kind: MemorySignal["kind"], memoryIds:
       ]
     : [];
 
-const adaptMemorySignals = (input: { latestUserText: string; unresolvedSlices: MemorySlice[]; recentSlices: MemorySlice[] }): SignalSet["memorySignals"] => {
+const adaptMemorySignals = (input: {
+  latestUserText: string;
+  unresolvedSlices: readonly MemorySlice[];
+  recentSlices: readonly MemorySlice[];
+}): SignalSet["memorySignals"] => {
   const queryTokens = unique(extractMemoryKeywords(input.latestUserText));
   const unresolvedOverlap = computeOverlap(queryTokens, input.unresolvedSlices);
   const recentOverlap = computeOverlap(queryTokens, input.recentSlices);

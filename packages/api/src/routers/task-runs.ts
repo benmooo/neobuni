@@ -1,11 +1,10 @@
-import { boundedString, Schema, standardSchema } from "@neobuni/contracts";
 import { getRuntimeTurn, getTaskRun, listRuntimeSpansByTurn } from "@neobuni/db";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { notFound, procedureWithInput, requireOwned, routesFor } from "./shared";
 
 const taskRunsRoute = routesFor(["Task Runs"]);
-const taskRunIdInput = standardSchema(Schema.Struct({ taskRunId: boundedString({ min: 1 }) }));
+const taskRunIdInput = Schema.Struct({ taskRunId: Schema.NonEmptyString });
 const requireTaskRun = (profileId: string, taskRunId: string) => requireOwned(getTaskRun(taskRunId), profileId, "task_run", taskRunId, "Task run not found");
 
 export const taskRunsRouter = {

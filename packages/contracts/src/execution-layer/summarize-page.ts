@@ -1,22 +1,25 @@
-import * as k from "./schema-kit";
+import { toolDefinition } from "@tanstack/ai";
+import { Effect, Schema } from "effect";
+import { urlSchema } from "../platform/common/base";
+
 import * as m from "./web-shared";
-export const summarizePageInputSchema = k.struct({
-  url: k.url,
-  goal: k.opt(k.t(1000)),
-  length: k.dflt(m.webSummaryLengthSchema, "medium"),
+export const summarizePageInputSchema = Schema.Struct({
+  url: urlSchema,
+  goal: Schema.optional(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(1000))),
+  length: m.webSummaryLengthSchema.pipe(Schema.withDecodingDefault(Effect.succeed("medium"))),
 });
 const { url, finalUrl, title, siteName, publishedAt } = m.webPageDocumentSchema.fields;
-export const summarizePageOutputSchema = k.struct({
-  document: k.struct({ url, finalUrl, title, siteName, publishedAt }),
-  summary: k.t(),
-  notes: k.list(k.t()),
+export const summarizePageOutputSchema = Schema.Struct({
+  document: Schema.Struct({ url, finalUrl, title, siteName, publishedAt }),
+  summary: Schema.Trim.check(Schema.isMinLength(1)),
+  notes: Schema.Array(Schema.Trim.check(Schema.isMinLength(1))),
 });
-export const summarizePageDef = k.tool({
+export const summarizePageDef = toolDefinition({
   name: "summarize_page",
   description:
     "Open one page and return a concise grounded summary. Use this when the user wants the key points of a URL before deciding whether to inspect or save it.",
-  inputSchema: summarizePageInputSchema,
-  outputSchema: summarizePageOutputSchema,
+  inputSchema: Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(summarizePageInputSchema)),
+  outputSchema: Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(summarizePageOutputSchema)),
 });
-export type SummarizePageInput = k.Infer<typeof summarizePageInputSchema>;
-export type SummarizePageOutput = k.Infer<typeof summarizePageOutputSchema>;
+export type SummarizePageInput = typeof summarizePageInputSchema.Type;
+export type SummarizePageOutput = typeof summarizePageOutputSchema.Type;

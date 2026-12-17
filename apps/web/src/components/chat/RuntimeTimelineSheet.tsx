@@ -1,5 +1,4 @@
-import type { runtimeTurnSchema } from "@neobuni/contracts";
-import { runtimeSpanSchema } from "@neobuni/contracts";
+import { runtimeSpanSchema, type runtimeTurnSchema } from "@neobuni/contracts";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@neobuni/ui/components/accordion";
 import { Badge } from "@neobuni/ui/components/badge";
 import { Button } from "@neobuni/ui/components/button";
@@ -8,14 +7,13 @@ import { ScrollArea } from "@neobuni/ui/components/scroll-area";
 import { Separator } from "@neobuni/ui/components/separator";
 import { Spinner } from "@neobuni/ui/components/spinner";
 import { useQuery } from "@tanstack/react-query";
-import type { Schema } from "effect";
-import { useState } from "react";
+import { Schema } from "effect";
+import { type ReactNode, useState } from "react";
 
 import { api } from "@/lib/api";
-import { parseArray } from "@/lib/schema";
 
-type RuntimeTurn = Schema.Schema.Type<typeof runtimeTurnSchema>;
-type RuntimeSpan = Schema.Schema.Type<typeof runtimeSpanSchema>;
+type RuntimeTurn = typeof runtimeTurnSchema.Type;
+type RuntimeSpan = typeof runtimeSpanSchema.Type;
 
 interface Props {
   conversationId: string;
@@ -100,11 +98,20 @@ const asRecordArray = (value: unknown): Record<string, unknown>[] =>
 
 const asStringArray = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
 
-const getString = (record: Record<string, unknown> | null, key: string) => (typeof record?.[key] === "string" ? (record[key] as string) : null);
+const getString = (record: Record<string, unknown> | null, key: string) => {
+  const value = record?.[key];
+  return typeof value === "string" ? value : null;
+};
 
-const getNumber = (record: Record<string, unknown> | null, key: string) => (typeof record?.[key] === "number" ? (record[key] as number) : null);
+const getNumber = (record: Record<string, unknown> | null, key: string) => {
+  const value = record?.[key];
+  return typeof value === "number" ? value : null;
+};
 
-const getBoolean = (record: Record<string, unknown> | null, key: string) => (typeof record?.[key] === "boolean" ? (record[key] as boolean) : null);
+const getBoolean = (record: Record<string, unknown> | null, key: string) => {
+  const value = record?.[key];
+  return typeof value === "boolean" ? value : null;
+};
 
 const formatScore = (value: number | null | undefined) => (value === null || value === undefined ? "--" : value.toFixed(2));
 
@@ -115,14 +122,12 @@ const formatToken = (value: string | null | undefined) => (value ? value.replace
 const sortRecordsByScore = (records: Record<string, unknown>[]) =>
   [...records].sort((left, right) => (getNumber(right, "score") ?? Number.NEGATIVE_INFINITY) - (getNumber(left, "score") ?? Number.NEGATIVE_INFINITY));
 
-const getStatusBadgeVariant = (status: string) => (status in statusVariant ? statusVariant[status as keyof typeof statusVariant] : "outline");
+const getStatusBadgeVariant = (status: string) => Object.entries(statusVariant).find(([key]) => key === status)?.[1] ?? "outline";
 
 const getStrategyBadgeVariant = (strategy: string) =>
-  strategy in activationModeVariant
-    ? activationModeVariant[strategy as keyof typeof activationModeVariant]
-    : strategy in recallStrategyVariant
-      ? recallStrategyVariant[strategy as keyof typeof recallStrategyVariant]
-      : "outline";
+  Object.entries(activationModeVariant).find(([key]) => key === strategy)?.[1] ??
+  Object.entries(recallStrategyVariant).find(([key]) => key === strategy)?.[1] ??
+  "outline";
 
 function SummaryItem({ label, value }: { label: string; value: string }) {
   return (
@@ -137,6 +142,15 @@ function SummaryItem({ label, value }: { label: string; value: string }) {
 
 function SectionLabel({ children }: { children: string }) {
   return <p className="font-medium text-[11px] text-muted-foreground uppercase tracking-[0.12em]">{children}</p>;
+}
+
+function SummarySection({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="space-y-2">
+      <SectionLabel>{label}</SectionLabel>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{children}</div>
+    </div>
+  );
 }
 
 function ReasonBadges({ reasons }: { reasons: string[] }) {
@@ -267,483 +281,498 @@ function TurnCard({ turn, selected, onSelect }: { turn: RuntimeTurn; selected: b
   );
 }
 
-function SpanSummary({ span }: { span: RuntimeSpan }) {
-  const input = asRecord(span.input);
-  const output = asRecord(span.output);
-  const error = asRecord(span.error);
+interface SpanSummaryProps {
+  error: Record<string, unknown> | null;
+  input: Record<string, unknown> | null;
+  output: Record<string, unknown> | null;
+  span: RuntimeSpan;
+}
 
-  if (span.stage === "signal_normalization") {
-    const topSignals = asRecordArray(output?.topSignals);
-    const signalDrivers = topSignals.filter((signal) => getString(signal, "consumptionMode") !== "observe");
+function SignalNormalizationSummary({ output }: SpanSummaryProps) {
+  const topSignals = asRecordArray(output?.topSignals);
+  const signalDrivers = topSignals.filter((signal) => getString(signal, "consumptionMode") !== "observe");
 
-    return (
-      <div className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <SummaryItem label="Total Signals" value={getNumber(output, "totalSignalCount") === null ? "--" : String(getNumber(output, "totalSignalCount"))} />
-          <SummaryItem
-            label="Decision Inputs"
-            value={getNumber(output, "decisionSignalCount") === null ? "--" : String(getNumber(output, "decisionSignalCount"))}
-          />
-          <SummaryItem
-            label="Context Hints"
-            value={getNumber(output, "contextHintSignalCount") === null ? "--" : String(getNumber(output, "contextHintSignalCount"))}
-          />
-          <SummaryItem label="Strong" value={getNumber(output, "strongSignalCount") === null ? "--" : String(getNumber(output, "strongSignalCount"))} />
-          <SummaryItem label="Medium" value={getNumber(output, "mediumSignalCount") === null ? "--" : String(getNumber(output, "mediumSignalCount"))} />
-          <SummaryItem label="Weak" value={getNumber(output, "weakSignalCount") === null ? "--" : String(getNumber(output, "weakSignalCount"))} />
-        </div>
-
-        <div className="space-y-2">
-          <SectionLabel>Decision Drivers</SectionLabel>
-          <SignalDriverBadges signals={signalDrivers} />
-        </div>
-
-        <div className="space-y-2">
-          <SectionLabel>Top Signals</SectionLabel>
-          <SignalDriverBadges signals={topSignals} />
-        </div>
-      </div>
-    );
-  }
-
-  if (span.stage === "retrieval_signals") {
-    const temporalActivation = asRecord(output?.temporalActivation);
-    const query = asRecord(output?.temporalQuery);
-    const strategy = getString(temporalActivation, "mode");
-    const score = getNumber(temporalActivation, "score");
-    const reasons = asStringArray(temporalActivation?.reasons);
-    const expandedQuery = getString(query, "query") ?? "--";
-    const targetPools = asStringArray(query?.targetPools);
-
-    return (
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {strategy ? (
-            <Badge className="capitalize" variant={getStrategyBadgeVariant(strategy)}>
-              {strategy}
-            </Badge>
-          ) : null}
-          {score === null ? null : <Badge variant="outline">score {score.toFixed(2)}</Badge>}
-          {getBoolean(output, "toolFallbackAvailable") === null ? null : (
-            <Badge variant="outline">tool fallback {getBoolean(output, "toolFallbackAvailable") ? "yes" : "no"}</Badge>
-          )}
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <SummaryItem label="Expanded Query" value={expandedQuery ?? "--"} />
-          <SummaryItem label="Target Pools" value={targetPools.length > 0 ? targetPools.join(", ") : "--"} />
-        </div>
-
-        <div className="space-y-2">
-          <p className="font-medium text-[11px] text-muted-foreground uppercase tracking-[0.12em]">Reasons</p>
-          <ReasonBadges reasons={reasons} />
-        </div>
-      </div>
-    );
-  }
-
-  if (span.stage === "temporal_recall") {
-    const memoryCount = getNumber(output, "memoryCount");
-    const reason = getString(output, "reason");
-    const query = asRecord(input?.query ?? output?.query);
-    const expandedQuery = getString(query, "query") ?? "--";
-
-    return (
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge className="capitalize" variant={getStatusBadgeVariant(span.status)}>
-            {span.status}
-          </Badge>
-          {memoryCount === null ? null : <Badge variant="outline">memory hits {memoryCount}</Badge>}
-          {reason ? <Badge variant="outline">{reason}</Badge> : null}
-        </div>
-
-        <SummaryItem label="Recall Query" value={expandedQuery ?? "--"} />
-      </div>
-    );
-  }
-
-  if (span.stage === "graph_recall") {
-    const query = asRecord(input?.query);
-    const seedTerms = asStringArray(query?.seedTerms);
-    const seedNodeCount = getNumber(output, "seedNodeCount");
-    const traversedEdgeCount = getNumber(output, "traversedEdgeCount");
-    const returnedItemCount = getNumber(output, "returnedItemCount");
-    const reason = getString(output, "reason");
-
-    return (
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge className="capitalize" variant={getStatusBadgeVariant(span.status)}>
-            {span.status}
-          </Badge>
-          {returnedItemCount === null ? null : <Badge variant="outline">returned {returnedItemCount}</Badge>}
-          {reason ? <Badge variant="outline">{reason}</Badge> : null}
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-3">
-          <SummaryItem label="Seed Terms" value={seedTerms.length > 0 ? seedTerms.join(", ") : "--"} />
-          <SummaryItem label="Seed Nodes" value={seedNodeCount === null ? "--" : String(seedNodeCount)} />
-          <SummaryItem label="Edges" value={traversedEdgeCount === null ? "--" : String(traversedEdgeCount)} />
-        </div>
-      </div>
-    );
-  }
-
-  if (span.stage === "knowledge_recall") {
-    const query = asRecord(input?.query);
-    const rawQuery = getString(query, "query");
-    const keywords = asStringArray(query?.keywords);
-    const keywordHitCount = getNumber(output, "keywordHitCount");
-    const vectorHitCount = getNumber(output, "vectorHitCount");
-    const returnedItemCount = getNumber(output, "returnedItemCount");
-    const reason = getString(output, "reason");
-
-    return (
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge className="capitalize" variant={getStatusBadgeVariant(span.status)}>
-            {span.status}
-          </Badge>
-          {returnedItemCount === null ? null : <Badge variant="outline">returned {returnedItemCount}</Badge>}
-          {reason ? <Badge variant="outline">{reason}</Badge> : null}
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <SummaryItem label="Query" value={rawQuery ?? "--"} />
-          <SummaryItem label="Keywords" value={keywords.length > 0 ? keywords.join(", ") : "--"} />
-          <SummaryItem label="Keyword Hits" value={keywordHitCount === null ? "--" : String(keywordHitCount)} />
-          <SummaryItem label="Vector Hits" value={vectorHitCount === null ? "--" : String(vectorHitCount)} />
-        </div>
-      </div>
-    );
-  }
-
-  if (span.stage === "working_memory_build") {
-    const constraints = asRecordArray(output?.constraints);
-    const actionCandidates = sortRecordsByScore(asRecordArray(output?.actionCandidates));
-    const signalDrivers = asRecordArray(output?.signalDrivers);
-
-    return (
-      <div className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <SummaryItem label="Focus" value={formatToken(getString(output, "focus"))} />
-          <SummaryItem label="Constraints" value={getNumber(output, "constraintCount") === null ? "--" : String(getNumber(output, "constraintCount"))} />
-          <SummaryItem
-            label="Action Candidates"
-            value={getNumber(output, "actionCandidateCount") === null ? "--" : String(getNumber(output, "actionCandidateCount"))}
-          />
-          <SummaryItem label="Open Loops" value={getNumber(output, "openLoopCount") === null ? "--" : String(getNumber(output, "openLoopCount"))} />
-        </div>
-
-        <InsightList
-          items={constraints.map((constraint, index) => ({
-            id: `${getString(constraint, "kind") ?? "constraint"}-${index}`,
-            label: formatToken(getString(constraint, "kind")),
-            content: getString(constraint, "content") ?? "--",
-            meta: `sources ${asStringArray(constraint.sourceIds).length}`,
-          }))}
-          title="Constraints"
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <SummaryItem label="Total Signals" value={getNumber(output, "totalSignalCount") === null ? "--" : String(getNumber(output, "totalSignalCount"))} />
+        <SummaryItem
+          label="Decision Inputs"
+          value={getNumber(output, "decisionSignalCount") === null ? "--" : String(getNumber(output, "decisionSignalCount"))}
         />
-
-        <InsightList
-          items={actionCandidates.slice(0, 4).map((candidate, index) => ({
-            id: `${getString(candidate, "kind") ?? "action"}-${index}`,
-            label: formatToken(getString(candidate, "kind")),
-            content: getString(candidate, "content") ?? "--",
-            meta: `score ${formatScore(getNumber(candidate, "score"))} · sources ${asStringArray(candidate.sourceIds).length}`,
-          }))}
-          title="Action Candidates"
+        <SummaryItem
+          label="Context Hints"
+          value={getNumber(output, "contextHintSignalCount") === null ? "--" : String(getNumber(output, "contextHintSignalCount"))}
         />
-
-        <div className="space-y-2">
-          <SectionLabel>Signal Drivers</SectionLabel>
-          <SignalDriverBadges signals={signalDrivers} />
-        </div>
+        <SummaryItem label="Strong" value={getNumber(output, "strongSignalCount") === null ? "--" : String(getNumber(output, "strongSignalCount"))} />
+        <SummaryItem label="Medium" value={getNumber(output, "mediumSignalCount") === null ? "--" : String(getNumber(output, "mediumSignalCount"))} />
+        <SummaryItem label="Weak" value={getNumber(output, "weakSignalCount") === null ? "--" : String(getNumber(output, "weakSignalCount"))} />
       </div>
-    );
-  }
 
-  if (span.stage === "tool_call") {
-    const result = asRecord(output?.result);
-    const toolName = getString(input, "toolName") ?? getString(output, "toolName") ?? getString(result, "toolName") ?? getString(error, "toolName");
-    const toolCallId = getString(input, "toolCallId") ?? getString(output, "toolCallId") ?? getString(error, "toolCallId");
-    const duration = getNumber(output, "durationMs") ?? getNumber(error, "durationMs");
+      <div className="space-y-2">
+        <SectionLabel>Decision Drivers</SectionLabel>
+        <SignalDriverBadges signals={signalDrivers} />
+      </div>
 
-    if (toolName === "now") {
-      const referenceNow = getString(result, "referenceNow");
-      const localDisplay = getString(result, "localDisplay");
-      const timeZone = getString(result, "timezone");
+      <div className="space-y-2">
+        <SectionLabel>Top Signals</SectionLabel>
+        <SignalDriverBadges signals={topSignals} />
+      </div>
+    </div>
+  );
+}
 
-      return (
-        <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <SummaryItem label="Tool" value={toolName} />
-            <SummaryItem label="Duration" value={duration === null ? "--" : formatDuration(duration)} />
-            <SummaryItem label="Timezone" value={timeZone ?? "--"} />
-            <SummaryItem label="Local Time" value={localDisplay ?? "--"} />
-            <SummaryItem label="Reference Now" value={referenceNow ?? "--"} />
-            <SummaryItem label="Call Id" value={toolCallId ?? "--"} />
-          </div>
-        </div>
-      );
-    }
+function RetrievalSignalsSummary({ output }: SpanSummaryProps) {
+  const temporalActivation = asRecord(output?.temporalActivation);
+  const query = asRecord(output?.temporalQuery);
+  const strategy = getString(temporalActivation, "mode");
+  const score = getNumber(temporalActivation, "score");
+  const reasons = asStringArray(temporalActivation?.reasons);
+  const expandedQuery = getString(query, "query") ?? "--";
+  const targetPools = asStringArray(query?.targetPools);
 
-    if (toolName === "create_reminder") {
-      const scheduleId = getString(result, "scheduleId");
-      const triggerAt = getString(result, "triggerAt");
-      const localDisplay = getString(result, "localDisplay");
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {strategy ? (
+          <Badge className="capitalize" variant={getStrategyBadgeVariant(strategy)}>
+            {strategy}
+          </Badge>
+        ) : null}
+        {score === null ? null : <Badge variant="outline">score {score.toFixed(2)}</Badge>}
+        {getBoolean(output, "toolFallbackAvailable") === null ? null : (
+          <Badge variant="outline">tool fallback {getBoolean(output, "toolFallbackAvailable") ? "yes" : "no"}</Badge>
+        )}
+      </div>
 
-      return (
+      <div className="grid gap-3 sm:grid-cols-2">
+        <SummaryItem label="Expanded Query" value={expandedQuery ?? "--"} />
+        <SummaryItem label="Target Pools" value={targetPools.length > 0 ? targetPools.join(", ") : "--"} />
+      </div>
+
+      <div className="space-y-2">
+        <p className="font-medium text-[11px] text-muted-foreground uppercase tracking-[0.12em]">Reasons</p>
+        <ReasonBadges reasons={reasons} />
+      </div>
+    </div>
+  );
+}
+
+function TemporalRecallSummary({ span, input, output }: SpanSummaryProps) {
+  const memoryCount = getNumber(output, "memoryCount");
+  const reason = getString(output, "reason");
+  const query = asRecord(input?.query ?? output?.query);
+  const expandedQuery = getString(query, "query") ?? "--";
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge className="capitalize" variant={getStatusBadgeVariant(span.status)}>
+          {span.status}
+        </Badge>
+        {memoryCount === null ? null : <Badge variant="outline">memory hits {memoryCount}</Badge>}
+        {reason ? <Badge variant="outline">{reason}</Badge> : null}
+      </div>
+
+      <SummaryItem label="Recall Query" value={expandedQuery ?? "--"} />
+    </div>
+  );
+}
+
+function GraphRecallSummary({ span, input, output }: SpanSummaryProps) {
+  const query = asRecord(input?.query);
+  const seedTerms = asStringArray(query?.seedTerms);
+  const seedNodeCount = getNumber(output, "seedNodeCount");
+  const traversedEdgeCount = getNumber(output, "traversedEdgeCount");
+  const returnedItemCount = getNumber(output, "returnedItemCount");
+  const reason = getString(output, "reason");
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge className="capitalize" variant={getStatusBadgeVariant(span.status)}>
+          {span.status}
+        </Badge>
+        {returnedItemCount === null ? null : <Badge variant="outline">returned {returnedItemCount}</Badge>}
+        {reason ? <Badge variant="outline">{reason}</Badge> : null}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <SummaryItem label="Seed Terms" value={seedTerms.length > 0 ? seedTerms.join(", ") : "--"} />
+        <SummaryItem label="Seed Nodes" value={seedNodeCount === null ? "--" : String(seedNodeCount)} />
+        <SummaryItem label="Edges" value={traversedEdgeCount === null ? "--" : String(traversedEdgeCount)} />
+      </div>
+    </div>
+  );
+}
+
+function KnowledgeRecallSummary({ span, input, output }: SpanSummaryProps) {
+  const query = asRecord(input?.query);
+  const rawQuery = getString(query, "query");
+  const keywords = asStringArray(query?.keywords);
+  const keywordHitCount = getNumber(output, "keywordHitCount");
+  const vectorHitCount = getNumber(output, "vectorHitCount");
+  const returnedItemCount = getNumber(output, "returnedItemCount");
+  const reason = getString(output, "reason");
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge className="capitalize" variant={getStatusBadgeVariant(span.status)}>
+          {span.status}
+        </Badge>
+        {returnedItemCount === null ? null : <Badge variant="outline">returned {returnedItemCount}</Badge>}
+        {reason ? <Badge variant="outline">{reason}</Badge> : null}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <SummaryItem label="Query" value={rawQuery ?? "--"} />
+        <SummaryItem label="Keywords" value={keywords.length > 0 ? keywords.join(", ") : "--"} />
+        <SummaryItem label="Keyword Hits" value={keywordHitCount === null ? "--" : String(keywordHitCount)} />
+        <SummaryItem label="Vector Hits" value={vectorHitCount === null ? "--" : String(vectorHitCount)} />
+      </div>
+    </div>
+  );
+}
+
+function WorkingMemorySummary({ output }: SpanSummaryProps) {
+  const constraints = asRecordArray(output?.constraints);
+  const actionCandidates = sortRecordsByScore(asRecordArray(output?.actionCandidates));
+  const signalDrivers = asRecordArray(output?.signalDrivers);
+
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <SummaryItem label="Focus" value={formatToken(getString(output, "focus"))} />
+        <SummaryItem label="Constraints" value={getNumber(output, "constraintCount") === null ? "--" : String(getNumber(output, "constraintCount"))} />
+        <SummaryItem
+          label="Action Candidates"
+          value={getNumber(output, "actionCandidateCount") === null ? "--" : String(getNumber(output, "actionCandidateCount"))}
+        />
+        <SummaryItem label="Open Loops" value={getNumber(output, "openLoopCount") === null ? "--" : String(getNumber(output, "openLoopCount"))} />
+      </div>
+
+      <InsightList
+        items={constraints.map((constraint, index) => ({
+          id: `${getString(constraint, "kind") ?? "constraint"}-${index}`,
+          label: formatToken(getString(constraint, "kind")),
+          content: getString(constraint, "content") ?? "--",
+          meta: `sources ${asStringArray(constraint.sourceIds).length}`,
+        }))}
+        title="Constraints"
+      />
+
+      <InsightList
+        items={actionCandidates.slice(0, 4).map((candidate, index) => ({
+          id: `${getString(candidate, "kind") ?? "action"}-${index}`,
+          label: formatToken(getString(candidate, "kind")),
+          content: getString(candidate, "content") ?? "--",
+          meta: `score ${formatScore(getNumber(candidate, "score"))} · sources ${asStringArray(candidate.sourceIds).length}`,
+        }))}
+        title="Action Candidates"
+      />
+
+      <div className="space-y-2">
+        <SectionLabel>Signal Drivers</SectionLabel>
+        <SignalDriverBadges signals={signalDrivers} />
+      </div>
+    </div>
+  );
+}
+
+function ToolCallSummary({ input, output, error }: SpanSummaryProps) {
+  const result = asRecord(output?.result);
+  const toolName = getString(input, "toolName") ?? getString(output, "toolName") ?? getString(result, "toolName") ?? getString(error, "toolName");
+  const toolCallId = getString(input, "toolCallId") ?? getString(output, "toolCallId") ?? getString(error, "toolCallId");
+  const duration = getNumber(output, "durationMs") ?? getNumber(error, "durationMs");
+
+  if (toolName === "now") {
+    const referenceNow = getString(result, "referenceNow");
+    const localDisplay = getString(result, "localDisplay");
+    const timeZone = getString(result, "timezone");
+
+    return (
+      <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-3">
           <SummaryItem label="Tool" value={toolName} />
-          <SummaryItem label="Schedule" value={scheduleId ?? "--"} />
           <SummaryItem label="Duration" value={duration === null ? "--" : formatDuration(duration)} />
-          <SummaryItem label="Trigger At" value={triggerAt ?? "--"} />
+          <SummaryItem label="Timezone" value={timeZone ?? "--"} />
           <SummaryItem label="Local Time" value={localDisplay ?? "--"} />
+          <SummaryItem label="Reference Now" value={referenceNow ?? "--"} />
           <SummaryItem label="Call Id" value={toolCallId ?? "--"} />
         </div>
-      );
-    }
+      </div>
+    );
+  }
+
+  if (toolName === "create_reminder") {
+    const scheduleId = getString(result, "scheduleId");
+    const triggerAt = getString(result, "triggerAt");
+    const localDisplay = getString(result, "localDisplay");
 
     return (
       <div className="grid gap-3 sm:grid-cols-3">
-        <SummaryItem label="Tool" value={toolName ?? "--"} />
-        <SummaryItem label="Call Id" value={toolCallId ?? "--"} />
+        <SummaryItem label="Tool" value={toolName} />
+        <SummaryItem label="Schedule" value={scheduleId ?? "--"} />
         <SummaryItem label="Duration" value={duration === null ? "--" : formatDuration(duration)} />
+        <SummaryItem label="Trigger At" value={triggerAt ?? "--"} />
+        <SummaryItem label="Local Time" value={localDisplay ?? "--"} />
+        <SummaryItem label="Call Id" value={toolCallId ?? "--"} />
       </div>
     );
   }
 
-  if (span.stage === "response_spec_build") {
-    const expressionContext = asRecord(output?.expressionContext);
-    const signalDrivers = asRecordArray(output?.signalDrivers);
-    const compiledExpressionSet = asRecord(output?.compiledExpressionSet);
-    const rendererState = asRecord(output?.rendererState);
-    const compiledTextExpression = asRecord(compiledExpressionSet?.text);
-    const compiledVoiceExpression = asRecord(compiledExpressionSet?.voice);
-    const compiledUiExpression = asRecord(compiledExpressionSet?.ui);
-    const voiceRenderSpec = asRecord(rendererState?.voice);
-    const uiRenderSpec = asRecord(rendererState?.ui);
-    const tone = asStringArray(output?.tone);
-    const mustAvoid = asStringArray(output?.mustAvoid);
-    const renderHints = asStringArray(compiledTextExpression?.renderHints);
-    const voiceHints = asStringArray(compiledVoiceExpression?.renderHints);
-    const uiHints = asStringArray(compiledUiExpression?.renderHints);
-    const suggestedActions = asRecordArray(uiRenderSpec?.suggestedActions);
+  return (
+    <div className="grid gap-3 sm:grid-cols-3">
+      <SummaryItem label="Tool" value={toolName ?? "--"} />
+      <SummaryItem label="Call Id" value={toolCallId ?? "--"} />
+      <SummaryItem label="Duration" value={duration === null ? "--" : formatDuration(duration)} />
+    </div>
+  );
+}
 
-    return (
-      <div className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <SummaryItem label="Goal" value={formatToken(getString(output, "goal"))} />
-          <SummaryItem label="Stance" value={formatToken(getString(output, "stance"))} />
-          <SummaryItem label="Verbosity" value={formatToken(getString(output, "verbosity"))} />
-          <SummaryItem label="Tool Policy" value={formatToken(getString(output, "toolPolicy"))} />
-          <SummaryItem label="Ask Follow-up" value={formatBoolean(getBoolean(output, "shouldAskFollowup"))} />
-          <SummaryItem label="Suggest Action" value={formatBoolean(getBoolean(output, "shouldSuggestAction"))} />
-          <SummaryItem label="Intimacy Cap" value={formatToken(getString(output, "intimacyCap"))} />
-          <SummaryItem label="Compiler Focus" value={formatToken(getString(expressionContext, "workingMemoryFocus"))} />
-        </div>
+function ResponseSpecSummary({ output }: SpanSummaryProps) {
+  const expressionContext = asRecord(output?.expressionContext);
+  const signalDrivers = asRecordArray(output?.signalDrivers);
+  const compiledExpressionSet = asRecord(output?.compiledExpressionSet);
+  const rendererState = asRecord(output?.rendererState);
+  const compiledTextExpression = asRecord(compiledExpressionSet?.text);
+  const compiledVoiceExpression = asRecord(compiledExpressionSet?.voice);
+  const compiledUiExpression = asRecord(compiledExpressionSet?.ui);
+  const voiceRenderSpec = asRecord(rendererState?.voice);
+  const uiRenderSpec = asRecord(rendererState?.ui);
+  const tone = asStringArray(output?.tone);
+  const mustAvoid = asStringArray(output?.mustAvoid);
+  const renderHints = asStringArray(compiledTextExpression?.renderHints);
+  const voiceHints = asStringArray(compiledVoiceExpression?.renderHints);
+  const uiHints = asStringArray(compiledUiExpression?.renderHints);
+  const suggestedActions = asRecordArray(uiRenderSpec?.suggestedActions);
 
-        <div className="space-y-2">
-          <SectionLabel>Compiler Context</SectionLabel>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryItem label="Intent" value={formatToken(getString(expressionContext, "userIntent"))} />
-            <SummaryItem label="Emotional Load" value={formatToken(getString(expressionContext, "emotionalLoad"))} />
-            <SummaryItem label="Vulnerability" value={formatToken(getString(expressionContext, "vulnerability"))} />
-            <SummaryItem
-              label="Protective"
-              value={getNumber(expressionContext, "protectiveLevel") === null ? "--" : `L${getNumber(expressionContext, "protectiveLevel")}`}
-            />
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <SectionLabel>Compiled Text Plan</SectionLabel>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryItem label="Opening" value={formatToken(getString(compiledTextExpression, "openingMode"))} />
-            <SummaryItem label="Body" value={formatToken(getString(compiledTextExpression, "bodyMode"))} />
-            <SummaryItem label="Closing" value={formatToken(getString(compiledTextExpression, "closingMode"))} />
-            <SummaryItem label="Follow-up" value={formatToken(getString(compiledTextExpression, "followupMode"))} />
-            <SummaryItem label="Suggestion" value={formatToken(getString(compiledTextExpression, "suggestionMode"))} />
-            <SummaryItem label="Tool Use" value={formatToken(getString(compiledTextExpression, "toolUseMode"))} />
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <SectionLabel>Compiled Voice Plan</SectionLabel>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryItem label="Cadence" value={formatToken(getString(compiledVoiceExpression, "cadenceMode"))} />
-            <SummaryItem label="Affect" value={formatToken(getString(compiledVoiceExpression, "affectMode"))} />
-            <SummaryItem label="Pause Density" value={formatToken(getString(compiledVoiceExpression, "pauseDensity"))} />
-            <SummaryItem label="Repair Mode" value={formatToken(getString(compiledVoiceExpression, "repairMode"))} />
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <SectionLabel>Compiled UI Plan</SectionLabel>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryItem label="Frame" value={formatToken(getString(compiledUiExpression, "messageFrame"))} />
-            <SummaryItem label="CTA" value={formatToken(getString(compiledUiExpression, "ctaMode"))} />
-            <SummaryItem label="Card Density" value={formatToken(getString(compiledUiExpression, "cardDensity"))} />
-            <SummaryItem label="Alert" value={formatToken(getString(compiledUiExpression, "alertStyle"))} />
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <SectionLabel>Voice Render Spec</SectionLabel>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryItem label="Style" value={formatToken(getString(voiceRenderSpec, "stylePreset"))} />
-            <SummaryItem label="Rate" value={getNumber(voiceRenderSpec, "speakingRate") === null ? "--" : String(getNumber(voiceRenderSpec, "speakingRate"))} />
-            <SummaryItem label="Pause" value={getNumber(voiceRenderSpec, "pauseMs") === null ? "--" : `${getNumber(voiceRenderSpec, "pauseMs")}ms`} />
-            <SummaryItem label="Boundary" value={formatToken(getString(voiceRenderSpec, "boundaryMode"))} />
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <SectionLabel>UI Render Spec</SectionLabel>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryItem label="Bubble" value={formatToken(getString(uiRenderSpec, "bubbleVariant"))} />
-            <SummaryItem label="Alert" value={formatToken(getString(uiRenderSpec, "alertTone"))} />
-            <SummaryItem label="Placeholder" value={getString(uiRenderSpec, "composerPlaceholder") ?? "--"} />
-            <SummaryItem label="Suggested Actions" value={String(suggestedActions.length)} />
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <SectionLabel>Tone Directives</SectionLabel>
-          <ReasonBadges reasons={tone} />
-        </div>
-
-        <div className="space-y-2">
-          <SectionLabel>Forbidden Moves</SectionLabel>
-          <ReasonBadges reasons={mustAvoid} />
-        </div>
-
-        <div className="space-y-2">
-          <SectionLabel>Render Hints</SectionLabel>
-          <ReasonBadges reasons={renderHints} />
-        </div>
-
-        <div className="space-y-2">
-          <SectionLabel>Voice Hints</SectionLabel>
-          <ReasonBadges reasons={voiceHints} />
-        </div>
-
-        <div className="space-y-2">
-          <SectionLabel>UI Hints</SectionLabel>
-          <ReasonBadges reasons={uiHints} />
-        </div>
-
-        <div className="space-y-2">
-          <SectionLabel>Signal Drivers</SectionLabel>
-          <SignalDriverBadges signals={signalDrivers} />
-        </div>
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <SummaryItem label="Goal" value={formatToken(getString(output, "goal"))} />
+        <SummaryItem label="Stance" value={formatToken(getString(output, "stance"))} />
+        <SummaryItem label="Verbosity" value={formatToken(getString(output, "verbosity"))} />
+        <SummaryItem label="Tool Policy" value={formatToken(getString(output, "toolPolicy"))} />
+        <SummaryItem label="Ask Follow-up" value={formatBoolean(getBoolean(output, "shouldAskFollowup"))} />
+        <SummaryItem label="Suggest Action" value={formatBoolean(getBoolean(output, "shouldSuggestAction"))} />
+        <SummaryItem label="Intimacy Cap" value={formatToken(getString(output, "intimacyCap"))} />
+        <SummaryItem label="Compiler Focus" value={formatToken(getString(expressionContext, "workingMemoryFocus"))} />
       </div>
-    );
-  }
 
-  if (span.stage === "prompt_compile") {
-    const promptSections = asRecordArray(output?.promptSections);
-    const channels = asStringArray(output?.compiledExpressionChannels);
-
-    return (
-      <div className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <SummaryItem
-            label="Prompt Length"
-            value={getNumber(output, "systemPromptLength") === null ? "--" : String(getNumber(output, "systemPromptLength"))}
-          />
-          <SummaryItem label="Sections" value={getNumber(output, "promptSectionCount") === null ? "--" : String(getNumber(output, "promptSectionCount"))} />
-          <SummaryItem
-            label="Working Memory Items"
-            value={getNumber(output, "workingMemoryCount") === null ? "--" : String(getNumber(output, "workingMemoryCount"))}
-          />
-          <SummaryItem label="Expression Channels" value={channels.length > 0 ? channels.join(", ") : "--"} />
-        </div>
-
-        <InsightList
-          items={promptSections.map((section, index) => ({
-            id: `${getString(section, "key") ?? "section"}-${index}`,
-            label: formatToken(getString(section, "key")),
-            content: getString(section, "title") ?? "--",
-            meta: getNumber(section, "bodyLength") === null ? undefined : `${getNumber(section, "bodyLength")} chars`,
-          }))}
-          title="Prompt Sections"
+      <SummarySection label="Compiler Context">
+        <SummaryItem label="Intent" value={formatToken(getString(expressionContext, "userIntent"))} />
+        <SummaryItem label="Emotional Load" value={formatToken(getString(expressionContext, "emotionalLoad"))} />
+        <SummaryItem label="Vulnerability" value={formatToken(getString(expressionContext, "vulnerability"))} />
+        <SummaryItem
+          label="Protective"
+          value={getNumber(expressionContext, "protectiveLevel") === null ? "--" : `L${getNumber(expressionContext, "protectiveLevel")}`}
         />
+      </SummarySection>
+
+      <SummarySection label="Compiled Text Plan">
+        <SummaryItem label="Opening" value={formatToken(getString(compiledTextExpression, "openingMode"))} />
+        <SummaryItem label="Body" value={formatToken(getString(compiledTextExpression, "bodyMode"))} />
+        <SummaryItem label="Closing" value={formatToken(getString(compiledTextExpression, "closingMode"))} />
+        <SummaryItem label="Follow-up" value={formatToken(getString(compiledTextExpression, "followupMode"))} />
+        <SummaryItem label="Suggestion" value={formatToken(getString(compiledTextExpression, "suggestionMode"))} />
+        <SummaryItem label="Tool Use" value={formatToken(getString(compiledTextExpression, "toolUseMode"))} />
+      </SummarySection>
+
+      <SummarySection label="Compiled Voice Plan">
+        <SummaryItem label="Cadence" value={formatToken(getString(compiledVoiceExpression, "cadenceMode"))} />
+        <SummaryItem label="Affect" value={formatToken(getString(compiledVoiceExpression, "affectMode"))} />
+        <SummaryItem label="Pause Density" value={formatToken(getString(compiledVoiceExpression, "pauseDensity"))} />
+        <SummaryItem label="Repair Mode" value={formatToken(getString(compiledVoiceExpression, "repairMode"))} />
+      </SummarySection>
+
+      <SummarySection label="Compiled UI Plan">
+        <SummaryItem label="Frame" value={formatToken(getString(compiledUiExpression, "messageFrame"))} />
+        <SummaryItem label="CTA" value={formatToken(getString(compiledUiExpression, "ctaMode"))} />
+        <SummaryItem label="Card Density" value={formatToken(getString(compiledUiExpression, "cardDensity"))} />
+        <SummaryItem label="Alert" value={formatToken(getString(compiledUiExpression, "alertStyle"))} />
+      </SummarySection>
+
+      <SummarySection label="Voice Render Spec">
+        <SummaryItem label="Style" value={formatToken(getString(voiceRenderSpec, "stylePreset"))} />
+        <SummaryItem label="Rate" value={getNumber(voiceRenderSpec, "speakingRate") === null ? "--" : String(getNumber(voiceRenderSpec, "speakingRate"))} />
+        <SummaryItem label="Pause" value={getNumber(voiceRenderSpec, "pauseMs") === null ? "--" : `${getNumber(voiceRenderSpec, "pauseMs")}ms`} />
+        <SummaryItem label="Boundary" value={formatToken(getString(voiceRenderSpec, "boundaryMode"))} />
+      </SummarySection>
+
+      <SummarySection label="UI Render Spec">
+        <SummaryItem label="Bubble" value={formatToken(getString(uiRenderSpec, "bubbleVariant"))} />
+        <SummaryItem label="Alert" value={formatToken(getString(uiRenderSpec, "alertTone"))} />
+        <SummaryItem label="Placeholder" value={getString(uiRenderSpec, "composerPlaceholder") ?? "--"} />
+        <SummaryItem label="Suggested Actions" value={String(suggestedActions.length)} />
+      </SummarySection>
+
+      <div className="space-y-2">
+        <SectionLabel>Tone Directives</SectionLabel>
+        <ReasonBadges reasons={tone} />
       </div>
-    );
-  }
 
-  if (span.stage === "provider_stream") {
-    const providerOutcome = getString(output, "providerOutcome");
-
-    return (
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge className="capitalize" variant={getStatusBadgeVariant(span.status)}>
-            {span.status}
-          </Badge>
-          {providerOutcome ? <Badge variant="outline">{providerOutcome}</Badge> : null}
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-3">
-          <SummaryItem label="First Token" value={formatTimestamp(getString(output, "firstTokenAt"))} />
-          <SummaryItem label="Finish Reason" value={getString(output, "finishReason") ?? "--"} />
-          <SummaryItem label="Content Length" value={getNumber(output, "contentLength") === null ? "--" : String(getNumber(output, "contentLength"))} />
-        </div>
+      <div className="space-y-2">
+        <SectionLabel>Forbidden Moves</SectionLabel>
+        <ReasonBadges reasons={mustAvoid} />
       </div>
-    );
-  }
 
-  if (span.stage === "soul_runtime" || span.stage === "soul_decision") {
-    const appraisal = asRecord(output?.appraisal);
-    const protectiveDecision = asRecord(output?.protectiveDecision);
-    const stanceDecision = asRecord(output?.stanceDecision);
-    const signalDrivers = asRecordArray(output?.signalDrivers);
-    const effectiveDriveOrder = asStringArray(output?.effectiveDriveOrder);
-    const protectiveReasons = asStringArray(protectiveDecision?.reasons);
-    const blocked = asStringArray(stanceDecision?.blocked);
-
-    return (
-      <div className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <SummaryItem label="Intent" value={formatToken(getString(appraisal, "userIntent"))} />
-          <SummaryItem label="Emotional Load" value={formatToken(getString(appraisal, "emotionalLoad"))} />
-          <SummaryItem label="Vulnerability" value={formatToken(getString(appraisal, "vulnerability"))} />
-          <SummaryItem label="Detected Emotion" value={formatToken(getString(appraisal, "detectedEmotion"))} />
-          <SummaryItem label="Protective" value={getNumber(protectiveDecision, "level") === null ? "--" : `L${getNumber(protectiveDecision, "level")}`} />
-          <SummaryItem label="Primary Stance" value={formatToken(getString(stanceDecision, "primary"))} />
-          <SummaryItem label="Needs Comfort" value={formatBoolean(getBoolean(appraisal, "needsComfort"))} />
-          <SummaryItem label="Ready For Progress" value={formatBoolean(getBoolean(appraisal, "readyForProgress"))} />
-        </div>
-
-        <div className="space-y-2">
-          <SectionLabel>Protective Reasons</SectionLabel>
-          <ReasonBadges reasons={protectiveReasons} />
-        </div>
-
-        <div className="space-y-2">
-          <SectionLabel>Effective Drives</SectionLabel>
-          <ReasonBadges reasons={effectiveDriveOrder} />
-        </div>
-
-        {blocked.length > 0 ? (
-          <div className="space-y-2">
-            <SectionLabel>Blocked Moves</SectionLabel>
-            <ReasonBadges reasons={blocked} />
-          </div>
-        ) : null}
-
-        <div className="space-y-2">
-          <SectionLabel>Signal Drivers</SectionLabel>
-          <SignalDriverBadges signals={signalDrivers} />
-        </div>
+      <div className="space-y-2">
+        <SectionLabel>Render Hints</SectionLabel>
+        <ReasonBadges reasons={renderHints} />
       </div>
-    );
-  }
 
-  return null;
+      <div className="space-y-2">
+        <SectionLabel>Voice Hints</SectionLabel>
+        <ReasonBadges reasons={voiceHints} />
+      </div>
+
+      <div className="space-y-2">
+        <SectionLabel>UI Hints</SectionLabel>
+        <ReasonBadges reasons={uiHints} />
+      </div>
+
+      <div className="space-y-2">
+        <SectionLabel>Signal Drivers</SectionLabel>
+        <SignalDriverBadges signals={signalDrivers} />
+      </div>
+    </div>
+  );
+}
+
+function PromptCompileSummary({ output }: SpanSummaryProps) {
+  const promptSections = asRecordArray(output?.promptSections);
+  const channels = asStringArray(output?.compiledExpressionChannels);
+
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <SummaryItem label="Prompt Length" value={getNumber(output, "systemPromptLength") === null ? "--" : String(getNumber(output, "systemPromptLength"))} />
+        <SummaryItem label="Sections" value={getNumber(output, "promptSectionCount") === null ? "--" : String(getNumber(output, "promptSectionCount"))} />
+        <SummaryItem
+          label="Working Memory Items"
+          value={getNumber(output, "workingMemoryCount") === null ? "--" : String(getNumber(output, "workingMemoryCount"))}
+        />
+        <SummaryItem label="Expression Channels" value={channels.length > 0 ? channels.join(", ") : "--"} />
+      </div>
+
+      <InsightList
+        items={promptSections.map((section, index) => ({
+          id: `${getString(section, "key") ?? "section"}-${index}`,
+          label: formatToken(getString(section, "key")),
+          content: getString(section, "title") ?? "--",
+          meta: getNumber(section, "bodyLength") === null ? undefined : `${getNumber(section, "bodyLength")} chars`,
+        }))}
+        title="Prompt Sections"
+      />
+    </div>
+  );
+}
+
+function ProviderStreamSummary({ span, output }: SpanSummaryProps) {
+  const providerOutcome = getString(output, "providerOutcome");
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge className="capitalize" variant={getStatusBadgeVariant(span.status)}>
+          {span.status}
+        </Badge>
+        {providerOutcome ? <Badge variant="outline">{providerOutcome}</Badge> : null}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <SummaryItem label="First Token" value={formatTimestamp(getString(output, "firstTokenAt"))} />
+        <SummaryItem label="Finish Reason" value={getString(output, "finishReason") ?? "--"} />
+        <SummaryItem label="Content Length" value={getNumber(output, "contentLength") === null ? "--" : String(getNumber(output, "contentLength"))} />
+      </div>
+    </div>
+  );
+}
+
+function SoulSummary({ output }: SpanSummaryProps) {
+  const appraisal = asRecord(output?.appraisal);
+  const protectiveDecision = asRecord(output?.protectiveDecision);
+  const stanceDecision = asRecord(output?.stanceDecision);
+  const signalDrivers = asRecordArray(output?.signalDrivers);
+  const effectiveDriveOrder = asStringArray(output?.effectiveDriveOrder);
+  const protectiveReasons = asStringArray(protectiveDecision?.reasons);
+  const blocked = asStringArray(stanceDecision?.blocked);
+
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <SummaryItem label="Intent" value={formatToken(getString(appraisal, "userIntent"))} />
+        <SummaryItem label="Emotional Load" value={formatToken(getString(appraisal, "emotionalLoad"))} />
+        <SummaryItem label="Vulnerability" value={formatToken(getString(appraisal, "vulnerability"))} />
+        <SummaryItem label="Detected Emotion" value={formatToken(getString(appraisal, "detectedEmotion"))} />
+        <SummaryItem label="Protective" value={getNumber(protectiveDecision, "level") === null ? "--" : `L${getNumber(protectiveDecision, "level")}`} />
+        <SummaryItem label="Primary Stance" value={formatToken(getString(stanceDecision, "primary"))} />
+        <SummaryItem label="Needs Comfort" value={formatBoolean(getBoolean(appraisal, "needsComfort"))} />
+        <SummaryItem label="Ready For Progress" value={formatBoolean(getBoolean(appraisal, "readyForProgress"))} />
+      </div>
+
+      <div className="space-y-2">
+        <SectionLabel>Protective Reasons</SectionLabel>
+        <ReasonBadges reasons={protectiveReasons} />
+      </div>
+
+      <div className="space-y-2">
+        <SectionLabel>Effective Drives</SectionLabel>
+        <ReasonBadges reasons={effectiveDriveOrder} />
+      </div>
+
+      {blocked.length > 0 ? (
+        <div className="space-y-2">
+          <SectionLabel>Blocked Moves</SectionLabel>
+          <ReasonBadges reasons={blocked} />
+        </div>
+      ) : null}
+
+      <div className="space-y-2">
+        <SectionLabel>Signal Drivers</SectionLabel>
+        <SignalDriverBadges signals={signalDrivers} />
+      </div>
+    </div>
+  );
+}
+
+function SpanSummary({ span }: { span: RuntimeSpan }) {
+  const props: SpanSummaryProps = {
+    span,
+    input: asRecord(span.input),
+    output: asRecord(span.output),
+    error: asRecord(span.error),
+  };
+
+  switch (span.stage) {
+    case "signal_normalization":
+      return <SignalNormalizationSummary {...props} />;
+    case "retrieval_signals":
+      return <RetrievalSignalsSummary {...props} />;
+    case "temporal_recall":
+      return <TemporalRecallSummary {...props} />;
+    case "graph_recall":
+      return <GraphRecallSummary {...props} />;
+    case "knowledge_recall":
+      return <KnowledgeRecallSummary {...props} />;
+    case "working_memory_build":
+      return <WorkingMemorySummary {...props} />;
+    case "tool_call":
+      return <ToolCallSummary {...props} />;
+    case "response_spec_build":
+      return <ResponseSpecSummary {...props} />;
+    case "prompt_compile":
+      return <PromptCompileSummary {...props} />;
+    case "provider_stream":
+      return <ProviderStreamSummary {...props} />;
+    case "soul_runtime":
+    case "soul_decision":
+      return <SoulSummary {...props} />;
+    default:
+      return null;
+  }
 }
 
 function SpanCard({ span }: { span: RuntimeSpan }) {
@@ -780,7 +809,7 @@ function RuntimeTimelinePage({ conversationId, initialTurnId = null }: Props) {
 
   const turnsQuery = useQuery({
     queryKey: ["runtime-turns", conversationId],
-    queryFn: async () => api.runtime.listTurns({ conversationId }),
+    queryFn: () => api.runtime.listTurns({ conversationId }),
     refetchInterval: (query) => {
       const turns = query.state.data;
       return turns?.some((turn) => turn.status === "running") ? 1000 : false;
@@ -806,7 +835,8 @@ function RuntimeTimelinePage({ conversationId, initialTurnId = null }: Props) {
   const spansQuery = useQuery({
     enabled: selectedTurnId !== null,
     queryKey: ["runtime-spans", selectedTurnId],
-    queryFn: async () => (selectedTurnId === null ? [] : parseArray(runtimeSpanSchema, await api.runtime.listTurnSpans({ turnId: selectedTurnId }))),
+    queryFn: async () =>
+      selectedTurnId === null ? [] : Schema.decodeUnknownSync(Schema.Array(runtimeSpanSchema))(await api.runtime.listTurnSpans({ turnId: selectedTurnId })),
     refetchInterval: selectedTurn?.status === "running" ? 1000 : false,
   });
 

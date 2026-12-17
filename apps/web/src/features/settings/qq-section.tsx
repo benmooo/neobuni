@@ -4,18 +4,17 @@ import { Card, CardContent } from "@neobuni/ui/components/card";
 import { Input } from "@neobuni/ui/components/input";
 import { Switch } from "@neobuni/ui/components/switch";
 import { useForm } from "@tanstack/react-form";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Schema } from "effect";
 
 import { FormFieldBlock, FormToggleField } from "@/components/form/FormFieldBlock";
 import { api } from "@/lib/api";
-import { readValidationMessage, schemaValidation } from "@/lib/form-errors";
-import { checkAgainst, mutableArray, parse, Schema, trimmedString } from "@/lib/schema";
+import { fieldError, schemaValidation, validateInput } from "@/lib/form";
 
 import { getMessagingPlatformDescription, messagingSettingsCopy } from "./messaging-settings-copy";
-import { clientIdSchema, stripClientId, targetAliasSchema, targetIdSchema, targetLabelSchema } from "./messaging-settings-model";
+import { clientIdSchema, getMessagingConfigSourceLabel, stripClientId, targetAliasSchema, targetIdSchema, targetLabelSchema } from "./messaging-settings-model";
 import { TargetsField } from "./messaging-targets-field";
-import { FieldHint, getMutationErrorMessage, Section, SummaryChip } from "./shared";
+import { FieldHint, Section, SummaryChip, useFormMutation } from "./shared";
 
 const qqTargetFormSchema = Schema.Struct({
   alias: targetAliasSchema,
@@ -25,18 +24,10 @@ const qqTargetFormSchema = Schema.Struct({
   enabled: Schema.Boolean,
 });
 
-type QqTargetFormValue = (typeof qqTargetFormSchema)["Type"];
+type QqTargetFormValue = typeof qqTargetFormSchema.Type;
 type QqTargetDraft = QqTargetFormValue & {
   clientId: string;
 };
-
-interface QqFormValue {
-  appId: string;
-  appSecret: string;
-  baseUrl: string;
-  enabled: boolean;
-  targets: QqTargetDraft[];
-}
 
 interface QqTargetTypeOption {
   hint: string;
@@ -65,20 +56,22 @@ const qqTargetDraftSchema = Schema.Struct({
   clientId: clientIdSchema,
 });
 
-const qqFormSchema = checkAgainst(
-  Schema.Struct({
-    enabled: Schema.Boolean,
-    appId: trimmedString({ max: 200 }),
-    appSecret: trimmedString({ max: 400 }),
-    baseUrl: trimmedString({ max: 500 }),
-    targets: mutableArray(qqTargetDraftSchema).check(Schema.isMaxLength(100)),
-  }),
-  qqConfigInputSchema,
-  (value) => ({
-    ...value,
-    targets: value.targets.map(stripClientId),
-  })
+const qqFormSchema = Schema.Struct({
+  enabled: Schema.Boolean,
+  appId: Schema.Trim.check(Schema.isMaxLength(200)),
+  appSecret: Schema.Trim.check(Schema.isMaxLength(400)),
+  baseUrl: Schema.Trim.check(Schema.isMaxLength(500)),
+  targets: Schema.mutable(Schema.Array(qqTargetDraftSchema)).check(Schema.isMaxLength(100)),
+}).check(
+  Schema.makeFilter((value) =>
+    validateInput(qqConfigInputSchema, {
+      ...value,
+      targets: value.targets.map(stripClientId),
+    })
+  )
 );
+
+type QqFormValue = typeof qqFormSchema.Type;
 
 const createDraftTarget = (input?: Partial<QqTargetFormValue>): QqTargetDraft => ({
   clientId: crypto.randomUUID(),
@@ -91,17 +84,7 @@ const createDraftTarget = (input?: Partial<QqTargetFormValue>): QqTargetDraft =>
 
 const toDraftTargets = (targets: readonly QqTargetFormValue[]) => targets.map((target) => createDraftTarget(target));
 
-const fetchQqConfig = async () => parse(qqConfigSchema, await api.config.messaging.qq.get());
-
-const getQqSourceLabel = (source: QqConfigSource) => {
-  if (source === "database") {
-    return "数据库";
-  }
-  if (source === "env") {
-    return "环境变量回退";
-  }
-  return "未配置";
-};
+const fetchQqConfig = async () => Schema.decodeUnknownSync(qqConfigSchema)(await api.config.messaging.qq.get());
 
 function QqSection() {
   const queryClient = useQueryClient();
@@ -139,8 +122,7 @@ function QqSection() {
 }
 
 function QqConfigForm({ source, initialValue, onSaved }: { source: QqConfigSource; initialValue: QqFormValue; onSaved: () => void }) {
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const save = useMutation({
+  const { onSubmit, submitError } = useFormMutation({
     mutationFn: async (value: QqFormValue) => {
       await api.config.messaging.qq.put({
         enabled: value.enabled,
@@ -156,21 +138,13 @@ function QqConfigForm({ source, initialValue, onSaved }: { source: QqConfigSourc
   const form = useForm({
     defaultValues: initialValue,
     ...schemaValidation(qqFormSchema),
-    onSubmit: async ({ value }) => {
-      setSubmitError(null);
-
-      try {
-        await save.mutateAsync(value);
-      } catch (error) {
-        setSubmitError(getMutationErrorMessage(error));
-      }
-    },
+    onSubmit,
   });
 
   return (
     <Section description={QQ_SECTION_DESCRIPTION} title="QQ 集成">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <SummaryChip label="来源" value={getQqSourceLabel(source)} />
+        <SummaryChip label="来源" value={getMessagingConfigSourceLabel(source)} />
         <SummaryChip label="发送状态" value={form.state.values.enabled ? "已启用" : "未启用"} />
         <SummaryChip label={messagingSettingsCopy.targetCountLabel} value={`${form.state.values.targets.length}`} />
       </div>
@@ -192,7 +166,7 @@ function QqConfigForm({ source, initialValue, onSaved }: { source: QqConfigSourc
       >
         <form.Field name="appId">
           {(field) => (
-            <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="App ID">
+            <FormFieldBlock error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} label="App ID">
               <Input
                 onBlur={field.handleBlur}
                 onChange={(event) => field.handleChange(event.target.value)}
@@ -205,7 +179,7 @@ function QqConfigForm({ source, initialValue, onSaved }: { source: QqConfigSourc
 
         <form.Field name="appSecret">
           {(field) => (
-            <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="App Secret">
+            <FormFieldBlock error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} label="App Secret">
               <Input
                 onBlur={field.handleBlur}
                 onChange={(event) => field.handleChange(event.target.value)}
@@ -219,7 +193,7 @@ function QqConfigForm({ source, initialValue, onSaved }: { source: QqConfigSourc
 
         <form.Field name="baseUrl">
           {(field) => (
-            <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="Base URL（可选）">
+            <FormFieldBlock error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} label="Base URL（可选）">
               <Input
                 onBlur={field.handleBlur}
                 onChange={(event) => field.handleChange(event.target.value)}
@@ -244,7 +218,7 @@ function QqConfigForm({ source, initialValue, onSaved }: { source: QqConfigSourc
               aliasPlaceholder="daily_sync"
               createTarget={createDraftTarget}
               emptyFollowUp="目标别名"
-              error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null}
+              error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null}
               inputs={[
                 {
                   key: "targetId",

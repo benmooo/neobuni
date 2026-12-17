@@ -1,20 +1,21 @@
-import * as k from "./schema-kit";
-export const qqTargetTypeSchema = k.csv("group_openid,user_openid");
-export const qqMessagePayloadSchema = k.struct({
-  type: k.literal("text"),
-  text: k.t(20_000),
+import { toolDefinition } from "@tanstack/ai";
+import { Schema } from "effect";
+
+export const qqTargetTypeSchema = Schema.Literals(["group_openid", "user_openid"]);
+export const qqMessagePayloadSchema = Schema.Struct({
+  type: Schema.Literal("text"),
+  text: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(20_000)),
 });
-export const sendQqMessageInputSchema = k.issues(
-  {
-    targetAlias: k.opt(k.t(120)),
-    targetType: k.opt(qqTargetTypeSchema),
-    targetId: k.opt(k.t(300)),
-    message: qqMessagePayloadSchema,
-    eventId: k.opt(k.t(300)),
-    msgId: k.opt(k.t(300)),
-    msgSeq: k.opt(k.int(1, 10_000)),
-  },
-  (value) => {
+export const sendQqMessageInputSchema = Schema.Struct({
+  targetAlias: Schema.optional(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120))),
+  targetType: Schema.optional(qqTargetTypeSchema),
+  targetId: Schema.optional(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(300))),
+  message: qqMessagePayloadSchema,
+  eventId: Schema.optional(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(300))),
+  msgId: Schema.optional(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(300))),
+  msgSeq: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(10_000))),
+}).check(
+  Schema.makeFilter((value) => {
     const problems: { path: PropertyKey[]; issue: string }[] = [];
     if (value.targetType && !value.targetId) {
       problems.push({
@@ -29,28 +30,28 @@ export const sendQqMessageInputSchema = k.issues(
       });
     }
     return problems.length > 0 ? problems : undefined;
-  }
+  })
 );
-export const sendQqMessageOutputSchema = k.struct({
-  delivered: k.bool,
-  messageId: k.nul(k.t()),
-  target: k.struct({
-    alias: k.nul(k.t()),
+export const sendQqMessageOutputSchema = Schema.Struct({
+  delivered: Schema.Boolean,
+  messageId: Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1))),
+  target: Schema.Struct({
+    alias: Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1))),
     targetType: qqTargetTypeSchema,
-    targetId: k.t(),
+    targetId: Schema.Trim.check(Schema.isMinLength(1)),
   }),
-  deliveryMode: k.csv("active,passive"),
-  messageType: k.csv("text"),
-  preview: k.t(),
+  deliveryMode: Schema.Literals(["active", "passive"]),
+  messageType: Schema.Literals(["text"]),
+  preview: Schema.Trim.check(Schema.isMinLength(1)),
 });
-export const sendQqMessageDef = k.tool({
+export const sendQqMessageDef = toolDefinition({
   name: "send_qq_message",
   description:
     "Send a text message to a QQ single chat or QQ group through the configured QQ bot integration. Use targetAlias when available, or pass an explicit targetType plus targetId. eventId/msgId/msgSeq can be provided for passive reply delivery.",
-  inputSchema: sendQqMessageInputSchema,
-  outputSchema: sendQqMessageOutputSchema,
+  inputSchema: Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(sendQqMessageInputSchema)),
+  outputSchema: Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(sendQqMessageOutputSchema)),
 });
-export type QqMessagePayload = k.Infer<typeof qqMessagePayloadSchema>;
-export type QqTargetType = k.Infer<typeof qqTargetTypeSchema>;
-export type SendQqMessageInput = k.Infer<typeof sendQqMessageInputSchema>;
-export type SendQqMessageOutput = k.Infer<typeof sendQqMessageOutputSchema>;
+export type QqMessagePayload = typeof qqMessagePayloadSchema.Type;
+export type QqTargetType = typeof qqTargetTypeSchema.Type;
+export type SendQqMessageInput = typeof sendQqMessageInputSchema.Type;
+export type SendQqMessageOutput = typeof sendQqMessageOutputSchema.Type;

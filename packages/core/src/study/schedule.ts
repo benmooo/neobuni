@@ -18,9 +18,9 @@ interface PlannedStudySession {
 interface ScheduleStudySessionsInput {
   config: StudyGoalConfig;
   days: number;
-  existingSessions?: Pick<StudySession, "planNodeId" | "status">[];
+  existingSessions?: readonly Pick<StudySession, "planNodeId" | "status">[];
   maxNewPerDay?: number;
-  nodes: StudyPlanNode[];
+  nodes: readonly StudyPlanNode[];
   startDate: string;
 }
 
@@ -108,7 +108,7 @@ const scheduleStudySessions = (input: ScheduleStudySessionsInput): ScheduleStudy
   return { sessions: scheduled, unscheduledLessonIds: unscheduled };
 };
 
-const countStudyDays = (input: { endDate: string; restDays: number[]; startDate: string }): number => {
+const countStudyDays = (input: { endDate: string; restDays: readonly number[]; startDate: string }): number => {
   let count = 0;
   let cursor = input.startDate;
   while (cursor <= input.endDate) {
@@ -126,13 +126,13 @@ const compareSessions = (left: StudySession, right: StudySession): number =>
 const isStudySessionDue = (session: Pick<StudySession, "scheduledFor" | "status">, nowLocalDateTime: string): boolean =>
   (session.status === "planned" || session.status === "in_progress") && compareLocalDateTime(session.scheduledFor, nowLocalDateTime) <= 0;
 
-const selectNextStudySession = (input: { nowLocalDateTime: string; sessions: StudySession[] }): StudySession | null => {
+const selectNextStudySession = (input: { nowLocalDateTime: string; sessions: readonly StudySession[] }): StudySession | null => {
   const actionable = input.sessions.filter((session) => session.status === "planned" || session.status === "in_progress").sort(compareSessions);
   const due = actionable.find((session) => isStudySessionDue(session, input.nowLocalDateTime));
   return due ?? actionable[0] ?? null;
 };
 
-const groupSessionsByLocalDate = (sessions: StudySession[]): Map<string, StudySession[]> => {
+const groupSessionsByLocalDate = (sessions: readonly StudySession[]): Map<string, StudySession[]> => {
   const grouped = new Map<string, StudySession[]>();
   for (const session of sessions) {
     const localDate = localDateOf(session.scheduledFor);

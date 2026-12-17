@@ -1,5 +1,3 @@
-import type { Infer } from "../../schema";
-
 import { discordMessagingConfigInputSchema, discordMessagingConfigSchema, discordMessagingTargetInputSchema } from "./discord";
 
 const telegramMessagingTargetInputSchema = discordMessagingTargetInputSchema;
@@ -8,6 +6,6 @@ const telegramMessagingConfigSchema = discordMessagingConfigSchema;
 
 export { telegramMessagingConfigInputSchema, telegramMessagingConfigSchema, telegramMessagingTargetInputSchema };
 
-export type TelegramMessagingConfig = Infer<typeof telegramMessagingConfigSchema>;
-export type TelegramMessagingConfigInput = Infer<typeof telegramMessagingConfigInputSchema>;
-export type TelegramMessagingTargetInput = Infer<typeof telegramMessagingTargetInputSchema>;
+export type TelegramMessagingConfig = typeof telegramMessagingConfigSchema.Type;
+export type TelegramMessagingConfigInput = typeof telegramMessagingConfigInputSchema.Type;
+export type TelegramMessagingTargetInput = typeof telegramMessagingTargetInputSchema.Type;

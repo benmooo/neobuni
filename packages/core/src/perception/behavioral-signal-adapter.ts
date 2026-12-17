@@ -53,8 +53,8 @@ const computeInitiativeDropScore = (input: { lengthDropRatio: number; retreating
 
 const adaptBehavioralSignals = (input: {
   latestUserText: string;
-  recentUserTexts: string[];
-  recentRuntimeTurns: RuntimeTurnSignalInput[];
+  recentUserTexts: readonly string[];
+  recentRuntimeTurns: readonly RuntimeTurnSignalInput[];
 }): SignalSet["behavioralSignals"] => {
   const textWindow = uniqueTexts([input.latestUserText, ...input.recentUserTexts]).slice(0, 4);
   const normalizedLatest = normalizeText(input.latestUserText);

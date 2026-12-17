@@ -59,8 +59,11 @@ docs/          Internal workbench/superpowers notes
 
 - **Functional core, imperative shell.** `packages/core` is pure and synchronous.
   Side effects live in `packages/db`, `packages/api` and `apps/server`.
-- **Effect Schema everywhere.** Contracts, persistence codecs, external I/O
-  boundaries and web forms share Effect v4 `Schema`; Zod is removed.
+- **Effect Schema everywhere, directly.** Contracts, persistence codecs,
+  external I/O boundaries and web forms use plain Effect v4 `Schema` values
+  (`Schema.Struct`, checks, `typeof Schema.Type`); Zod and custom schema
+  builder DSLs are removed. `Schema.toStandardSchemaV1` conversions live only
+  at third-party boundaries (oRPC, AI tool definitions, TanStack Router/Form).
 - **Effect Services and Layers.** Database, Auth, ProviderService, integrations
   and workers are `Context.Service` implementations composed by scoped Layers.
   Requests compose one Effect program and run it once at the HTTP/oRPC edge;

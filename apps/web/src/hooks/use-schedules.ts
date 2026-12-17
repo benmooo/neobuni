@@ -1,8 +1,8 @@
 import { scheduleListItemSchema, scheduleSchema, taskRunSchema, taskRunTraceSchema } from "@neobuni/contracts";
 import { useQuery } from "@tanstack/react-query";
+import { Schema } from "effect";
 
 import { api } from "../lib/api";
-import { parse, parseArray } from "../lib/schema";
 
 const SCHEDULES_QUERY_KEY = ["schedules"] as const;
 const TASK_RUNS_QUERY_KEY = ["task-runs"] as const;
@@ -10,7 +10,7 @@ const TASK_RUNS_QUERY_KEY = ["task-runs"] as const;
 function useSchedules() {
   return useQuery({
     queryKey: SCHEDULES_QUERY_KEY,
-    queryFn: async () => parseArray(scheduleListItemSchema, await api.schedules.list()),
+    queryFn: async () => Schema.decodeUnknownSync(Schema.Array(scheduleListItemSchema))(await api.schedules.list()),
     staleTime: 15_000,
   });
 }
@@ -24,7 +24,7 @@ function useScheduleDetail(scheduleId: string | null) {
         throw new Error("Missing schedule id");
       }
 
-      return parse(scheduleSchema, await api.schedules.get({ scheduleId }));
+      return Schema.decodeUnknownSync(scheduleSchema)(await api.schedules.get({ scheduleId }));
     },
     staleTime: 15_000,
   });
@@ -39,7 +39,7 @@ function useScheduleTaskRuns(scheduleId: string | null, limit = 20) {
         throw new Error("Missing schedule id");
       }
 
-      return parseArray(taskRunSchema, await api.schedules.listTaskRuns({ scheduleId, limit }));
+      return Schema.decodeUnknownSync(Schema.Array(taskRunSchema))(await api.schedules.listTaskRuns({ scheduleId, limit }));
     },
     staleTime: 10_000,
   });
@@ -54,7 +54,7 @@ function useTaskRunTrace(taskRunId: string | null) {
         throw new Error("Missing task run id");
       }
 
-      return parse(taskRunTraceSchema, await api.taskRuns.trace({ taskRunId }));
+      return Schema.decodeUnknownSync(taskRunTraceSchema)(await api.taskRuns.trace({ taskRunId }));
     },
     staleTime: 5000,
   });

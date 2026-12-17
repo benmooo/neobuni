@@ -1,22 +1,25 @@
-import * as k from "./schema-kit";
+import { toolDefinition } from "@tanstack/ai";
+import { Schema } from "effect";
+import { urlSchema } from "../platform/common/base";
+
 import * as m from "./web-shared";
-export const extractPageInputSchema = k.struct({
-  url: k.url,
-  instruction: k.t(2000),
-  schema: k.opt(k.dict),
+export const extractPageInputSchema = Schema.Struct({
+  url: urlSchema,
+  instruction: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2000)),
+  schema: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
 });
-export const extractPageOutputSchema = k.struct({
+export const extractPageOutputSchema = Schema.Struct({
   provider: m.webProviderSchema,
   document: m.webPageDocumentSchema,
-  data: k.unk,
-  generatedSchema: k.nul(k.dict),
+  data: Schema.Unknown,
+  generatedSchema: Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown)),
 });
-export const extractPageDef = k.tool({
+export const extractPageDef = toolDefinition({
   name: "extract_page",
   description:
     "Extract structured JSON from a single web page. Use this when the user wants fields, entities, pricing tables, timelines, or other structured information from a URL.",
-  inputSchema: extractPageInputSchema,
-  outputSchema: extractPageOutputSchema,
+  inputSchema: Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(extractPageInputSchema)),
+  outputSchema: Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(extractPageOutputSchema)),
 });
-export type ExtractPageInput = k.Infer<typeof extractPageInputSchema>;
-export type ExtractPageOutput = k.Infer<typeof extractPageOutputSchema>;
+export type ExtractPageInput = typeof extractPageInputSchema.Type;
+export type ExtractPageOutput = typeof extractPageOutputSchema.Type;

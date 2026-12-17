@@ -1,23 +1,26 @@
+import { toolDefinition } from "@tanstack/ai";
+import { Schema } from "effect";
+import { isoDateTimeSchema } from "../platform/common/base";
 import * as news from "./news-shared";
-import * as k from "./schema-kit";
-export const getNewsHeadlinesInputSchema = k.struct({
+
+export const getNewsHeadlinesInputSchema = Schema.Struct({
   sourceId: news.newsSourceIdSchema,
-  count: k.opt(k.int(1, 20)),
+  count: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(20))),
 });
-export const getNewsHeadlinesOutputSchema = k.struct({
+export const getNewsHeadlinesOutputSchema = Schema.Struct({
   provider: news.newsProviderSchema,
   sourceId: news.newsSourceIdSchema,
-  sourceName: k.t(120),
-  updatedTime: k.nul(k.iso),
-  count: k.int(0),
-  items: k.list(news.newsHeadlineSchema),
+  sourceName: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+  updatedTime: Schema.NullOr(isoDateTimeSchema),
+  count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  items: Schema.Array(news.newsHeadlineSchema),
 });
-export const getNewsHeadlinesDef = k.tool({
+export const getNewsHeadlinesDef = toolDefinition({
   name: "get_news_headlines",
   description:
     "Fetch the latest hot headlines from one concrete NewsNow source. Use this when the user already provides the canonical sourceId, such as 'sspai' or 'hackernews', or after resolve_news_source has resolved a named site to a canonical sourceId.",
-  inputSchema: getNewsHeadlinesInputSchema,
-  outputSchema: getNewsHeadlinesOutputSchema,
+  inputSchema: Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(getNewsHeadlinesInputSchema)),
+  outputSchema: Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(getNewsHeadlinesOutputSchema)),
 });
-export type GetNewsHeadlinesInput = k.Infer<typeof getNewsHeadlinesInputSchema>;
-export type GetNewsHeadlinesOutput = k.Infer<typeof getNewsHeadlinesOutputSchema>;
+export type GetNewsHeadlinesInput = typeof getNewsHeadlinesInputSchema.Type;
+export type GetNewsHeadlinesOutput = typeof getNewsHeadlinesOutputSchema.Type;

@@ -1,15 +1,14 @@
 import type { MessagingConfigSource, MessagingTargetType } from "@neobuni/contracts";
+import { Schema } from "effect";
 
-import { Schema, trimmedString } from "@/lib/schema";
-
-const targetAliasSchema = trimmedString({ min: 1, max: 80 }).check(
+const targetAliasSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(80)).check(
   Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, {
     message: "Alias must start with a letter or number and only contain letters, numbers, underscores, or hyphens.",
   })
 );
-const targetLabelSchema = trimmedString({ max: 120 });
-const targetIdSchema = trimmedString({ min: 1, max: 200 });
-const clientIdSchema = Schema.String.check(Schema.isMinLength(1));
+const targetLabelSchema = Schema.Trim.check(Schema.isMaxLength(120));
+const targetIdSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200));
+const clientIdSchema = Schema.NonEmptyString;
 
 const messagingTargetFormSchema = Schema.Struct({
   alias: targetAliasSchema,
@@ -25,8 +24,8 @@ const messagingTargetDraftSchema = Schema.Struct({
   clientId: clientIdSchema,
 });
 
-type MessagingTargetFormValue = (typeof messagingTargetFormSchema)["Type"];
-type MessagingTargetDraft = (typeof messagingTargetDraftSchema)["Type"];
+type MessagingTargetFormValue = typeof messagingTargetFormSchema.Type;
+type MessagingTargetDraft = typeof messagingTargetDraftSchema.Type;
 
 const cloneMetadata = (metadata?: Record<string, unknown>) => ({
   ...metadata,

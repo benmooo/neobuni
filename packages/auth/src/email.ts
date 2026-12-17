@@ -141,16 +141,21 @@ const sendEmail = async (
 ) => {
   const resend = getResendClient(config);
 
-  const result = await resend.emails.send({
-    from: getFromEmail(config),
-    to: input.to,
-    subject: input.subject,
-    html: input.html,
-    text: input.text,
-  });
+  let result: Awaited<ReturnType<typeof resend.emails.send>>;
+  try {
+    result = await resend.emails.send({
+      from: getFromEmail(config),
+      to: input.to,
+      subject: input.subject,
+      html: input.html,
+      text: input.text,
+    });
+  } catch (cause) {
+    throw new AuthError({ operation: "authEmail", message: "Failed to send auth email", cause });
+  }
 
   if (result.error) {
-    throw new AuthError({ operation: "authEmail", message: `Failed to send auth email: ${result.error.message}` });
+    throw new AuthError({ operation: "authEmail", message: `Failed to send auth email: ${result.error.message}`, cause: result.error });
   }
 
   return result.data;

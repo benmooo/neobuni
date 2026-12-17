@@ -4,7 +4,7 @@ import { buildSoulRuntimePrompt, type SoulRuntimeState } from "../soul/soul-runt
 
 interface PromptRecalledMemory {
   content: string;
-  keywords: string[];
+  keywords: readonly string[];
   type: string;
 }
 
@@ -12,16 +12,16 @@ interface SystemPromptContext {
   aiName: string;
   expressionSet?: CompiledExpressionSet;
   goalContext?: GoalPromptContext;
-  memories?: PromptRecalledMemory[];
+  memories?: readonly PromptRecalledMemory[];
   soulRuntime?: SoulRuntimeState;
   userName: string;
   userPersona: string;
   workingMemory?: WorkingMemory;
 }
 
-const formatMemories = (memories: PromptRecalledMemory[]): string => memories.map((memory) => `- [${memory.type}] ${memory.content}`).join("\n");
+const formatMemories = (memories: readonly PromptRecalledMemory[]): string => memories.map((memory) => `- [${memory.type}] ${memory.content}`).join("\n");
 
-const formatWorkingMemorySection = (title: string, items: Array<{ content: string }>) =>
+const formatWorkingMemorySection = (title: string, items: readonly { content: string }[]) =>
   items.length > 0 ? `${title}:\n${items.map((item) => `- ${item.content}`).join("\n")}` : "";
 
 const formatWorkingMemory = (workingMemory: WorkingMemory) => {

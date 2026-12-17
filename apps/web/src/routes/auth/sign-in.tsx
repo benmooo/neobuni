@@ -4,26 +4,25 @@ import { toast } from "@neobuni/ui/components/sonner";
 import { Spinner } from "@neobuni/ui/components/spinner";
 import { useForm } from "@tanstack/react-form";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
-
+import { Schema } from "effect";
 import { AuthField } from "@/components/auth/AuthField";
 import { AuthFooter, AuthNotice, authInlineLinkClassName, authPrimaryActionClassName } from "@/components/auth/auth-ui";
 import { authClient } from "@/lib/auth-client";
 import { resolveSignInFailureToast } from "@/lib/auth-flow";
-import { readValidationMessage, schemaValidation } from "@/lib/form-errors";
-import { boundedString, emailSchema, optional, Schema, toFormSchema } from "@/lib/schema";
+import { emailSchema, fieldError, schemaValidation } from "@/lib/form";
 
 const signInSchema = Schema.Struct({
   email: emailSchema(),
-  password: boundedString({ min: 1, message: "请输入密码。" }),
+  password: Schema.String.check(Schema.isMinLength(1, { message: "请输入密码。" })),
 });
 
 const signInSearchSchema = Schema.Struct({
-  registered: optional(Schema.String),
-  reset: optional(Schema.String),
+  registered: Schema.optional(Schema.String),
+  reset: Schema.optional(Schema.String),
 });
 
 export const Route = createFileRoute("/auth/sign-in")({
-  validateSearch: toFormSchema(signInSearchSchema),
+  validateSearch: Schema.toStandardSchemaV1(signInSearchSchema),
   beforeLoad: async () => {
     const session = await authClient.getSession();
 
@@ -82,7 +81,7 @@ function SignInPage() {
       >
         <form.Field name="email">
           {(field) => (
-            <AuthField error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} htmlFor={field.name} label="邮箱">
+            <AuthField error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} htmlFor={field.name} label="邮箱">
               <Input
                 autoComplete="email"
                 className="h-12"
@@ -99,12 +98,7 @@ function SignInPage() {
 
         <form.Field name="password">
           {(field) => (
-            <AuthField
-              error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null}
-              hint="private"
-              htmlFor={field.name}
-              label="密码"
-            >
+            <AuthField error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} hint="private" htmlFor={field.name} label="密码">
               <Input
                 autoComplete="current-password"
                 className="h-12"

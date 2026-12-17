@@ -4,18 +4,17 @@ import { Card, CardContent } from "@neobuni/ui/components/card";
 import { Input } from "@neobuni/ui/components/input";
 import { Switch } from "@neobuni/ui/components/switch";
 import { useForm } from "@tanstack/react-form";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Schema } from "effect";
 
 import { FormFieldBlock, FormToggleField } from "@/components/form/FormFieldBlock";
 import { api } from "@/lib/api";
-import { readValidationMessage, schemaValidation } from "@/lib/form-errors";
-import { checkAgainst, mutableArray, parse, Schema, trimmedString } from "@/lib/schema";
+import { fieldError, schemaValidation, validateInput } from "@/lib/form";
 
 import { getMessagingPlatformDescription, messagingSettingsCopy } from "./messaging-settings-copy";
-import { clientIdSchema, stripClientId, targetAliasSchema, targetIdSchema, targetLabelSchema } from "./messaging-settings-model";
+import { clientIdSchema, getMessagingConfigSourceLabel, stripClientId, targetAliasSchema, targetIdSchema, targetLabelSchema } from "./messaging-settings-model";
 import { TargetsField } from "./messaging-targets-field";
-import { FieldHint, getMutationErrorMessage, Section, SummaryChip } from "./shared";
+import { FieldHint, Section, SummaryChip, useFormMutation } from "./shared";
 
 const feishuTargetFormSchema = Schema.Struct({
   alias: targetAliasSchema,
@@ -25,18 +24,10 @@ const feishuTargetFormSchema = Schema.Struct({
   enabled: Schema.Boolean,
 });
 
-type FeishuTargetFormValue = (typeof feishuTargetFormSchema)["Type"];
+type FeishuTargetFormValue = typeof feishuTargetFormSchema.Type;
 type FeishuTargetDraft = FeishuTargetFormValue & {
   clientId: string;
 };
-
-interface FeishuFormValue {
-  appId: string;
-  appSecret: string;
-  baseUrl: string;
-  enabled: boolean;
-  targets: FeishuTargetDraft[];
-}
 
 interface FeishuReceiveIdTypeOption {
   hint: string;
@@ -60,20 +51,22 @@ const feishuTargetDraftSchema = Schema.Struct({
   clientId: clientIdSchema,
 });
 
-const feishuFormSchema = checkAgainst(
-  Schema.Struct({
-    enabled: Schema.Boolean,
-    appId: trimmedString({ max: 200 }),
-    appSecret: trimmedString({ max: 400 }),
-    baseUrl: trimmedString({ max: 500 }),
-    targets: mutableArray(feishuTargetDraftSchema).check(Schema.isMaxLength(100)),
-  }),
-  feishuConfigInputSchema,
-  (value) => ({
-    ...value,
-    targets: value.targets.map(stripClientId),
-  })
+const feishuFormSchema = Schema.Struct({
+  enabled: Schema.Boolean,
+  appId: Schema.Trim.check(Schema.isMaxLength(200)),
+  appSecret: Schema.Trim.check(Schema.isMaxLength(400)),
+  baseUrl: Schema.Trim.check(Schema.isMaxLength(500)),
+  targets: Schema.mutable(Schema.Array(feishuTargetDraftSchema)).check(Schema.isMaxLength(100)),
+}).check(
+  Schema.makeFilter((value) =>
+    validateInput(feishuConfigInputSchema, {
+      ...value,
+      targets: value.targets.map(stripClientId),
+    })
+  )
 );
+
+type FeishuFormValue = typeof feishuFormSchema.Type;
 
 const createDraftTarget = (input?: Partial<FeishuTargetFormValue>): FeishuTargetDraft => ({
   clientId: crypto.randomUUID(),
@@ -86,17 +79,7 @@ const createDraftTarget = (input?: Partial<FeishuTargetFormValue>): FeishuTarget
 
 const toDraftTargets = (targets: readonly FeishuTargetFormValue[]) => targets.map((target) => createDraftTarget(target));
 
-const fetchFeishuConfig = async () => parse(feishuConfigSchema, await api.config.messaging.feishu.get());
-
-const getFeishuSourceLabel = (source: FeishuConfigSource) => {
-  if (source === "database") {
-    return "数据库";
-  }
-  if (source === "env") {
-    return "环境变量回退";
-  }
-  return "未配置";
-};
+const fetchFeishuConfig = async () => Schema.decodeUnknownSync(feishuConfigSchema)(await api.config.messaging.feishu.get());
 
 function FeishuSection() {
   const queryClient = useQueryClient();
@@ -134,8 +117,7 @@ function FeishuSection() {
 }
 
 function FeishuConfigForm({ source, initialValue, onSaved }: { source: FeishuConfigSource; initialValue: FeishuFormValue; onSaved: () => void }) {
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const save = useMutation({
+  const { onSubmit, submitError } = useFormMutation({
     mutationFn: async (value: FeishuFormValue) => {
       await api.config.messaging.feishu.put({
         enabled: value.enabled,
@@ -151,21 +133,13 @@ function FeishuConfigForm({ source, initialValue, onSaved }: { source: FeishuCon
   const form = useForm({
     defaultValues: initialValue,
     ...schemaValidation(feishuFormSchema),
-    onSubmit: async ({ value }) => {
-      setSubmitError(null);
-
-      try {
-        await save.mutateAsync(value);
-      } catch (error) {
-        setSubmitError(getMutationErrorMessage(error));
-      }
-    },
+    onSubmit,
   });
 
   return (
     <Section description={FEISHU_SECTION_DESCRIPTION} title="Feishu 集成">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <SummaryChip label="来源" value={getFeishuSourceLabel(source)} />
+        <SummaryChip label="来源" value={getMessagingConfigSourceLabel(source)} />
         <SummaryChip label="发送状态" value={form.state.values.enabled ? "已启用" : "未启用"} />
         <SummaryChip label={messagingSettingsCopy.targetCountLabel} value={`${form.state.values.targets.length}`} />
       </div>
@@ -182,7 +156,7 @@ function FeishuConfigForm({ source, initialValue, onSaved }: { source: FeishuCon
       >
         <form.Field name="appId">
           {(field) => (
-            <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="App ID">
+            <FormFieldBlock error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} label="App ID">
               <Input onBlur={field.handleBlur} onChange={(event) => field.handleChange(event.target.value)} placeholder="cli_xxx" value={field.state.value} />
             </FormFieldBlock>
           )}
@@ -190,7 +164,7 @@ function FeishuConfigForm({ source, initialValue, onSaved }: { source: FeishuCon
 
         <form.Field name="appSecret">
           {(field) => (
-            <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="App Secret">
+            <FormFieldBlock error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} label="App Secret">
               <Input
                 onBlur={field.handleBlur}
                 onChange={(event) => field.handleChange(event.target.value)}
@@ -204,7 +178,7 @@ function FeishuConfigForm({ source, initialValue, onSaved }: { source: FeishuCon
 
         <form.Field name="baseUrl">
           {(field) => (
-            <FormFieldBlock error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null} label="Base URL（可选）">
+            <FormFieldBlock error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null} label="Base URL（可选）">
               <Input
                 onBlur={field.handleBlur}
                 onChange={(event) => field.handleChange(event.target.value)}
@@ -229,7 +203,7 @@ function FeishuConfigForm({ source, initialValue, onSaved }: { source: FeishuCon
               aliasPlaceholder="daily_sync"
               createTarget={createDraftTarget}
               emptyFollowUp="群聊或会话别名"
-              error={field.state.meta.isTouched ? readValidationMessage(field.state.meta.errors) : null}
+              error={field.state.meta.isTouched ? fieldError(field.state.meta.errors) : null}
               inputs={[
                 {
                   key: "receiveId",

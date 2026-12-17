@@ -13,13 +13,14 @@ import {
   successCriterionSchema,
 } from "@neobuni/contracts";
 import { and, desc, eq } from "drizzle-orm";
+import { Schema } from "effect";
 
 import { firstById, insertOne, many, updateWhere } from "../repo-helpers";
 import { commitmentsTable, goalsTable } from "../schema";
-import { arrayOf, decodeValue, encodeJson, jsonStringArraySchema, parseJson } from "../schema-codec";
+import { decodeValue, encodeJson, jsonStringArraySchema, parseJson } from "../schema-codec";
 
-const successCriteriaSchema = arrayOf(successCriterionSchema);
-const goalConstraintsSchema = arrayOf(goalConstraintSchema);
+const successCriteriaSchema = Schema.Array(successCriterionSchema);
+const goalConstraintsSchema = Schema.Array(goalConstraintSchema);
 
 const toGoal = (row: typeof goalsTable.$inferSelect): Goal => {
   const { status, horizon, successCriteriaJson, constraintsJson, autonomyMode, ...rest } = row;

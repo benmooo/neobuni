@@ -1,4 +1,5 @@
-import { defaulted, isoDateTimeString, nullable, refine, Schema, standardSchema, trimmedString } from "../../schema";
+import { Effect, Schema } from "effect";
+import { isoDateTimeSchema } from "../common/base";
 
 const isHttpUrl = (value: string) => {
   try {
@@ -9,30 +10,30 @@ const isHttpUrl = (value: string) => {
   }
 };
 
-const avatarUriSchema = refine(
-  defaulted(trimmedString({ max: 1_000_000 }), ""),
-  (value) => value.length === 0 || value.startsWith("data:image/") || isHttpUrl(value),
-  "Avatar URI must be empty, an http(s) URL, or a data:image URI."
-);
+const avatarUriSchema = Schema.Trim.check(Schema.isMaxLength(1_000_000))
+  .pipe(Schema.withDecodingDefault(Effect.succeed("")))
+  .check(
+    Schema.makeFilter((value) =>
+      value.length === 0 || value.startsWith("data:image/") || isHttpUrl(value) ? undefined : "Avatar URI must be empty, an http(s) URL, or a data:image URI."
+    )
+  );
 
 const agentConfigInputFields = {
-  aiName: trimmedString({ min: 1, max: 80 }),
+  aiName: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
   avatarUri: avatarUriSchema,
-  userName: trimmedString({ min: 1, max: 80 }),
-  userPersona: defaulted(trimmedString({ max: 6000 }), ""),
+  userName: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
+  userPersona: Schema.Trim.check(Schema.isMaxLength(6000)).pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 } satisfies Schema.Struct.Fields;
 
-const agentConfigInputSchema = standardSchema(Schema.Struct(agentConfigInputFields));
+const agentConfigInputSchema = Schema.Struct(agentConfigInputFields);
 
-const agentConfigSchema = standardSchema(
-  Schema.Struct({
-    ...agentConfigInputFields,
-    id: Schema.String,
-    profileId: Schema.String,
-    soulConfigId: nullable(Schema.String),
-    createdAt: isoDateTimeString,
-    updatedAt: isoDateTimeString,
-  })
-);
+const agentConfigSchema = Schema.Struct({
+  ...agentConfigInputFields,
+  id: Schema.String,
+  profileId: Schema.String,
+  soulConfigId: Schema.NullOr(Schema.String),
+  createdAt: isoDateTimeSchema,
+  updatedAt: isoDateTimeSchema,
+});
 
 export { agentConfigInputSchema, agentConfigSchema };

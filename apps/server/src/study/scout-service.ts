@@ -179,7 +179,7 @@ const buildScoutProfile = (input: {
 };
 
 const withExclusions = (query: string): string => `${query} -site:${EXCLUDED_SITE_SUFFIXES.join(" -site:")}`;
-const buildScoutQueries = (input: { allowlist?: string[]; localDate: string; maxQueries?: number; profile: ScoutProfile }): ScoutQuery[] => {
+const buildScoutQueries = (input: { allowlist?: readonly string[]; localDate: string; maxQueries?: number; profile: ScoutProfile }): ScoutQuery[] => {
   const allowlist = input.allowlist && input.allowlist.length > 0 ? input.allowlist : DEFAULT_SITE_ALLOWLIST;
   const topics = input.profile.topics;
   if (topics.length === 0) {
@@ -361,12 +361,20 @@ const rankCandidates = Effect.fn("study.scout.rankCandidates")(function* (input:
     return [];
   }
   const provider = yield* ProviderService;
+  const onRankError = (error: unknown) => Effect.logWarning("Study scout ranking provider failed; using heuristic picks", error).pipe(Effect.as(null));
   const raw = yield* provider
     .createChatCompletion(input.config, buildRankingMessages({ candidates: input.candidates, profile: input.profile }), {
       maxTokens: RANKING_MAX_TOKENS,
       temperature: RANKING_TEMPERATURE,
     })
-    .pipe(Effect.catch(() => Effect.succeed(null)));
+    .pipe(
+      Effect.catchTags({
+        ProviderError: onRankError,
+        ProviderRateLimitError: onRankError,
+        ProviderTimeoutError: onRankError,
+        ValidationError: onRankError,
+      })
+    );
   const decoded = raw === null ? Option.none() : decodeModelJson(rankingResponseSchema, raw);
   if (Option.isNone(decoded)) {
     return heuristicPicks(input.candidates, input.localDate);
@@ -468,9 +476,14 @@ const previewStudyScout = Effect.fn("study.scout.preview")(function* (input: {
   const errors: string[] = [];
   const results: Array<{ items: WebSearchResultItem[]; queryId: string }> = [];
   for (const query of queries) {
+    const onSearchError = (error: unknown) => Effect.succeed({ ok: false as const, message: errorMessage(error) });
     const outcome = yield* web.search({ count: 6, oriQuestion: query.topicLabel, provider, query: query.text }).pipe(
       Effect.map((searchResult) => ({ ok: true as const, searchResult })),
-      Effect.catch((error) => Effect.succeed({ ok: false as const, message: errorMessage(error) }))
+      Effect.catchTags({
+        ProviderError: onSearchError,
+        ProviderRateLimitError: onSearchError,
+        ProviderTimeoutError: onSearchError,
+      })
     );
     if (outcome.ok) {
       results.push({ items: outcome.searchResult.items, queryId: query.id });

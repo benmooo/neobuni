@@ -8,7 +8,7 @@ const BAND_ORDER: MasteryBand[] = ["high", "mid", "low", "studied", "untouched"]
 interface MasteryDistributionProps {
   completed: Set<string>;
   masteryByNode: Map<string, StudyMastery>;
-  nodes: StudyPlanNode[];
+  nodes: readonly StudyPlanNode[];
 }
 
 export function MasteryDistribution({ completed, masteryByNode, nodes }: MasteryDistributionProps) {

@@ -1,4 +1,3 @@
-import type { Infer } from "@neobuni/contracts";
 import { NotFoundError, ValidationError } from "@neobuni/contracts";
 import { appendEvent } from "@neobuni/db";
 import { Effect, Schema } from "effect";
@@ -21,9 +20,9 @@ const executeTool = <A, E, R>(context: ServerToolContext, name: string, effect: 
 const attempt = <A>(run: () => A): Effect.Effect<A, ValidationError> =>
   Effect.try({ try: run, catch: (error) => new ValidationError({ message: error instanceof Error ? error.message : String(error) }) });
 
-const decodeInput = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(schema: S, input: unknown): Effect.Effect<Infer<S>, ValidationError> =>
+const decodeInput = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(schema: S, input: unknown): Effect.Effect<S["Type"], ValidationError> =>
   Schema.decodeUnknownEffect(schema)(input).pipe(
-    Effect.map((value) => value as Infer<S>),
+    Effect.map((value) => value as S["Type"]),
     Effect.mapError((error) => new ValidationError({ message: error instanceof Error ? error.message : String(error) }))
   );
 
@@ -32,7 +31,7 @@ const toolHandler =
     context: ServerToolContext,
     name: string,
     schema: S,
-    handler: (input: Infer<S>) => Effect.Effect<A, E, R>
+    handler: (input: S["Type"]) => Effect.Effect<A, E, R>
   ): ((args: unknown) => Promise<A>) =>
   (args) =>
     executeTool(
@@ -49,7 +48,7 @@ const failNotFound = (resource: string, identifier: string | undefined, message:
 const defineTool = <I extends Schema.Top & Schema.ConstraintDecoder<unknown>, A, E, R, S>(
   context: ServerToolContext,
   def: { readonly name: string; readonly inputSchema: I; readonly server: (execute: (args: unknown) => Promise<A> | A) => S },
-  handler: (input: Infer<I>) => Effect.Effect<A, E, R>
+  handler: (input: I["Type"]) => Effect.Effect<A, E, R>
 ): S => def.server(toolHandler(context, def.name, def.inputSchema, handler));
 
 const appendToolEvent = (context: ServerToolContext, type: string, payload: Record<string, unknown>) =>

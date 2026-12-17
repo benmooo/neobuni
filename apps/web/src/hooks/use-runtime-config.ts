@@ -1,8 +1,8 @@
 import { type RuntimeProviderSummary, runtimeConfigSchema } from "@neobuni/contracts";
 import { useQuery } from "@tanstack/react-query";
+import { Schema } from "effect";
 
 import { api } from "../lib/api";
-import { parse } from "../lib/schema";
 
 const RUNTIME_CONFIG_QUERY_KEY = ["config", "runtime"] as const;
 
@@ -27,7 +27,7 @@ const formatRuntimeProviderSummary = (summary: RuntimeProviderSummary) => {
 function useRuntimeConfig() {
   return useQuery({
     queryKey: RUNTIME_CONFIG_QUERY_KEY,
-    queryFn: async () => parse(runtimeConfigSchema, await api.config.runtime()),
+    queryFn: async () => Schema.decodeUnknownSync(runtimeConfigSchema)(await api.config.runtime()),
     staleTime: 10_000,
   });
 }

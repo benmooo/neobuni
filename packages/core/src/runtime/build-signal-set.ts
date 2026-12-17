@@ -4,11 +4,11 @@ import { adaptBehavioralSignals, adaptEnvironmentalSignals, adaptMemorySignals, 
 
 const buildSignalSet = (input: {
   latestUserText: string;
-  recentUserTexts: string[];
-  unresolvedSlices: MemorySlice[];
-  recentSlices: MemorySlice[];
-  schedules: ScheduleSignalInput[];
-  recentRuntimeTurns: RuntimeTurnSignalInput[];
+  recentUserTexts: readonly string[];
+  unresolvedSlices: readonly MemorySlice[];
+  recentSlices: readonly MemorySlice[];
+  schedules: readonly ScheduleSignalInput[];
+  recentRuntimeTurns: readonly RuntimeTurnSignalInput[];
   effectiveTimezone: string;
   now: string;
 }): SignalSet => ({

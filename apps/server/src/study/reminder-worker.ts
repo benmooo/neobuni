@@ -99,7 +99,15 @@ const deliverText = (
           yield* services.qq.sendMessage(input.profileId, { message, targetAlias: channel.targetAlias });
         }
         return null;
-      }).pipe(Effect.catch((error) => Effect.succeed(`${channel.platform}: ${errorMessage(error)}`))),
+      }).pipe(
+        Effect.catchTags({
+          ConflictError: (error) => Effect.succeed(`${channel.platform}: ${errorMessage(error)}`),
+          DbError: (error) => Effect.succeed(`${channel.platform}: ${errorMessage(error)}`),
+          IntegrationError: (error) => Effect.succeed(`${channel.platform}: ${errorMessage(error)}`),
+          IntegrationTimeoutError: (error) => Effect.succeed(`${channel.platform}: ${errorMessage(error)}`),
+          ValidationError: (error) => Effect.succeed(`${channel.platform}: ${errorMessage(error)}`),
+        })
+      ),
     { concurrency: 1 }
   ).pipe(
     Effect.map((results) => {

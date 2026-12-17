@@ -1,11 +1,12 @@
+import { Effect, Schema } from "effect";
 import * as base from "../platform/common/base";
 import * as runtime from "../runtime/turn";
 import * as schedule from "./schedule";
-import * as k from "./schema-kit";
+
 import * as m from "./task-run";
 
 const f = m.taskRunSchema.fields;
-export const taskRunSummarySchema = k.struct({
+export const taskRunSummarySchema = Schema.Struct({
   id: f.id,
   scheduleId: f.scheduleId,
   status: f.status,
@@ -20,32 +21,25 @@ export const taskRunSummarySchema = k.struct({
   finishedAt: f.finishedAt,
   updatedAt: f.updatedAt,
 });
-export const scheduleListItemSchema = k.struct({
+export const scheduleListItemSchema = Schema.Struct({
   ...schedule.scheduleSchema.fields,
-  latestTaskRun: k.nul(taskRunSummarySchema),
+  latestTaskRun: Schema.NullOr(taskRunSummarySchema),
 });
-export const scheduleParamSchema = k.struct({ scheduleId: base.idSchema });
-const coercedLimit = k.Schema.Unknown.pipe(
-  k.Schema.decodeTo(k.Schema.Finite, {
-    decode: k.SchemaGetter.transform((value: unknown) => {
-      try {
-        return Number(value);
-      } catch {
-        return Number.NaN;
-      }
-    }),
-    encode: k.SchemaGetter.transform((value: number) => value),
-  })
-).check(k.Schema.isInt(), k.Schema.isGreaterThanOrEqualTo(1), k.Schema.isLessThanOrEqualTo(100));
-export const scheduleTaskRunListQuerySchema = k.struct({
-  limit: k.dflt(coercedLimit, 20),
+export const scheduleParamSchema = Schema.Struct({ scheduleId: base.idSchema });
+const coercedLimit = Schema.Union([Schema.Finite, Schema.FiniteFromString]).check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(1),
+  Schema.isLessThanOrEqualTo(100)
+);
+export const scheduleTaskRunListQuerySchema = Schema.Struct({
+  limit: coercedLimit.pipe(Schema.withDecodingDefault(Effect.succeed(20))),
 });
-export const taskRunParamSchema = k.struct({ taskRunId: base.idSchema });
-export const taskRunTraceSchema = k.struct({
+export const taskRunParamSchema = Schema.Struct({ taskRunId: base.idSchema });
+export const taskRunTraceSchema = Schema.Struct({
   taskRun: m.taskRunSchema,
-  runtimeTurn: k.nul(runtime.runtimeTurnSchema),
-  spans: k.list(runtime.runtimeSpanSchema),
+  runtimeTurn: Schema.NullOr(runtime.runtimeTurnSchema),
+  spans: Schema.mutable(Schema.Array(runtime.runtimeSpanSchema)),
 });
-export type ScheduleListItem = k.Infer<typeof scheduleListItemSchema>;
-export type TaskRunSummary = k.Infer<typeof taskRunSummarySchema>;
-export type TaskRunTrace = k.Infer<typeof taskRunTraceSchema>;
+export type ScheduleListItem = typeof scheduleListItemSchema.Type;
+export type TaskRunSummary = typeof taskRunSummarySchema.Type;
+export type TaskRunTrace = typeof taskRunTraceSchema.Type;

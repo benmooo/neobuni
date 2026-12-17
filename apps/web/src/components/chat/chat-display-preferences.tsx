@@ -1,3 +1,4 @@
+import { Effect, Result, Schema } from "effect";
 import { createContext, useContext, useState } from "react";
 
 interface ChatDisplayPreferences {
@@ -14,6 +15,10 @@ const defaultPreferences: ChatDisplayPreferences = {
   showThinking: false,
 };
 
+const chatDisplayPreferencesSchema = Schema.Struct({
+  showThinking: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(defaultPreferences.showThinking))),
+});
+
 const readStorage = (): ChatDisplayPreferences => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -21,10 +26,8 @@ const readStorage = (): ChatDisplayPreferences => {
       return defaultPreferences;
     }
 
-    return {
-      ...defaultPreferences,
-      ...JSON.parse(raw),
-    };
+    const result = Schema.decodeUnknownResult(chatDisplayPreferencesSchema)(JSON.parse(raw));
+    return Result.isSuccess(result) ? result.success : defaultPreferences;
   } catch {
     return defaultPreferences;
   }

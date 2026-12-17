@@ -148,7 +148,7 @@ export class Auth extends Context.Service<Auth, AuthShape>()("@neobuni/auth/Auth
 
         const requireSession = (request: Request): Effect.Effect<AuthSession, UnauthorizedError> =>
           getSession(request.headers).pipe(
-            Effect.mapError(() => new UnauthorizedError({ message: "Unauthorized" })),
+            Effect.catchTag("AuthError", (cause) => Effect.fail(new UnauthorizedError({ message: "Unauthorized", cause }))),
             Effect.flatMap((session) => (session ? Effect.succeed(session) : Effect.fail(new UnauthorizedError({ message: "Unauthorized" })))),
             Effect.withSpan("auth.requireSession")
           );

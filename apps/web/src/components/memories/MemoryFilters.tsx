@@ -39,12 +39,15 @@ function MemoryFilters({ filters, onChange }: Props) {
       </div>
       <div className="flex items-center gap-3">
         <Select
-          onValueChange={(v) =>
-            onChange({
-              ...filters,
-              type: v === "all" ? undefined : (v as MemoryType),
-            })
-          }
+          onValueChange={(value) => {
+            const option = TYPE_OPTIONS.find((item) => item.value === value);
+            if (option) {
+              onChange({
+                ...filters,
+                type: option.value === "all" ? undefined : option.value,
+              });
+            }
+          }}
           value={filters.type ?? "all"}
         >
           <SelectTrigger className="h-8 w-32 rounded-xl text-xs">

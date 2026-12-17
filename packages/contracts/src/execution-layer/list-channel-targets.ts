@@ -1,22 +1,24 @@
+import { toolDefinition } from "@tanstack/ai";
+import { Schema } from "effect";
 import * as channel from "./channel-target";
-import * as k from "./schema-kit";
-export const listChannelTargetsInputSchema = k.struct({
-  platform: k.opt(channel.channelPlatformSchema),
+
+export const listChannelTargetsInputSchema = Schema.Struct({
+  platform: Schema.optional(channel.channelPlatformSchema),
 });
-export const listChannelTargetsOutputSchema = k.struct({
-  count: k.int(0),
-  items: k.list(
-    k.struct({
+export const listChannelTargetsOutputSchema = Schema.Struct({
+  count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  items: Schema.Array(
+    Schema.Struct({
       ...channel.channelTargetSchema.fields,
-      label: k.nul(k.t()),
+      label: Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1))),
     })
   ),
 });
-export const listChannelTargetsDef = k.tool({
+export const listChannelTargetsDef = toolDefinition({
   name: "list_channel_targets",
   description: "List configured generic channel delivery targets across Discord, Telegram, Feishu, and QQ.",
-  inputSchema: listChannelTargetsInputSchema,
-  outputSchema: listChannelTargetsOutputSchema,
+  inputSchema: Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(listChannelTargetsInputSchema)),
+  outputSchema: Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(listChannelTargetsOutputSchema)),
 });
-export type ListChannelTargetsInput = k.Infer<typeof listChannelTargetsInputSchema>;
-export type ListChannelTargetsOutput = k.Infer<typeof listChannelTargetsOutputSchema>;
+export type ListChannelTargetsInput = typeof listChannelTargetsInputSchema.Type;
+export type ListChannelTargetsOutput = typeof listChannelTargetsOutputSchema.Type;

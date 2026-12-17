@@ -195,7 +195,7 @@ Reflection's `reflection.*` tools are removed from every tool set, including hea
 ### Phase 2 — Core kernel + contracts
 
 - Port `packages/core` (signals, cognition, soul, prompt, expression, decision) untouched except imports.
-- Port contracts; migrate contracts and boundaries to Effect Schema (`Infer` types, Standard Schema wrappers).
+- Port contracts using plain Effect Schema (`Schema.Struct`, `Schema.String.check`, `Schema.NonEmptyString`, `type X = typeof schema.Type`); convert to Standard Schema only at external library boundaries (oRPC, `@tanstack/ai` tools, TanStack Router/Form).
 - Gate: all ported core unit tests green under Vitest.
 
 ### Phase 3 — DB repos on Effect

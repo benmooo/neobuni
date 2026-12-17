@@ -1,76 +1,70 @@
-import { array, type Infer, literals, optional, record, Schema, standardSchema, trimmedString, union } from "../schema";
+import { Schema } from "effect";
 
-const signalStrengthSchema = standardSchema(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)));
+const signalStrengthSchema = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1));
 
-const signalMetadataSchema = standardSchema(record(Schema.Unknown));
+const signalMetadataSchema = Schema.Record(Schema.String, Schema.Unknown);
 
-const textSignalKindSchema = standardSchema(
-  literals(["support_request", "reflection_request", "planning_request", "warmth", "distress", "explicit_memory_reference", "topic_continuity"])
-);
+const textSignalKindSchema = Schema.Literals([
+  "support_request",
+  "reflection_request",
+  "planning_request",
+  "warmth",
+  "distress",
+  "explicit_memory_reference",
+  "topic_continuity",
+]);
 
-const memorySignalKindSchema = standardSchema(literals(["unresolved_overlap", "recent_overlap", "personal_history_candidate", "relationship_candidate"]));
+const memorySignalKindSchema = Schema.Literals(["unresolved_overlap", "recent_overlap", "personal_history_candidate", "relationship_candidate"]);
 
-const scheduleSignalKindSchema = standardSchema(literals(["upcoming_commitment", "schedule_disruption", "missed_commitment", "time_pressure"]));
+const scheduleSignalKindSchema = Schema.Literals(["upcoming_commitment", "schedule_disruption", "missed_commitment", "time_pressure"]);
 
-const behavioralSignalKindSchema = standardSchema(literals(["negative_trend", "withdrawal_pattern", "routine_shift", "initiative_drop"]));
+const behavioralSignalKindSchema = Schema.Literals(["negative_trend", "withdrawal_pattern", "routine_shift", "initiative_drop"]);
 
-const environmentalSignalKindSchema = standardSchema(literals(["time_context", "location_context", "device_context", "ambient_context"]));
+const environmentalSignalKindSchema = Schema.Literals(["time_context", "location_context", "device_context", "ambient_context"]);
 
-const textSignalSchema = standardSchema(
-  Schema.Struct({
-    kind: textSignalKindSchema,
-    score: signalStrengthSchema,
-    evidence: optional(trimmedString({ min: 1 })),
-    metadata: signalMetadataSchema,
-  })
-);
+const textSignalSchema = Schema.Struct({
+  kind: textSignalKindSchema,
+  score: signalStrengthSchema,
+  evidence: Schema.optional(Schema.Trim.check(Schema.isMinLength(1))),
+  metadata: signalMetadataSchema,
+});
 
-const memorySignalSchema = standardSchema(
-  Schema.Struct({
-    kind: memorySignalKindSchema,
-    score: signalStrengthSchema,
-    memoryIds: array(Schema.String),
-    metadata: signalMetadataSchema,
-  })
-);
+const memorySignalSchema = Schema.Struct({
+  kind: memorySignalKindSchema,
+  score: signalStrengthSchema,
+  memoryIds: Schema.Array(Schema.String),
+  metadata: signalMetadataSchema,
+});
 
-const scheduleSignalSchema = standardSchema(
-  Schema.Struct({
-    kind: scheduleSignalKindSchema,
-    score: signalStrengthSchema,
-    scheduleIds: array(Schema.String),
-    metadata: signalMetadataSchema,
-  })
-);
+const scheduleSignalSchema = Schema.Struct({
+  kind: scheduleSignalKindSchema,
+  score: signalStrengthSchema,
+  scheduleIds: Schema.Array(Schema.String),
+  metadata: signalMetadataSchema,
+});
 
-const behavioralSignalSchema = standardSchema(
-  Schema.Struct({
-    kind: behavioralSignalKindSchema,
-    score: signalStrengthSchema,
-    evidenceWindow: optional(trimmedString({ min: 1 })),
-    metadata: signalMetadataSchema,
-  })
-);
+const behavioralSignalSchema = Schema.Struct({
+  kind: behavioralSignalKindSchema,
+  score: signalStrengthSchema,
+  evidenceWindow: Schema.optional(Schema.Trim.check(Schema.isMinLength(1))),
+  metadata: signalMetadataSchema,
+});
 
-const environmentalSignalSchema = standardSchema(
-  Schema.Struct({
-    kind: environmentalSignalKindSchema,
-    score: signalStrengthSchema,
-    metadata: signalMetadataSchema,
-  })
-);
+const environmentalSignalSchema = Schema.Struct({
+  kind: environmentalSignalKindSchema,
+  score: signalStrengthSchema,
+  metadata: signalMetadataSchema,
+});
 
-const signalSchema = standardSchema(union([textSignalSchema, memorySignalSchema, scheduleSignalSchema, behavioralSignalSchema, environmentalSignalSchema]));
+const signalSchema = Schema.Union([textSignalSchema, memorySignalSchema, scheduleSignalSchema, behavioralSignalSchema, environmentalSignalSchema]);
 
-const signalSetSchema = standardSchema(
-  Schema.Struct({
-    textSignals: array(textSignalSchema),
-    memorySignals: array(memorySignalSchema),
-    scheduleSignals: array(scheduleSignalSchema),
-    behavioralSignals: array(behavioralSignalSchema),
-    environmentalSignals: array(environmentalSignalSchema),
-  })
-);
+const signalSetSchema = Schema.Struct({
+  textSignals: Schema.Array(textSignalSchema),
+  memorySignals: Schema.Array(memorySignalSchema),
+  scheduleSignals: Schema.Array(scheduleSignalSchema),
+  behavioralSignals: Schema.Array(behavioralSignalSchema),
+  environmentalSignals: Schema.Array(environmentalSignalSchema),
+});
 
 export {
   behavioralSignalKindSchema,
@@ -89,16 +83,16 @@ export {
   textSignalSchema,
 };
 
-export type BehavioralSignal = Infer<typeof behavioralSignalSchema>;
-export type BehavioralSignalKind = Infer<typeof behavioralSignalKindSchema>;
-export type EnvironmentalSignal = Infer<typeof environmentalSignalSchema>;
-export type EnvironmentalSignalKind = Infer<typeof environmentalSignalKindSchema>;
-export type MemorySignal = Infer<typeof memorySignalSchema>;
-export type MemorySignalKind = Infer<typeof memorySignalKindSchema>;
-export type ScheduleSignal = Infer<typeof scheduleSignalSchema>;
-export type ScheduleSignalKind = Infer<typeof scheduleSignalKindSchema>;
-export type Signal = Infer<typeof signalSchema>;
-export type SignalSet = Infer<typeof signalSetSchema>;
-export type SignalMetadata = Infer<typeof signalMetadataSchema>;
-export type TextSignal = Infer<typeof textSignalSchema>;
-export type TextSignalKind = Infer<typeof textSignalKindSchema>;
+export type BehavioralSignal = typeof behavioralSignalSchema.Type;
+export type BehavioralSignalKind = typeof behavioralSignalKindSchema.Type;
+export type EnvironmentalSignal = typeof environmentalSignalSchema.Type;
+export type EnvironmentalSignalKind = typeof environmentalSignalKindSchema.Type;
+export type MemorySignal = typeof memorySignalSchema.Type;
+export type MemorySignalKind = typeof memorySignalKindSchema.Type;
+export type ScheduleSignal = typeof scheduleSignalSchema.Type;
+export type ScheduleSignalKind = typeof scheduleSignalKindSchema.Type;
+export type Signal = typeof signalSchema.Type;
+export type SignalSet = typeof signalSetSchema.Type;
+export type SignalMetadata = typeof signalMetadataSchema.Type;
+export type TextSignal = typeof textSignalSchema.Type;
+export type TextSignalKind = typeof textSignalKindSchema.Type;

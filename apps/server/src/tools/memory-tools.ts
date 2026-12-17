@@ -126,7 +126,7 @@ const createSaveMemoryTool = (context: ServerToolContext) =>
     context,
     saveMemoryDef,
     Effect.fnUntraced(function* (input) {
-      const draft = resolveChatMemoryDraft(input);
+      const draft = resolveChatMemoryDraft({ ...input, keywords: input.keywords ? [...input.keywords] : undefined });
       const detection = yield* findMemoryConflictForDraft({ profileId: context.profileId, draft });
       if (detection.duplicateMemory) {
         return {
@@ -182,7 +182,7 @@ const createUpdateMemoryTool = (context: ServerToolContext) =>
       const draft = resolveChatMemoryDraft({
         content: input.content ?? existing.content,
         type: input.type ?? existing.type,
-        keywords: input.keywords ?? existing.keywords,
+        keywords: input.keywords ? [...input.keywords] : [...existing.keywords],
         importance: input.importance ?? existing.importance,
         unresolved: input.unresolved ?? existing.unresolved,
         status: input.status ?? existing.status,
@@ -260,7 +260,7 @@ const createResolveMemoryConflictTool = (context: ServerToolContext) =>
       const draft = resolveChatMemoryDraft({
         ...proposed,
         content: input.content ?? proposed.content,
-        keywords: input.keywords ?? proposed.keywords,
+        keywords: input.keywords ? [...input.keywords] : [...proposed.keywords],
         importance: input.importance ?? proposed.importance,
         unresolved: input.unresolved ?? proposed.unresolved,
       });
@@ -353,7 +353,7 @@ const createRecallMemoryTool = (context: ServerToolContext) =>
       const memories = yield* recallMemories({
         profileId: context.profileId,
         query: input.query,
-        queryKeywords: keywords,
+        queryKeywords: [...keywords],
         embeddingConfig: context.embeddingConfig,
         limit: input.limit,
       });

@@ -4,9 +4,9 @@ import { buildSignalSet } from "./build-signal-set";
 
 const buildTurnContext = (input: {
   turnInput: TurnInput;
-  recentUserTexts: string[];
-  unresolvedSlices: MemorySlice[];
-  recentSlices: MemorySlice[];
+  recentUserTexts: readonly string[];
+  unresolvedSlices: readonly MemorySlice[];
+  recentSlices: readonly MemorySlice[];
   signalContext: {
     schedules: ScheduleSignalInput[];
     recentRuntimeTurns: RuntimeTurnSignalInput[];
@@ -17,10 +17,10 @@ const buildTurnContext = (input: {
   previousRuntimeState?: PreviousRuntimeState | null;
 }): TurnContext => ({
   input: input.turnInput,
-  recentUserTexts: input.recentUserTexts,
+  recentUserTexts: [...input.recentUserTexts],
   signals: buildSignalSet({
     latestUserText: input.turnInput.latestUserText,
-    recentUserTexts: input.recentUserTexts,
+    recentUserTexts: [...input.recentUserTexts],
     unresolvedSlices: input.unresolvedSlices,
     recentSlices: input.recentSlices,
     schedules: input.signalContext.schedules,
@@ -31,8 +31,8 @@ const buildTurnContext = (input: {
   signalContext: {
     ...input.signalContext,
   },
-  unresolvedSlices: input.unresolvedSlices,
-  recentSlices: input.recentSlices,
+  unresolvedSlices: [...input.unresolvedSlices],
+  recentSlices: [...input.recentSlices],
   previousRuntimeState: input.previousRuntimeState ?? null,
 });
 

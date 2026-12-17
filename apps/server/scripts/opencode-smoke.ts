@@ -1,5 +1,5 @@
 import { OPENCODE_DEFAULT_BASE_URL } from "@neobuni/contracts";
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 
 import { HttpClient } from "../src/effect/http";
 import { buildOpenCodeHeaders } from "../src/providers/opencode";
@@ -11,6 +11,11 @@ const model = process.env.OPENCODE_MODEL?.trim() || "glm-5.3-flash";
 if (apiKey.length === 0) {
   throw new Error("OPENCODE_API_KEY is required (OpenCode Go or Console key).");
 }
+
+class OpenCodeSmokeError extends Schema.TaggedError<OpenCodeSmokeError>()("OpenCodeSmokeError", {
+  operation: Schema.String,
+  message: Schema.String,
+}) {}
 
 const main = Effect.gen(function* () {
   const provider = yield* ProviderService;
@@ -61,7 +66,7 @@ const main = Effect.gen(function* () {
   }
 
   if (parsedJson === null) {
-    throw new Error(`model did not return parseable JSON: ${jsonText}`);
+    return yield* Effect.fail(new OpenCodeSmokeError({ operation: "jsonProbe", message: `model did not return parseable JSON: ${jsonText}` }));
   }
 
   console.log(`json: ${Date.now() - jsonStartedAt}ms → ${JSON.stringify(parsedJson)}`);

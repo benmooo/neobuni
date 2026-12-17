@@ -1,4 +1,5 @@
 import type { EffectRuntime } from "@neobuni/api/context";
+import { AdapterError } from "@neobuni/contracts";
 import { type Database, ensureSchema } from "@neobuni/db";
 import { Effect, Layer, ManagedRuntime } from "effect";
 
@@ -23,11 +24,14 @@ const makeRuntime = <R>(layer: Layer.Layer<R>): ToolTestRuntime => {
 };
 
 const setupTestDatabase = (run: <A, E>(effect: Effect.Effect<A, E, Database>) => Promise<A>) =>
-  Effect.promise(async () => {
-    await run(setupTestSchema);
-    await run(ensureSchema);
-    await run(seedProfile("profile-1"));
-  });
+  Effect.tryPromise({
+    try: async () => {
+      await run(setupTestSchema);
+      await run(ensureSchema);
+      await run(seedProfile("profile-1"));
+    },
+    catch: (cause) => new AdapterError({ operation: "setupTestDatabase", cause }),
+  }).pipe(Effect.orDie);
 
 const executeOf = <Args, Result>(tool: { execute?: (args: Args) => Result | Promise<Result> }) => {
   const fn = tool.execute;
@@ -68,7 +72,10 @@ const withTestRuntime = <R, A, E>(layer: Layer.Layer<R>, body: (harness: ToolTes
     const harness = makeRuntime(layer);
     return yield* Effect.ensuring(
       body(harness),
-      Effect.promise(() => harness.dispose())
+      Effect.tryPromise({
+        try: () => harness.dispose(),
+        catch: (cause) => new AdapterError({ operation: "disposeTestRuntime", cause }),
+      }).pipe(Effect.orDie)
     );
   });
 

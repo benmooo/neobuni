@@ -22,10 +22,10 @@ import { Effect, Schema } from "effect";
 
 import { runQuery, runQueryFirstMap, runQueryMap, runWrite } from "../repo-helpers";
 import { goalsTable, studyChecksTable, studyGoalConfigsTable, studyMasteryTable, studyPlanNodesTable, studyPlansTable, studySessionsTable } from "../schema";
-import { arrayOf, decodeValue, encodeJson, jsonStringArraySchema, parseJson } from "../schema-codec";
+import { decodeValue, encodeJson, jsonStringArraySchema, parseJson } from "../schema-codec";
 
-const diagnosticsSchema = arrayOf(studyPlanDiagnosticSchema);
-const checkSpecsSchema = arrayOf(studyCheckSpecSchema);
+const diagnosticsSchema = Schema.Array(studyPlanDiagnosticSchema);
+const checkSpecsSchema = Schema.mutable(Schema.Array(studyCheckSpecSchema));
 const nullableEnrichmentSchema = Schema.NullOr(studyLessonEnrichmentSchema);
 
 const parseConfig = (value: string): StudyGoalConfig => decodeValue(studyGoalConfigSchema, JSON.parse(value));

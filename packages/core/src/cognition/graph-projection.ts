@@ -3,7 +3,7 @@ import { extractMemoryKeywords } from "./memory-gate";
 interface GraphProjectableMemory {
   content: string;
   id: string;
-  keywords: string[];
+  keywords: readonly string[];
   type: "event" | "thought" | "preference" | "fact" | "task";
 }
 

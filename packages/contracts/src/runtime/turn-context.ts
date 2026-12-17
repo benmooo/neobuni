@@ -1,79 +1,66 @@
+import { Schema } from "effect";
 import { memorySliceSchema } from "../cognition-layer/memory-system";
 import { isoDateTimeSchema } from "../platform/common/base";
-import { array, type Infer, isoDateTimeString, literals, nullable, Schema, standardSchema, trimmedString } from "../schema";
+
 import { signalSetSchema } from "./signal";
 import { runtimeTurnStatusSchema } from "./turn";
 
-const memoryRecallStrategySchema = literals(["pre_recall", "tool_fallback", "skip"]);
+const memoryRecallStrategySchema = Schema.Literals(["pre_recall", "tool_fallback", "skip"]);
 
 const protectiveLevelSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(3));
 
-const turnInputSchema = standardSchema(
-  Schema.Struct({
-    profileId: trimmedString({ min: 1 }),
-    conversationId: trimmedString({ min: 1 }),
-    latestUserText: Schema.String,
-    timezone: nullable(trimmedString({ min: 1 })),
-    now: isoDateTimeString,
-  })
-);
+const turnInputSchema = Schema.Struct({
+  profileId: Schema.Trim.check(Schema.isMinLength(1)),
+  conversationId: Schema.Trim.check(Schema.isMinLength(1)),
+  latestUserText: Schema.String,
+  timezone: Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1))),
+  now: isoDateTimeSchema,
+});
 
-const previousRuntimeStateSchema = standardSchema(
-  Schema.Struct({
-    protectiveLevel: nullable(protectiveLevelSchema),
-    primaryStance: nullable(Schema.String),
-    memoryRecallStrategy: nullable(memoryRecallStrategySchema),
-  })
-);
+const previousRuntimeStateSchema = Schema.Struct({
+  protectiveLevel: Schema.NullOr(protectiveLevelSchema),
+  primaryStance: Schema.NullOr(Schema.String),
+  memoryRecallStrategy: Schema.NullOr(memoryRecallStrategySchema),
+});
 
-const scheduleSignalInputSchema = standardSchema(
-  Schema.Struct({
-    id: trimmedString({ min: 1 }),
-    type: literals(["reminder", "alarm", "monitor"]),
-    title: trimmedString({ min: 1 }),
-    triggerAt: nullable(isoDateTimeSchema),
-    timezone: trimmedString({ min: 1 }),
-    status: literals(["active", "paused", "completed", "cancelled"]),
-  })
-);
+const scheduleSignalInputSchema = Schema.Struct({
+  id: Schema.Trim.check(Schema.isMinLength(1)),
+  type: Schema.Literals(["reminder", "alarm", "monitor"]),
+  title: Schema.Trim.check(Schema.isMinLength(1)),
+  triggerAt: Schema.NullOr(isoDateTimeSchema),
+  timezone: Schema.Trim.check(Schema.isMinLength(1)),
+  status: Schema.Literals(["active", "paused", "completed", "cancelled"]),
+});
 
-const runtimeTurnSignalInputSchema = standardSchema(
-  Schema.Struct({
-    id: trimmedString({ min: 1 }),
-    status: runtimeTurnStatusSchema,
-    protectiveLevel: nullable(protectiveLevelSchema),
-    primaryStance: nullable(Schema.String),
-    memoryRecallStrategy: nullable(memoryRecallStrategySchema),
-    toolCallCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-    startedAt: isoDateTimeSchema,
-  })
-);
+const runtimeTurnSignalInputSchema = Schema.Struct({
+  id: Schema.Trim.check(Schema.isMinLength(1)),
+  status: runtimeTurnStatusSchema,
+  protectiveLevel: Schema.NullOr(protectiveLevelSchema),
+  primaryStance: Schema.NullOr(Schema.String),
+  memoryRecallStrategy: Schema.NullOr(memoryRecallStrategySchema),
+  toolCallCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  startedAt: isoDateTimeSchema,
+});
 
-const signalContextEnvironmentSchema = standardSchema(
-  Schema.Struct({
-    effectiveTimezone: trimmedString({ min: 1 }),
-  })
-);
+const signalContextEnvironmentSchema = Schema.Struct({
+  effectiveTimezone: Schema.Trim.check(Schema.isMinLength(1)),
+});
 
-const signalContextSchema = standardSchema(
-  Schema.Struct({
-    schedules: array(scheduleSignalInputSchema),
-    recentRuntimeTurns: array(runtimeTurnSignalInputSchema),
-    environment: signalContextEnvironmentSchema,
-  })
-);
+const signalContextSchema = Schema.Struct({
+  schedules: Schema.Array(scheduleSignalInputSchema),
+  recentRuntimeTurns: Schema.Array(runtimeTurnSignalInputSchema),
+  environment: signalContextEnvironmentSchema,
+});
 
-const turnContextSchema = standardSchema(
-  Schema.Struct({
-    input: turnInputSchema,
-    recentUserTexts: array(Schema.String),
-    signals: signalSetSchema,
-    signalContext: signalContextSchema,
-    unresolvedSlices: array(memorySliceSchema),
-    recentSlices: array(memorySliceSchema),
-    previousRuntimeState: nullable(previousRuntimeStateSchema),
-  })
-);
+const turnContextSchema = Schema.Struct({
+  input: turnInputSchema,
+  recentUserTexts: Schema.Array(Schema.String),
+  signals: signalSetSchema,
+  signalContext: signalContextSchema,
+  unresolvedSlices: Schema.Array(memorySliceSchema),
+  recentSlices: Schema.Array(memorySliceSchema),
+  previousRuntimeState: Schema.NullOr(previousRuntimeStateSchema),
+});
 
 export {
   previousRuntimeStateSchema,
@@ -85,10 +72,10 @@ export {
   turnInputSchema,
 };
 
-export type PreviousRuntimeState = Infer<typeof previousRuntimeStateSchema>;
-export type RuntimeTurnSignalInput = Infer<typeof runtimeTurnSignalInputSchema>;
-export type ScheduleSignalInput = Infer<typeof scheduleSignalInputSchema>;
-export type SignalContext = Infer<typeof signalContextSchema>;
-export type SignalContextEnvironment = Infer<typeof signalContextEnvironmentSchema>;
-export type TurnContext = Infer<typeof turnContextSchema>;
-export type TurnInput = Infer<typeof turnInputSchema>;
+export type PreviousRuntimeState = typeof previousRuntimeStateSchema.Type;
+export type RuntimeTurnSignalInput = typeof runtimeTurnSignalInputSchema.Type;
+export type ScheduleSignalInput = typeof scheduleSignalInputSchema.Type;
+export type SignalContext = typeof signalContextSchema.Type;
+export type SignalContextEnvironment = typeof signalContextEnvironmentSchema.Type;
+export type TurnContext = typeof turnContextSchema.Type;
+export type TurnInput = typeof turnInputSchema.Type;

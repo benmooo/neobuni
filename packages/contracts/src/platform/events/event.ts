@@ -1,13 +1,12 @@
-import { isoDateTimeString, record, Schema, standardSchema } from "../../schema";
+import { Schema } from "effect";
+import { isoDateTimeSchema } from "../common/base";
 
-const eventSchema = standardSchema(
-  Schema.Struct({
-    id: Schema.String,
-    profileId: Schema.String,
-    type: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
-    payload: record(Schema.Unknown),
-    createdAt: isoDateTimeString,
-  })
-);
+const eventSchema = Schema.Struct({
+  id: Schema.String,
+  profileId: Schema.String,
+  type: Schema.NonEmptyString.check(Schema.isMaxLength(120)),
+  payload: Schema.Record(Schema.String, Schema.Unknown),
+  createdAt: isoDateTimeSchema,
+});
 
 export { eventSchema };

@@ -1,4 +1,3 @@
-import { boundedString, Schema, standardSchema } from "@neobuni/contracts";
 import {
   appendEvent,
   deleteKnowledgeChunkEmbedding,
@@ -7,12 +6,12 @@ import {
   getKnowledgeDocumentDetail,
   listKnowledgeDocumentsVisible,
 } from "@neobuni/db";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { forbidden, procedure, procedureWithInput, requirePresent, routesFor } from "./shared";
 
 const knowledgeRoute = routesFor(["Knowledge"]);
-const documentIdInput = standardSchema(Schema.Struct({ documentId: boundedString({ min: 1 }) }));
+const documentIdInput = Schema.Struct({ documentId: Schema.NonEmptyString });
 const requireKnowledgeDocument = (profileId: string, documentId: string) =>
   requirePresent(getKnowledgeDocumentDetail(profileId, documentId), "knowledge_document", documentId, "Knowledge document not found");
 

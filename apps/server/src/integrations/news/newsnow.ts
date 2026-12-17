@@ -57,6 +57,7 @@ interface NewsServiceShape {
 const DEFAULT_NEWSNOW_BASE_URL = "https://newsnow.busiyi.world";
 const DEFAULT_NEWSNOW_TIMEOUT_MS = 10_000;
 const DEFAULT_MAX_RETRIES = 3;
+const BRIEF_FETCH_CONCURRENCY = 4;
 const normalizeBaseUrl = (value: string) => value.trim().replace(/\/+$/, "");
 const toPositiveInt = (value: string | undefined, fallback: number) => {
   const parsed = value ? Number(value) : Number.NaN;
@@ -145,9 +146,12 @@ const makeNewsService = (http: HttpClientShape, config: NewsNowConfig) =>
         (sourceId) =>
           fetchSource({ sourceId, count: input.countPerSource ?? 4, signal: input.signal }).pipe(
             Effect.map((value) => ({ sourceId, ok: true as const, value })),
-            Effect.catch((error) => Effect.succeed({ sourceId, ok: false as const, error }))
+            Effect.catchTags({
+              IntegrationError: (error) => Effect.succeed({ sourceId, ok: false as const, error }),
+              IntegrationTimeoutError: (error) => Effect.succeed({ sourceId, ok: false as const, error }),
+            })
           ),
-        { concurrency: "unbounded" }
+        { concurrency: BRIEF_FETCH_CONCURRENCY }
       );
       const sources = settled.map((entry): NewsSourceFetchResult => {
         const source = getNewsSourceById(entry.sourceId);
@@ -207,15 +211,24 @@ const makeNewsService = (http: HttpClientShape, config: NewsNowConfig) =>
                 error: null,
               })
             ),
-            Effect.catch((error) =>
-              Effect.succeed({
-                sourceId: source.sourceId,
-                sourceName: source.sourceId,
-                status: "error",
-                itemCount: 0,
-                error: error.message,
-              } satisfies NewsNowDoctorResult)
-            )
+            Effect.catchTags({
+              IntegrationError: (error) =>
+                Effect.succeed({
+                  sourceId: source.sourceId,
+                  sourceName: source.sourceId,
+                  status: "error",
+                  itemCount: 0,
+                  error: error.message,
+                } satisfies NewsNowDoctorResult),
+              IntegrationTimeoutError: (error) =>
+                Effect.succeed({
+                  sourceId: source.sourceId,
+                  sourceName: source.sourceId,
+                  status: "error",
+                  itemCount: 0,
+                  error: error.message,
+                } satisfies NewsNowDoctorResult),
+            })
           ),
       });
       return {

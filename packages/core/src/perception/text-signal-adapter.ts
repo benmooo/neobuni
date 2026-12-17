@@ -39,7 +39,7 @@ const includesAny = (text: string, patterns: string[]) => patterns.some((pattern
 
 const maybeTextSignal = (active: boolean, signal: TextSignal) => (active ? [signal] : []);
 
-const adaptTextSignals = (input: { latestUserText: string; recentUserTexts: string[] }): SignalSet["textSignals"] => {
+const adaptTextSignals = (input: { latestUserText: string; recentUserTexts: readonly string[] }): SignalSet["textSignals"] => {
   const normalized = normalizeText(input.latestUserText);
 
   return [

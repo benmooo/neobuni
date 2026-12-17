@@ -5,10 +5,9 @@ import { Badge } from "@neobuni/ui/components/badge";
 import { Button } from "@neobuni/ui/components/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@neobuni/ui/components/card";
 import { Spinner } from "@neobuni/ui/components/spinner";
-import type { Schema } from "effect";
 
-type RuntimeTurn = Schema.Schema.Type<typeof runtimeTurnSchema>;
-type RuntimeSpan = Schema.Schema.Type<typeof runtimeSpanSchema>;
+type RuntimeTurn = typeof runtimeTurnSchema.Type;
+type RuntimeSpan = typeof runtimeSpanSchema.Type;
 
 const statusVariant = {
   running: "secondary",
@@ -18,7 +17,7 @@ const statusVariant = {
   skipped: "secondary",
 } as const;
 
-const stageLabel = {
+const stageLabel: Partial<Record<RuntimeSpan["stage"], string>> = {
   request_received: "Request Received",
   user_message_persist: "User Message Persist",
   turn_context_load: "Turn Context Load",
@@ -96,13 +95,13 @@ function SpanCard({ span }: { span: RuntimeSpan }) {
       <CardHeader className="pb-2">
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
-            <CardTitle className="text-sm">{stageLabel[span.stage as keyof typeof stageLabel] ?? span.stage}</CardTitle>
+            <CardTitle className="text-sm">{stageLabel[span.stage] ?? span.stage}</CardTitle>
             <p className="text-muted-foreground text-xs">
               {formatTimestamp(span.startedAt)} - {formatTimestamp(span.endedAt)}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Badge variant={statusVariant[span.status as keyof typeof statusVariant]}>{span.status}</Badge>
+            <Badge variant={statusVariant[span.status]}>{span.status}</Badge>
             <Badge variant="secondary">{formatDuration(span.durationMs)}</Badge>
           </div>
         </div>
@@ -124,7 +123,7 @@ function TaskRunTracePanel({
   onRefresh,
 }: {
   runtimeTurn: RuntimeTurn | null;
-  spans: RuntimeSpan[];
+  spans: readonly RuntimeSpan[];
   isLoading: boolean;
   isRefreshing: boolean;
   onRefresh: () => void;

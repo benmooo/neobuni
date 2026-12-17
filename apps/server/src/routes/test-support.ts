@@ -1,4 +1,5 @@
 import type { Context, EffectRuntime } from "@neobuni/api/context";
+import { AdapterError } from "@neobuni/contracts";
 import { ORPCError } from "@orpc/server";
 import { Effect, type Layer, ManagedRuntime } from "effect";
 
@@ -23,7 +24,10 @@ export const withEffectRuntime = <R, A, E>(layer: Layer.Layer<R>, body: (harness
     const harness = createEffectRuntime(layer);
     return yield* Effect.ensuring(
       body(harness),
-      Effect.promise(() => harness.dispose())
+      Effect.tryPromise({
+        try: () => harness.dispose(),
+        catch: (cause) => new AdapterError({ operation: "disposeTestRuntime", cause }),
+      }).pipe(Effect.orDie)
     );
   });
 

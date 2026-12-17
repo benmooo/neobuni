@@ -16,7 +16,7 @@ interface RecalledMemory {
   content: string;
   id: string;
   importance: number;
-  keywords: string[];
+  keywords: readonly string[];
   similarity: number;
   sourceTier: "vector_hit" | "unresolved_carryover" | "recent_continuity";
   type: string;

@@ -197,6 +197,12 @@ const filePathOf = (url: string): string => {
 
 const localPathOf = (url: string): string | null => (url.startsWith("file:") ? url.slice("file:".length) : null);
 
+const probeDatabase = <A>(operation: string, run: () => Promise<A>): Effect.Effect<A | null> =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => new DbError({ operation, cause }),
+  }).pipe(Effect.catchTag("DbError", () => Effect.succeed(null)));
+
 const vectorTableStatus = Effect.gen(function* () {
   const { client } = yield* Database;
   const status = {
@@ -207,41 +213,33 @@ const vectorTableStatus = Effect.gen(function* () {
     tableQueryable: false,
   };
 
-  const probeExtension = yield* Effect.tryPromise(() => client.execute("SELECT vector_extract(vector('[1.0]')) AS probe")).pipe(
-    Effect.as(true),
-    Effect.catch(() => Effect.succeed(false))
+  status.extensionLoaded = (yield* probeDatabase("probeVectorExtension", () => client.execute("SELECT vector_extract(vector('[1.0]')) AS probe"))) !== null;
+
+  const table = yield* probeDatabase("inspectVectorTable", () =>
+    client.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'vec_memories'")
   );
-  status.extensionLoaded = probeExtension;
-
-  const tableResult = yield* Effect.tryPromise(() => client.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'vec_memories'")).pipe(
-    Effect.map((result) => result.rows.length > 0),
-    Effect.catch(() => Effect.succeed(null))
-  );
-
-  if (tableResult === null) {
-    return status;
-  }
-
-  status.tableExists = tableResult;
+  status.tableExists = table !== null && table.rows.length > 0;
 
   if (!(status.tableExists && status.extensionLoaded)) {
     return status;
   }
 
-  status.schemaReady = yield* Effect.tryPromise(async () => {
-    const columns = await client.execute("PRAGMA table_info(vec_memories)");
-    const embedding = columns.rows.find((row) => String(row.name ?? "") === "embedding");
-    const declared = String(embedding?.type ?? "");
-    const match = /F32_BLOB\((\d+)\)/.exec(declared);
-    status.actualDimensions = match?.[1] ? Number(match[1]) : null;
-    const hasMemoryId = columns.rows.some((row) => String(row.name ?? "") === "memory_id");
-    return hasMemoryId && status.actualDimensions === MEMORY_EMBEDDING_DIMENSIONS;
-  }).pipe(Effect.catch(() => Effect.succeed(false)));
+  const schema = yield* Effect.tryPromise({
+    try: async () => {
+      const columns = await client.execute("PRAGMA table_info(vec_memories)");
+      const embedding = columns.rows.find((row) => String(row.name ?? "") === "embedding");
+      const declared = String(embedding?.type ?? "");
+      const match = /F32_BLOB\((\d+)\)/.exec(declared);
+      const actualDimensions = match?.[1] ? Number(match[1]) : null;
+      const hasMemoryId = columns.rows.some((row) => String(row.name ?? "") === "memory_id");
+      return { actualDimensions, schemaReady: hasMemoryId && actualDimensions === MEMORY_EMBEDDING_DIMENSIONS };
+    },
+    catch: (cause) => new DbError({ operation: "inspectVectorSchema", cause }),
+  }).pipe(Effect.catchTag("DbError", () => Effect.succeed({ actualDimensions: null as number | null, schemaReady: false })));
+  status.actualDimensions = schema.actualDimensions;
+  status.schemaReady = schema.schemaReady;
 
-  status.tableQueryable = yield* Effect.tryPromise(() => client.execute("SELECT memory_id FROM vec_memories LIMIT 1")).pipe(
-    Effect.as(true),
-    Effect.catch(() => Effect.succeed(false))
-  );
+  status.tableQueryable = (yield* probeDatabase("probeVectorQuery", () => client.execute("SELECT memory_id FROM vec_memories LIMIT 1"))) !== null;
 
   return status;
 });
@@ -253,10 +251,7 @@ export const getDatabaseHealth = Effect.gen(function* () {
   const filePath = filePathOf(url);
   const fileExists = localPath === null ? true : localPath.startsWith(":memory:") || existsSync(localPath);
 
-  const reachable = yield* Effect.tryPromise(() => database.client.execute("SELECT 1")).pipe(
-    Effect.as(true),
-    Effect.catch(() => Effect.succeed(false))
-  );
+  const reachable = (yield* probeDatabase("pingDatabase", () => database.client.execute("SELECT 1"))) !== null;
 
   const vector = reachable
     ? yield* vectorTableStatus

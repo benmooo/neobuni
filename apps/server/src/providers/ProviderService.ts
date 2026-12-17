@@ -1,9 +1,6 @@
 import {
-  array,
   HttpStatusError,
-  literals,
   OPENCODE_DEFAULT_BASE_URL,
-  optional,
   ProviderError,
   type ProviderProtocol,
   type ProviderRateLimitError,
@@ -11,21 +8,19 @@ import {
   type ProviderVendor,
   providerProtocolSchema,
   providerVendorSchema,
-  Schema,
-  trimmedString,
   ValidationError,
 } from "@neobuni/contracts";
 import type { AnyTextAdapter } from "@tanstack/ai";
 import { createAnthropicChat } from "@tanstack/ai-anthropic";
 import { createOpenaiChat, createOpenaiChatCompletions, type OpenAIChatModel } from "@tanstack/ai-openai";
 import { createOpenRouterText } from "@tanstack/ai-openrouter";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
 
 import { HttpClient, toProviderError } from "../effect/http";
 import { createDeepSeekAnthropicAdapter } from "./deepseek-anthropic-adapter";
 import { createMockTextAdapter } from "./mock-text-adapter";
 
-const nonEmptyTrimmedString = trimmedString({ min: 1 });
+const nonEmptyTrimmedString = Schema.Trim.check(Schema.isMinLength(1));
 const urlString = Schema.Trim.check(
   Schema.makeFilter((value: string) => URL.canParse(value), {
     message: "Expected a valid URL",
@@ -35,16 +30,16 @@ const urlString = Schema.Trim.check(
 export const openAICompatibleConfigSchema = Schema.Struct({
   apiKey: nonEmptyTrimmedString,
   model: nonEmptyTrimmedString,
-  baseUrl: optional(urlString),
-  dimensions: optional(Schema.Int.check(Schema.isGreaterThan(0))),
-  headers: optional(Schema.Record(Schema.String, Schema.String)),
+  baseUrl: Schema.optional(urlString),
+  dimensions: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
+  headers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 });
 
 export type OpenAICompatibleConfig = typeof openAICompatibleConfigSchema.Type;
 
 export const openAICompatibleMessageSchema = Schema.Struct({
   content: Schema.String,
-  role: literals(["system", "user", "assistant"]),
+  role: Schema.Literals(["system", "user", "assistant"]),
 });
 
 export type OpenAICompatibleMessage = typeof openAICompatibleMessageSchema.Type;
@@ -133,19 +128,19 @@ const DEFAULT_REQUEST_OPTIONS = {
 } as const;
 
 const embeddingResponseSchema = Schema.Struct({
-  data: optional(array(Schema.Struct({ embedding: optional(array(Schema.Number)) }))),
+  data: Schema.optional(Schema.Array(Schema.Struct({ embedding: Schema.optional(Schema.Array(Schema.Number)) }))),
 });
 
 const messageContentSchema = Schema.Struct({
-  content: optional(Schema.Unknown),
+  content: Schema.optional(Schema.Unknown),
 });
 
 const chatCompletionResponseSchema = Schema.Struct({
-  choices: optional(array(Schema.Struct({ message: optional(messageContentSchema) }))),
+  choices: Schema.optional(Schema.Array(Schema.Struct({ message: Schema.optional(messageContentSchema) }))),
 });
 
 export const openCodeModelListSchema = Schema.Struct({
-  data: array(Schema.Struct({ id: trimmedString({ min: 1 }) })),
+  data: Schema.Array(Schema.Struct({ id: Schema.Trim.check(Schema.isMinLength(1)) })),
 });
 
 const decodeConfig =

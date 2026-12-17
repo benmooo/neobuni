@@ -1,5 +1,6 @@
+import { Effect, Schema } from "effect";
 import { feishuReceiveIdTypeSchema } from "../../execution-layer/send-feishu-message";
-import { array, defaulted, type Infer, literals, Schema, standardSchema, trimmedString } from "../../schema";
+
 import { idSchema, isoDateTimeSchema } from "../common/base";
 
 const isValidUrl = (value: string) => {
@@ -11,30 +12,30 @@ const isValidUrl = (value: string) => {
   }
 };
 
-const feishuConfigSourceSchema = standardSchema(literals(["database", "env", "default"]));
+const feishuConfigSourceSchema = Schema.Literals(["database", "env", "default"]);
 
-const feishuTargetAliasSchema = trimmedString({ min: 1, max: 80 }).check(
+const feishuTargetAliasSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(80)).check(
   Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, {
     message: "Alias must start with a letter or number and only contain letters, numbers, underscores, or hyphens.",
   })
 );
 
-const feishuTargetConfigInputSchema = standardSchema(
-  Schema.Struct({
-    alias: feishuTargetAliasSchema,
-    label: defaulted(trimmedString({ max: 120 }), ""),
-    receiveIdType: feishuReceiveIdTypeSchema,
-    receiveId: trimmedString({ min: 1, max: 200 }),
-    enabled: defaulted(Schema.Boolean, true),
-  })
-);
+const feishuTargetConfigInputSchema = Schema.Struct({
+  alias: feishuTargetAliasSchema,
+  label: Schema.Trim.check(Schema.isMaxLength(120)).pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  receiveIdType: feishuReceiveIdTypeSchema,
+  receiveId: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+});
 
 const feishuConfigInputFields = {
-  enabled: defaulted(Schema.Boolean, false),
-  appId: defaulted(trimmedString({ max: 200 }), ""),
-  appSecret: defaulted(trimmedString({ max: 400 }), ""),
-  baseUrl: defaulted(trimmedString({ max: 500 }), ""),
-  targets: defaulted(array(feishuTargetConfigInputSchema, { max: 100 }), []),
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  appId: Schema.Trim.check(Schema.isMaxLength(200)).pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  appSecret: Schema.Trim.check(Schema.isMaxLength(400)).pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  baseUrl: Schema.Trim.check(Schema.isMaxLength(500)).pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  targets: Schema.Array(feishuTargetConfigInputSchema)
+    .check(Schema.isMaxLength(100))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 } satisfies Schema.Struct.Fields;
 
 const feishuConfigCheck = Schema.makeFilter((value: { readonly baseUrl: string; readonly targets: readonly { readonly alias: string }[] }) => {
@@ -64,22 +65,20 @@ const feishuConfigCheck = Schema.makeFilter((value: { readonly baseUrl: string; 
   return issues.length > 0 ? issues : undefined;
 });
 
-const feishuConfigInputSchema = standardSchema(Schema.Struct(feishuConfigInputFields).check(feishuConfigCheck));
+const feishuConfigInputSchema = Schema.Struct(feishuConfigInputFields).check(feishuConfigCheck);
 
-const feishuConfigSchema = standardSchema(
-  Schema.Struct({
-    ...feishuConfigInputFields,
-    id: idSchema,
-    profileId: idSchema,
-    source: feishuConfigSourceSchema,
-    createdAt: isoDateTimeSchema,
-    updatedAt: isoDateTimeSchema,
-  }).check(feishuConfigCheck)
-);
+const feishuConfigSchema = Schema.Struct({
+  ...feishuConfigInputFields,
+  id: idSchema,
+  profileId: idSchema,
+  source: feishuConfigSourceSchema,
+  createdAt: isoDateTimeSchema,
+  updatedAt: isoDateTimeSchema,
+}).check(feishuConfigCheck);
 
 export { feishuConfigInputSchema, feishuConfigSchema, feishuConfigSourceSchema, feishuTargetConfigInputSchema };
 
-export type FeishuConfig = Infer<typeof feishuConfigSchema>;
-export type FeishuConfigInput = Infer<typeof feishuConfigInputSchema>;
-export type FeishuConfigSource = Infer<typeof feishuConfigSourceSchema>;
-export type FeishuTargetConfigInput = Infer<typeof feishuTargetConfigInputSchema>;
+export type FeishuConfig = typeof feishuConfigSchema.Type;
+export type FeishuConfigInput = typeof feishuConfigInputSchema.Type;
+export type FeishuConfigSource = typeof feishuConfigSourceSchema.Type;
+export type FeishuTargetConfigInput = typeof feishuTargetConfigInputSchema.Type;

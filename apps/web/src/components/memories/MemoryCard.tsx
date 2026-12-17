@@ -1,3 +1,4 @@
+import type { MemoryType } from "@neobuni/contracts";
 import { Badge } from "@neobuni/ui/components/badge";
 import { Button } from "@neobuni/ui/components/button";
 import { Card, CardContent } from "@neobuni/ui/components/card";
@@ -9,7 +10,7 @@ interface Memory {
   id: string;
   importance: number;
   keywords: string[];
-  type: string;
+  type: MemoryType;
   unresolved: boolean;
 }
 

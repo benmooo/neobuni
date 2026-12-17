@@ -383,32 +383,35 @@ function NowPage() {
               <section className="space-y-2">
                 <p className="font-medium text-sm">开放承诺</p>
                 {overview.data?.openCommitments.length ? (
-                  overview.data.openCommitments.map((commitment) => (
-                    <Card key={commitment.id} size="sm">
-                      <CardContent className="flex items-center justify-between gap-2 py-3">
-                        <div className="flex items-center gap-2">
-                          <CheckCircle className="text-muted-foreground" size={16} />
-                          <span className="text-sm">{commitment.title}</span>
-                        </div>
-                        {commitment.goalId ? (
-                          <Button
-                            disabled={updateCommitmentStatus.isPending}
-                            onClick={() =>
-                              updateCommitmentStatus.mutate({
-                                goalId: commitment.goalId as string,
-                                commitmentId: commitment.id,
-                                status: "done",
-                              })
-                            }
-                            size="sm"
-                            variant="ghost"
-                          >
-                            标记完成
-                          </Button>
-                        ) : null}
-                      </CardContent>
-                    </Card>
-                  ))
+                  overview.data.openCommitments.map((commitment) => {
+                    const goalId = commitment.goalId;
+                    return (
+                      <Card key={commitment.id} size="sm">
+                        <CardContent className="flex items-center justify-between gap-2 py-3">
+                          <div className="flex items-center gap-2">
+                            <CheckCircle className="text-muted-foreground" size={16} />
+                            <span className="text-sm">{commitment.title}</span>
+                          </div>
+                          {goalId ? (
+                            <Button
+                              disabled={updateCommitmentStatus.isPending}
+                              onClick={() =>
+                                updateCommitmentStatus.mutate({
+                                  goalId,
+                                  commitmentId: commitment.id,
+                                  status: "done",
+                                })
+                              }
+                              size="sm"
+                              variant="ghost"
+                            >
+                              标记完成
+                            </Button>
+                          ) : null}
+                        </CardContent>
+                      </Card>
+                    );
+                  })
                 ) : (
                   <p className="text-muted-foreground text-sm">当前没有开放承诺。</p>
                 )}

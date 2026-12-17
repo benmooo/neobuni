@@ -1,24 +1,27 @@
-import * as k from "./schema-kit";
-export const savePageToKnowledgeInputSchema = k.struct({
-  url: k.url,
-  title: k.opt(k.t(200)),
-  trustLevel: k.dflt(k.csv("imported,curated"), "imported"),
+import { toolDefinition } from "@tanstack/ai";
+import { Effect, Schema } from "effect";
+import { urlSchema } from "../platform/common/base";
+
+export const savePageToKnowledgeInputSchema = Schema.Struct({
+  url: urlSchema,
+  title: Schema.optional(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200))),
+  trustLevel: Schema.Literals(["imported", "curated"]).pipe(Schema.withDecodingDefault(Effect.succeed("imported"))),
 });
-export const savePageToKnowledgeOutputSchema = k.struct({
-  saved: k.bool,
-  documentId: k.t(),
-  created: k.bool,
-  chunkCount: k.int(0),
-  factCount: k.int(0),
-  sourceUri: k.url,
-  note: k.opt(k.t()),
+export const savePageToKnowledgeOutputSchema = Schema.Struct({
+  saved: Schema.Boolean,
+  documentId: Schema.Trim.check(Schema.isMinLength(1)),
+  created: Schema.Boolean,
+  chunkCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  factCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  sourceUri: urlSchema,
+  note: Schema.optional(Schema.Trim.check(Schema.isMinLength(1))),
 });
-export const savePageToKnowledgeDef = k.tool({
+export const savePageToKnowledgeDef = toolDefinition({
   name: "save_page_to_knowledge",
   description:
     "Fetch a web page, normalize it, and ingest it into Buni knowledge. Use this when the user explicitly wants to keep a page as reusable world knowledge.",
-  inputSchema: savePageToKnowledgeInputSchema,
-  outputSchema: savePageToKnowledgeOutputSchema,
+  inputSchema: Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(savePageToKnowledgeInputSchema)),
+  outputSchema: Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(savePageToKnowledgeOutputSchema)),
 });
-export type SavePageToKnowledgeInput = k.Infer<typeof savePageToKnowledgeInputSchema>;
-export type SavePageToKnowledgeOutput = k.Infer<typeof savePageToKnowledgeOutputSchema>;
+export type SavePageToKnowledgeInput = typeof savePageToKnowledgeInputSchema.Type;
+export type SavePageToKnowledgeOutput = typeof savePageToKnowledgeOutputSchema.Type;
